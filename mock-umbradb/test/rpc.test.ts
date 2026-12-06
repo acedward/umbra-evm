@@ -10,9 +10,11 @@ import {
   ALICE,
   CFT_AMOUNTS,
   CFT_CONTRACT,
+  CFT_KIND,
   CFT_VIEWING_KEY,
   PASSPORT_AMOUNTS,
   PASSPORT_CONTRACT,
+  PASSPORT_KIND,
   PASSPORT_VIEWING_KEY,
   TOKEN_TYPE_A,
   TOKEN_TYPE_B,
@@ -32,7 +34,7 @@ describe('JSON-RPC', () => {
   before(async () => {
     mock = await startTestMock();
     apiKey = await issueApiKey(mock);
-    assert.equal((await post(mock, '/registrations', ['cft-1', CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE])).status, 201);
+    assert.equal((await post(mock, '/registrations', [CFT_KIND, CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE])).status, 201);
     assert.equal((await post(mock, '/mock/amounts', CFT_AMOUNTS)).status, 200);
   });
   after(() => mock.close());
@@ -164,15 +166,15 @@ describe('JSON-RPC', () => {
   });
 
   it('lists the private tokens of the request\'s api key, optionally for one holder', async () => {
-    assert.equal((await post(mock, '/registrations', ['passport-1', PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE])).status, 201);
+    assert.equal((await post(mock, '/registrations', [PASSPORT_KIND, PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE])).status, 201);
     assert.equal((await post(mock, '/mock/amounts', PASSPORT_AMOUNTS)).status, 200);
     const listed = (await rpc(mock, apiKey, LIST_TOKENS_METHOD, [ALICE])).result;
     assert.deepEqual(
       listed.map((t: any) => [t.address, t.kind, t.tokenType, t.symbol, t.decimals, t.evmAddress]).sort(),
       [
-        [tokenAddress(CFT_CONTRACT, null), 'cft-1', null, 'STORY', 2, ALICE],
-        [tokenAddress(PASSPORT_CONTRACT, TOKEN_TYPE_A), 'passport-1', TOKEN_TYPE_A, 'SHA', 0, ALICE],
-        [tokenAddress(PASSPORT_CONTRACT, TOKEN_TYPE_B), 'passport-1', TOKEN_TYPE_B, 'SHB', 6, ALICE],
+        [tokenAddress(CFT_CONTRACT, null), CFT_KIND, null, 'STORY', 2, ALICE],
+        [tokenAddress(PASSPORT_CONTRACT, TOKEN_TYPE_A), PASSPORT_KIND, TOKEN_TYPE_A, 'SHA', 0, ALICE],
+        [tokenAddress(PASSPORT_CONTRACT, TOKEN_TYPE_B), PASSPORT_KIND, TOKEN_TYPE_B, 'SHB', 6, ALICE],
       ].sort(),
     );
     assert.equal(JSON.stringify(listed).includes(CFT_VIEWING_KEY), false, 'no viewing key in the list');

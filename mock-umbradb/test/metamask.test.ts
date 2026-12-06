@@ -10,9 +10,11 @@ import {
   ALICE,
   CFT_AMOUNTS,
   CFT_CONTRACT,
+  CFT_KIND,
   CFT_VIEWING_KEY,
   PASSPORT_AMOUNTS,
   PASSPORT_CONTRACT,
+  PASSPORT_KIND,
   PASSPORT_VIEWING_KEY,
   issueApiKey,
   post,
@@ -135,8 +137,8 @@ describe('MetaMask parameters', () => {
   before(async () => {
     mock = await startTestMock();
     apiKey = await issueApiKey(mock);
-    await post(mock, '/registrations', ['cft-1', CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);
-    await post(mock, '/registrations', ['passport-1', PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE]);
+    await post(mock, '/registrations', [CFT_KIND, CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);
+    await post(mock, '/registrations', [PASSPORT_KIND, PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE]);
     await post(mock, '/mock/amounts', CFT_AMOUNTS);
     await post(mock, '/mock/amounts', PASSPORT_AMOUNTS);
   });

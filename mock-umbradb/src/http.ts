@@ -6,6 +6,7 @@ import { handleRpc, rpcErrorResponse, type RpcResponse } from './rpc.ts';
 import { Store, UnknownApiKeyError, type PostedAmount } from './store.ts';
 import {
   InputError,
+  kindParts,
   parseAmount,
   parseApiKeyField,
   parseDecimals,
@@ -104,7 +105,8 @@ async function route(store: Store, options: MockOptions, req: IncomingMessage, r
         const registration = parseRegistration(body);
         const created = store.register(registration);
         const { kind, contractAddress, evmAddress } = registration;
-        sendJson(res, created ? 201 : 200, { created, registration: { kind, contractAddress, evmAddress } });
+        const { version } = kindParts(kind);
+        sendJson(res, created ? 201 : 200, { created, registration: { kind, version, contractAddress, evmAddress } });
         return;
       }
       case '/mock/amounts': {

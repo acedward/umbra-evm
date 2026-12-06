@@ -59,6 +59,9 @@ export function hex32(byte: string): string {
 }
 
 // Fixed values for story 4: one CFT account and one Passport account of the same MetaMask address.
+// The kinds name the pinned builds: cft-client at 1e801e1 and Passport pull request 188 at c20d05d (spec decision 10).
+export const CFT_KIND = 'cft-1e801e1';
+export const PASSPORT_KIND = 'passport-c20d05d';
 export const ALICE = '0xa11ce00000000000000000000000000000000001';
 export const BOB = '0xb0b0000000000000000000000000000000000002';
 export const CFT_CONTRACT = hex32('c1');
@@ -69,14 +72,14 @@ export const TOKEN_TYPE_A = hex32('0a');
 export const TOKEN_TYPE_B = hex32('0b');
 
 export const CFT_AMOUNTS = {
-  kind: 'cft-1',
+  kind: CFT_KIND,
   contractAddress: CFT_CONTRACT,
   viewingKey: CFT_VIEWING_KEY,
   tokens: [{ amount: '97500', name: 'Story Token', symbol: 'STORY', decimals: 2 }],
 };
 
 export const PASSPORT_AMOUNTS = {
-  kind: 'passport-1',
+  kind: PASSPORT_KIND,
   contractAddress: PASSPORT_CONTRACT,
   viewingKey: PASSPORT_VIEWING_KEY,
   tokens: [

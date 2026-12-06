@@ -12,9 +12,11 @@ import {
   BOB,
   CFT_AMOUNTS,
   CFT_CONTRACT,
+  CFT_KIND,
   CFT_VIEWING_KEY,
   PASSPORT_AMOUNTS,
   PASSPORT_CONTRACT,
+  PASSPORT_KIND,
   PASSPORT_VIEWING_KEY,
   TOKEN_TYPE_A,
   TOKEN_TYPE_B,
@@ -54,10 +56,13 @@ describe('story 4: balances in MetaMask through the JSON-RPC', () => {
     apiKey = first.json.apiKey;
   });
 
-  it('scenario 2: a "cft-1" registration is stored, and balanceOf on the token address returns the CFT amount', async () => {
-    const registered = await post(mock, '/registrations', ['cft-1', CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);
+  it('scenario 2: a "cft-<version>" registration is stored with its version, and balanceOf on the token address returns the CFT amount', async () => {
+    const registered = await post(mock, '/registrations', [CFT_KIND, CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);
     assert.equal(registered.status, 201);
-    assert.deepEqual(registered.json, { created: true, registration: { kind: 'cft-1', contractAddress: CFT_CONTRACT, evmAddress: ALICE } });
+    assert.deepEqual(registered.json, {
+      created: true,
+      registration: { kind: CFT_KIND, version: '1e801e1', contractAddress: CFT_CONTRACT, evmAddress: ALICE },
+    });
     const posted = await post(mock, '/mock/amounts', CFT_AMOUNTS);
     assert.equal(posted.status, 200);
     assert.equal(posted.headers.get('x-mock-only'), 'true');
@@ -66,8 +71,8 @@ describe('story 4: balances in MetaMask through the JSON-RPC', () => {
     assert.equal(await balanceOf(mock, apiKey, cftToken, ALICE), 97500n);
   });
 
-  it('scenario 3 (server side): a "passport-1" registration answers one balance per token type', async () => {
-    assert.equal((await post(mock, '/registrations', ['passport-1', PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE])).status, 201);
+  it('scenario 3 (server side): a "passport-<version>" registration answers one balance per token type', async () => {
+    assert.equal((await post(mock, '/registrations', [PASSPORT_KIND, PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE])).status, 201);
     assert.equal((await post(mock, '/mock/amounts', PASSPORT_AMOUNTS)).status, 200);
     assert.equal(await balanceOf(mock, apiKey, passportTokenA, ALICE), 3n);
     assert.equal(await balanceOf(mock, apiKey, passportTokenB, ALICE), 1000000n);
@@ -80,7 +85,7 @@ describe('story 4: balances in MetaMask through the JSON-RPC', () => {
       assert.equal(await balanceOf(mock, apiKey, token, BOB), 0n, `other address, ${token}`);
     }
     // Bob registered under another key with Bob's address does not open Alice's balance under that key.
-    assert.equal((await post(mock, '/registrations', ['cft-1', CFT_CONTRACT, CFT_VIEWING_KEY, otherKey, BOB])).status, 201);
+    assert.equal((await post(mock, '/registrations', [CFT_KIND, CFT_CONTRACT, CFT_VIEWING_KEY, otherKey, BOB])).status, 201);
     assert.equal(await balanceOf(mock, otherKey, cftToken, ALICE), 0n);
     assert.equal(await balanceOf(mock, otherKey, cftToken, BOB), 97500n, 'the same viewing key reveals the same amount');
     assert.equal(await balanceOf(mock, apiKey, cftToken, BOB), 0n);
@@ -116,8 +121,8 @@ describe('story 4 through a JSON-RPC client (viem)', () => {
     mock = await startTestMock();
     apiKey = await issueApiKey(mock);
     otherKey = await issueApiKey(mock);
-    await post(mock, '/registrations', ['cft-1', CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);
-    await post(mock, '/registrations', ['passport-1', PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE]);
+    await post(mock, '/registrations', [CFT_KIND, CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);
+    await post(mock, '/registrations', [PASSPORT_KIND, PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, ALICE]);
     await post(mock, '/mock/amounts', CFT_AMOUNTS);
     await post(mock, '/mock/amounts', PASSPORT_AMOUNTS);
   });

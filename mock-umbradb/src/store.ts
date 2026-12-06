@@ -2,7 +2,7 @@
 // Nothing is written to disk; a restart forgets everything.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { InputError, type EvmAddress, type Hex32, type Kind } from './values.ts';
+import { InputError, kindParts, type EvmAddress, type Hex32, type Kind } from './values.ts';
 
 export interface Registration {
   kind: Kind;
@@ -80,13 +80,17 @@ export class Store {
     return true;
   }
 
-  /** Replaces what the account (kind, contract, viewing key) holds. A CFT holds one token; a Passport one per token type. */
+  /**
+   * Replaces what the account (kind, contract, viewing key) holds. A CFT holds one token; a Passport one per token type.
+   * The whole kind, version included, names the account: a registration of another version does not see these amounts.
+   */
   setAmounts(kind: Kind, contractAddress: Hex32, viewingKey: string, posted: PostedAmount[]): PrivateToken[] {
-    if (kind === 'cft-1' && (posted.length !== 1 || posted[0].tokenType !== null)) {
-      throw new InputError('a cft-1 account holds exactly one amount, without a token type');
+    const { family } = kindParts(kind);
+    if (family === 'cft' && (posted.length !== 1 || posted[0].tokenType !== null)) {
+      throw new InputError('a cft account holds exactly one amount, without a token type');
     }
-    if (kind === 'passport-1' && posted.some((entry) => entry.tokenType === null)) {
-      throw new InputError('every passport-1 amount needs a token type');
+    if (family === 'passport' && posted.some((entry) => entry.tokenType === null)) {
+      throw new InputError('every passport amount needs a token type');
     }
     const amounts = new Map<EvmAddress, bigint>();
     const tokens: PrivateToken[] = [];

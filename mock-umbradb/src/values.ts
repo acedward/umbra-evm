@@ -2,9 +2,15 @@
 
 export class InputError extends Error {}
 
-/** `cft-1`: the cft-client wrapper over OpenZeppelin 0.4.0-alpha.5. `passport-1`: Passport pull request 188 at c20d05d. */
-export const KINDS = ['cft-1', 'passport-1'] as const;
-export type Kind = (typeof KINDS)[number];
+/** `cft`: the cft-client wrapper over OpenZeppelin's ConfidentialFungibleToken. `passport`: the Passport account. */
+export type KindFamily = 'cft' | 'passport';
+
+/**
+ * A registration's kind, `<family>-<version>`, kept as written. The version names the contract build, so the real
+ * module can pick its decoder: a release version (`0.4.0-alpha.5`, `v1.2.3`, Passport's `v15`) or a commit (7 to 40
+ * lower-case hex characters, e.g. `passport-c20d05d`, `cft-1e801e1`). The mock does not check that the build exists.
+ */
+export type Kind = `${KindFamily}-${string}`;
 
 /** 32 bytes as 64 lower-case hex characters, without `0x`. */
 export type Hex32 = string;
@@ -16,12 +22,33 @@ const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const VIEWING_KEY = /^(?:0x)?([0-9a-fA-F]{1,256})$/;
 const DECIMAL = /^[0-9]{1,78}$/;
 const MAX_UINT256 = (1n << 256n) - 1n;
+const KIND = /^(cft|passport)-(.+)$/;
+/** An optional `v`, one to three numbers without leading zeros, then SemVer's pre-release and build parts. */
+const RELEASE_VERSION =
+  /^v?(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){0,2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+/** Lower case only, as git and GitHub write commits, so one build has one spelling. */
+const COMMIT = /^[0-9a-f]{7,40}$/;
+const MAX_VERSION_LENGTH = 64;
 
 export function parseKind(value: unknown): Kind {
-  if (typeof value === 'string' && (KINDS as readonly string[]).includes(value)) {
-    return value as Kind;
+  const version = typeof value === 'string' ? KIND.exec(value)?.[2] : undefined;
+  if (
+    version === undefined ||
+    version.length > MAX_VERSION_LENGTH ||
+    !(RELEASE_VERSION.test(version) || COMMIT.test(version))
+  ) {
+    throw new InputError(
+      'kind must be cft-<version> or passport-<version>, the version a release version (0.4.0-alpha.5, v1.2.3) ' +
+        'or a commit of 7 to 40 lower-case hex characters',
+    );
   }
-  throw new InputError(`kind must be one of ${KINDS.join(', ')}`);
+  return value as Kind;
+}
+
+/** Splits a kind that `parseKind` accepted at its first `-`. */
+export function kindParts(kind: Kind): { family: KindFamily; version: string } {
+  const dash = kind.indexOf('-');
+  return { family: kind.slice(0, dash) as KindFamily, version: kind.slice(dash + 1) };
 }
 
 /** A Midnight contract address or token type. */

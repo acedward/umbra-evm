@@ -41,19 +41,32 @@ Returns `201 {"apiKey": "<64 hex characters>"}`.
 The body is the five values of a registration, in this order, as a JSON array:
 
 ```json
-["cft-1", "<contract address>", "<viewing key>", "<api key>", "<evm address>"]
+["cft-1e801e1", "<contract address>", "<viewing key>", "<api key>", "<evm address>"]
 ```
 
 | Value | Format |
 |---|---|
-| kind | `cft-1` (the cft-client wrapper over OpenZeppelin's ConfidentialFungibleToken 0.4.0-alpha.5) or `passport-1` (Passport pull request 188 at `c20d05d`) |
+| kind | `cft-<version>` (the cft-client wrapper over OpenZeppelin's ConfidentialFungibleToken) or `passport-<version>` (the Passport account); the version is described below |
 | contract address | Midnight contract address: 32 bytes of hex, `0x` optional |
 | viewing key | hex, up to 256 characters, `0x` optional |
 | api key | a key from `POST /api-keys` |
 | evm address | `0x` and 40 hex characters |
 
 Returns `201` for a new registration and `200` if it exists already, with
-`{"created": <bool>, "registration": {"kind", "contractAddress", "evmAddress"}}`.
+`{"created": <bool>, "registration": {"kind", "version", "contractAddress", "evmAddress"}}`.
+
+The version names the contract build, so that the real module can pick the decoder for it. It is one of:
+
+- A release version: an optional `v`, one to three numbers without leading zeros, then SemVer's optional pre-release
+  (`-alpha.5`) and build (`+build.7`) parts. Examples: `cft-0.4.0-alpha.5`, `cft-v0.4.0-alpha.5` (OpenZeppelin's tag),
+  `passport-v1.2.3`, `passport-v15` (Passport tags its versions `v1` to `v15`).
+- A commit: 7 to 40 lower-case hex characters. Examples: `cft-1e801e1`, `passport-c20d05d`, or the full 40 characters.
+  Upper-case hex is refused, because git and GitHub write commits in lower case and one build should have one
+  spelling.
+
+The version is at most 64 characters. Anything else, such as `cft-`, `cft-latest`, `erc20-1` or `cft-C20D05D`, gets
+`400`. The mock keeps the kind as written and does not check that the build exists. `v1.2.3` and `1.2.3`, or a short
+and a full commit, are two different kinds.
 
 ### `POST /mock/amounts` (mock-only)
 
@@ -62,7 +75,7 @@ registration; the real module computes the same amounts from the chain with the 
 
 ```json
 {
-  "kind": "passport-1",
+  "kind": "passport-c20d05d",
   "contractAddress": "<contract address>",
   "viewingKey": "<viewing key>",
   "tokens": [
@@ -71,8 +84,9 @@ registration; the real module computes the same amounts from the chain with the 
 }
 ```
 
-- A `cft-1` account has exactly one entry, without `tokenType`.
-- A `passport-1` account has one entry per token type.
+- The kind is the registration's, version included. A registration sees only the amounts posted under its own kind.
+- A `cft-…` account has exactly one entry, without `tokenType`.
+- A `passport-…` account has one entry per token type.
 - `amount` is a decimal string.
 - `symbol` is 2 to 11 characters and `decimals` 0 to 36, the ranges MetaMask accepts.
 
@@ -108,7 +122,7 @@ A listed private token is:
 ```json
 {
   "address": "0x…",
-  "kind": "passport-1",
+  "kind": "passport-c20d05d",
   "contractAddress": "…",
   "tokenType": "…",
   "name": "Shielded B",
