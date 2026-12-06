@@ -65,7 +65,11 @@ export function runDriver<T>(file: string, args: unknown, logFile: string, timeo
       const lines = output.split('\n');
       const result = lines.find((l) => l.startsWith('RESULT '));
       if (code === 0 && result) resolve(JSON.parse(result.slice('RESULT '.length)) as T);
-      else reject(new Error(`the driver exited with ${code}: ${lines.filter(Boolean).slice(-10).join(' | ')}`));
+      else {
+        // The error lines first (a stack trace's tail is all frames), then the last lines.
+        const errors = lines.filter((l) => /Error/.test(l)).slice(0, 5);
+        reject(new Error(`the driver exited with ${code}: ${[...errors, ...lines.filter(Boolean).slice(-5)].join(' | ')}`));
+      }
     });
   });
 }

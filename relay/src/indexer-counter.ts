@@ -1,7 +1,7 @@
 // Counts the relay's requests to the indexer (questions file Q1: Blockfrost's indexer is paid per request). The wallet
 // SDK reads the indexer with the global `fetch` (GraphQL queries) and the global `WebSocket` (graphql-ws
-// subscriptions), so both are wrapped here, before the SDK is loaded. Only URLs under the indexer's two base URLs are
-// counted; the node's WebSocket is not.
+// subscriptions), so both are wrapped here, before the SDK is loaded. Only URLs under the indexer's two base URLs
+// (scheme, host and path; the query, which carries the project id, is ignored) are counted; the node's WebSocket is not.
 
 import { WebSocket as WsWebSocket } from 'ws';
 
@@ -20,16 +20,26 @@ export const indexerCounts: IndexerCounts = {
 };
 
 function urlOf(input: unknown): string {
-  if (typeof input === 'string') return input;
-  if (input instanceof URL) return input.href;
-  if (input && typeof input === 'object' && 'url' in input) return String((input as { url: unknown }).url);
-  return '';
+  const raw =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input && typeof input === 'object' && 'url' in input
+          ? String((input as { url: unknown }).url)
+          : '';
+  try {
+    const u = new URL(raw);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return '';
+  }
 }
 
 /** Installs the counting `fetch` and `WebSocket`. The WebSocket is `ws`'s, as Passport's localnet wallet uses. */
 export function installIndexerCounter(indexerHttpUrl: string, indexerWsUrl: string): void {
-  const httpBase = new URL(indexerHttpUrl).href;
-  const wsBase = new URL(indexerWsUrl).href;
+  const httpBase = urlOf(indexerHttpUrl);
+  const wsBase = urlOf(indexerWsUrl);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     if (urlOf(input).startsWith(httpBase)) indexerCounts.httpRequests++;

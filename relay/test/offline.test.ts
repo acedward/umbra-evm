@@ -69,15 +69,32 @@ describe('the relay mnemonic (FR-014)', () => {
       );
     }
   });
-  it('reads the mnemonic by name from an env file, so a secrets file is never copied', () => {
+  it('reads the mnemonic by name and RELAY_BLOCKFROST_PROJECT_ID from an env file, so a secrets file is never copied', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'relay-offline-'));
     const words = generateMnemonic(english, 256);
     const file = path.join(dir, 'secrets.env');
-    writeFileSync(file, `# test\nOTHER=1\nexport TEST_MNEMONIC="${words}"\nTEST_PROJECT_ID=preprodTESTTESTTESTTESTTESTTESTTEST12\n`);
+    writeFileSync(
+      file,
+      `# test\nOTHER=1\nexport TEST_MNEMONIC="${words}"\nPSS_BLOCKFROST_PROJECT_ID=preprodSHAREDSHAREDSHARED0001\nRELAY_BLOCKFROST_PROJECT_ID=preprodTESTTESTTESTTESTTESTTESTTEST12\n`,
+    );
     const { RELAY_MNEMONIC: _drop, ...rest } = BASE;
-    const cfg = loadConfig({ ...rest, RELAY_SECRETS_ENV_FILE: file, RELAY_MNEMONIC_VAR: 'TEST_MNEMONIC', RELAY_REDACT_VARS: 'TEST_PROJECT_ID' });
+    const cfg = loadConfig({ ...rest, RELAY_SECRETS_ENV_FILE: file, RELAY_MNEMONIC_VAR: 'TEST_MNEMONIC' });
     assert.deepEqual(cfg.seed, mnemonicToSeedSync(words, ''));
+    assert.equal(cfg.indexerHttpUrl, 'http://127.0.0.1:1/api/v4/graphql?project_id=preprodTESTTESTTESTTESTTESTTESTTEST12');
+    assert.equal(cfg.indexerWsUrl, 'ws://127.0.0.1:1/api/v4/graphql/ws?project_id=preprodTESTTESTTESTTESTTESTTESTTEST12');
     assert.equal(redact('url https://x/preprodTESTTESTTESTTESTTESTTESTTEST12/graphql'), 'url https://x/[redacted]/graphql');
+  });
+  it('takes RELAY_BLOCKFROST_PROJECT_ID from the environment first, and only that setting', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'relay-offline-'));
+    const file = path.join(dir, 'secrets.env');
+    writeFileSync(file, 'RELAY_BLOCKFROST_PROJECT_ID=preprodFROMFILEFROMFILE000001\n');
+    const cfg = loadConfig({ ...BASE, RELAY_SECRETS_ENV_FILE: file, RELAY_BLOCKFROST_PROJECT_ID: 'preprodFROMENVFROMENV0000001' });
+    assert.match(cfg.indexerHttpUrl, /\?project_id=preprodFROMENVFROMENV0000001$/);
+    // Without the setting the URLs are used as given (a localnet indexer).
+    assert.equal(loadConfig(BASE).indexerHttpUrl, BASE.RELAY_INDEXER_HTTP);
+    // A key inside the URL is refused: the relay's key comes from its own setting only.
+    assert.throws(() => loadConfig({ ...BASE, RELAY_INDEXER_HTTP: `${BASE.RELAY_INDEXER_HTTP}?project_id=preprodSHAREDSHARED0001` }), ConfigError);
+    assert.throws(() => loadConfig({ ...BASE, RELAY_BLOCKFROST_PROJECT_ID: 'has space in it' }), ConfigError);
   });
   it('parses env files with export, quotes and comments', () => {
     const m = parseEnvFile('# c\nA=1\nexport B="two words"\nC=\'x\'\n bad line\nD = 4\n');

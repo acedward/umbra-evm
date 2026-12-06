@@ -1,5 +1,5 @@
-// The relay's settings, read once from the environment. Secret-bearing values (mnemonic, token, indexer URLs) can come
-// from the environment, from a file of their own, or by name from an env file (KEY=VALUE lines) such as
+// The relay's settings, read once from the environment. The secrets (mnemonic, token, Blockfrost project id) can come
+// from the environment, from a file of their own, or from an env file (KEY=VALUE lines) such as
 // /home/eddie/todo/Umbra/secrets.env, so that the secret is never copied. Every secret is registered for log redaction
 // before anything is logged; the mnemonic itself never reaches the logger.
 
@@ -99,6 +99,16 @@ function wsUrl(name: string, value: string): string {
   return u.toString();
 }
 
+function withProjectId(name: string, url: string, projectId: string | undefined): string {
+  const u = new URL(url);
+  if (u.searchParams.has('project_id')) {
+    throw new ConfigError(`${name} must not carry a project_id: the relay reads its key from RELAY_BLOCKFROST_PROJECT_ID`);
+  }
+  if (projectId === undefined) return url;
+  u.searchParams.set('project_id', projectId);
+  return u.toString();
+}
+
 /** An origin exactly as a browser sends it: scheme, host and optional port, nothing else. */
 export function parseOrigin(value: string): string {
   let u: URL;
@@ -149,11 +159,14 @@ export function loadConfig(env: Env = process.env): RelayConfig {
     return v;
   };
 
-  // Values to redact from logs, named in the env file (e.g. a Blockfrost project id).
-  for (const name of (env.RELAY_REDACT_VARS ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
-    const v = envFile?.get(name);
-    if (v === undefined) throw new ConfigError(`RELAY_REDACT_VARS: the env file has no value for ${name}`);
-    registerSecret(v);
+  // The relay's own Blockfrost project id (questions file Q11: one setting per component, never another's), from the
+  // environment or else from the env file under the same name. Optional: a localnet indexer needs none.
+  const projectId = env.RELAY_BLOCKFROST_PROJECT_ID?.trim() || envFile?.get('RELAY_BLOCKFROST_PROJECT_ID')?.trim() || undefined;
+  if (projectId !== undefined) {
+    if (!/^[A-Za-z0-9_-]{8,}$/.test(projectId)) {
+      throw new ConfigError('RELAY_BLOCKFROST_PROJECT_ID must be at least 8 letters, digits, "-" or "_"');
+    }
+    registerSecret(projectId);
   }
 
   // Token.
@@ -168,11 +181,9 @@ export function loadConfig(env: Env = process.env): RelayConfig {
   if (token !== undefined && token.length < 16) throw new ConfigError('the relay token must be at least 16 characters');
   registerSecret(token);
 
-  // Indexer.
-  const indexerHttp = env.RELAY_INDEXER_HTTP?.trim() || fromEnvFile('RELAY_INDEXER_HTTP_VAR');
-  const indexerWs = env.RELAY_INDEXER_WS?.trim() || fromEnvFile('RELAY_INDEXER_WS_VAR');
-  if (!indexerHttp) throw new ConfigError('RELAY_INDEXER_HTTP (or RELAY_INDEXER_HTTP_VAR) is required');
-  if (!indexerWs) throw new ConfigError('RELAY_INDEXER_WS (or RELAY_INDEXER_WS_VAR) is required');
+  // Indexer: the URLs carry no key; the project id is added as Blockfrost (and midnight-js) expect, ?project_id=<id>.
+  const indexerHttp = withProjectId('RELAY_INDEXER_HTTP', httpUrl('RELAY_INDEXER_HTTP', required(env, 'RELAY_INDEXER_HTTP')), projectId);
+  const indexerWs = withProjectId('RELAY_INDEXER_WS', wsUrl('RELAY_INDEXER_WS', required(env, 'RELAY_INDEXER_WS')), projectId);
   registerSecret(indexerHttp);
   registerSecret(indexerWs);
 
@@ -198,8 +209,8 @@ export function loadConfig(env: Env = process.env): RelayConfig {
     corsOrigins,
     networkId: required(env, 'RELAY_NETWORK_ID'),
     nodeWsUrl: wsUrl('RELAY_NODE', required(env, 'RELAY_NODE')),
-    indexerHttpUrl: httpUrl('RELAY_INDEXER_HTTP', indexerHttp),
-    indexerWsUrl: wsUrl('RELAY_INDEXER_WS', indexerWs),
+    indexerHttpUrl: indexerHttp,
+    indexerWsUrl: indexerWs,
     proofServerUrl: httpUrl('RELAY_PROOF_SERVER', required(env, 'RELAY_PROOF_SERVER')),
     stateDir: required(env, 'RELAY_STATE_DIR'),
     txTtlMs: intSetting(env, 'RELAY_TX_TTL_MS', 60_000, 15_000, 3_600_000),

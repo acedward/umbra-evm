@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { WebSocket } from 'ws';
 
-/** TEST_CHROMIUM, else the newest headless shell in Playwright's cache. */
+/** TEST_CHROMIUM (a headless shell or a full Chromium), else the newest headless shell in Playwright's cache. */
 export function findChromium(): string | undefined {
   if (process.env.TEST_CHROMIUM) return process.env.TEST_CHROMIUM;
   const cache = path.join(homedir(), '.cache', 'ms-playwright');
@@ -32,9 +32,17 @@ export interface Browser {
 
 export async function launchBrowser(exe: string): Promise<Browser> {
   const profile = mkdtempSync(path.join(tmpdir(), 'aa00083-chromium-'));
-  const child: ChildProcess = spawn(exe, ['--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
+  // TEST_CHROMIUM_NO_SANDBOX=1 in a container, where Chromium's sandbox has no user namespaces.
+  const flags = [
+    '--headless',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    ...(process.env.TEST_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
+  ];
+  const child: ChildProcess = spawn(exe, [...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const wsUrl = await new Promise<string>((resolve, reject) => {
     let err = '';
     const timer = setTimeout(() => reject(new Error(`Chromium did not start: ${err.slice(-500)}`)), 20_000);

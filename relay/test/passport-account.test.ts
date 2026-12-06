@@ -1,7 +1,9 @@
 // Plan P1.3 step 2 and P1.5 step 1: a Passport account (PR 188, Compact 0.35.0) deployed through the relay with a
 // SoftwareEvmWallet — 14 deploy transactions and the activation, every one balanced and submitted by the relay, the
-// activation's circuit proved by the user's proof server. Run once with Passport's proof server (9.0.0-rc.8) and, when
-// the stack runs one, once with the stock proof server (9.0.2) as the user's. Needs the localnet and Passport's build.
+// activation's circuit proved by the user's proof server. With Passport's proof server (9.0.0-rc.8) the account is
+// made. The stock proof server (9.0.2) refuses the activation proof of this Compact 0.35.0 build ("k = 15 is too small
+// for the given circuit"), so a page that names 9.0.2 needs Passport rebuilt with Compact 0.36 (questions file Q12);
+// the second case checks that refusal. Needs the localnet and Passport's build.
 
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -9,6 +11,7 @@ import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { bundleDriver, runDriver } from './helpers/driver.ts';
+import { proofCapture } from './helpers/proof-capture.ts';
 import { GENESIS_SEED, localnet } from './helpers/env.ts';
 import { dust, waitForTx } from './helpers/indexer.ts';
 import { startRelay, workDir, type RelayProcess } from './helpers/relay-process.ts';
@@ -124,7 +127,17 @@ describe('a Passport account deployed through the relay', { skip }, () => {
     await deployAccount('rc8', env!.userProofServer);
   });
 
-  it('with the stock proof server (9.0.2) as the user\'s (P1.5)', { skip: env?.stockProofServer ? false : 'no stock proof server in the stack' }, async () => {
-    await deployAccount('stock', env!.stockProofServer!);
+  it("the stock proof server (9.0.2) as the user's refuses the activation proof of this 0.35.0 build (P1.5)", { skip: env?.stockProofServer ? false : 'no stock proof server in the stack' }, async () => {
+    const capture = await proofCapture(env!.stockProofServer!);
+    try {
+      await assert.rejects(deployAccount('stock', capture.url), /Failed Proof Server response: .*code="400"/);
+      const prove = capture.exchanges.filter((x) => x.route === '/prove');
+      assert.equal(prove.length, 1, 'only the activation is proved by the user\'s proof server');
+      assert.equal(prove[0]!.status, 400);
+      assert.match(prove[0]!.text ?? '', /k = 15 is too small for the given circuit/);
+      results.stock = { userProofServer: env!.stockProofServer, refused: true, exchanges: capture.exchanges };
+    } finally {
+      await capture.close();
+    }
   });
 });

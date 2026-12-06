@@ -306,20 +306,11 @@ describe('the relay on the localnet', { skip }, () => {
     assert.equal((await waitForTx(env!.indexerHttp, { identifier: r.json.txId })).status, 'SUCCESS');
   });
 
-  it('a mnemonic wallet read by name from an env file; the logs carry no word sequence, key, token or indexer id', async () => {
+  it('a mnemonic and a Blockfrost project id read from an env file; the logs carry no word sequence, key, token or project id', async () => {
     const words = generateMnemonic(english, 256);
     const fakeProjectId = `preprod${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
     const secretsFile = path.join(run, 'secrets.env');
-    writeFileSync(
-      secretsFile,
-      [
-        `TEST_MNEMONIC=${words}`,
-        `TEST_PROJECT_ID=${fakeProjectId}`,
-        `TEST_INDEXER_HTTP=${env!.indexerHttp}?project_id=${fakeProjectId}`,
-        `TEST_INDEXER_WS=${env!.indexerWs}?project_id=${fakeProjectId}`,
-      ].join('\n') + '\n',
-      { mode: 0o600 },
-    );
+    writeFileSync(secretsFile, [`TEST_MNEMONIC=${words}`, `RELAY_BLOCKFROST_PROJECT_ID=${fakeProjectId}`].join('\n') + '\n', { mode: 0o600 });
     const second = await startRelay({
       env: env!,
       stateDir: path.join(run, 'state-mnemonic'),
@@ -328,11 +319,6 @@ describe('the relay on the localnet', { skip }, () => {
         RELAY_MNEMONIC: '',
         RELAY_SECRETS_ENV_FILE: secretsFile,
         RELAY_MNEMONIC_VAR: 'TEST_MNEMONIC',
-        RELAY_INDEXER_HTTP: '',
-        RELAY_INDEXER_WS: '',
-        RELAY_INDEXER_HTTP_VAR: 'TEST_INDEXER_HTTP',
-        RELAY_INDEXER_WS_VAR: 'TEST_INDEXER_WS',
-        RELAY_REDACT_VARS: 'TEST_PROJECT_ID',
         RELAY_TOKEN: TOKEN,
       },
       logFile: path.join(run, 'relay-mnemonic.log'),
@@ -341,6 +327,8 @@ describe('the relay on the localnet', { skip }, () => {
     try {
       s = await second.status(TOKEN);
       assert.equal(s.synced, true);
+      // The project id rides in the indexer URLs' query; the requests are still counted.
+      assert.ok(s.indexerRequests.httpRequests + s.indexerRequests.wsMessagesSent > 0, 'indexer requests counted');
       assert.notEqual(s.addresses.shielded, results.status && (results.status as any).addresses.shielded);
       // Bytes that fail make the relay log an error; it must not quote a secret either.
       const r = await post(second, '/relay', { tx: '00ff' });
@@ -357,6 +345,6 @@ describe('the relay on the localnet', { skip }, () => {
     }
     const stateText = readFileSync(path.join(run, 'state-mnemonic', 'wallet-state.json'), 'utf8');
     for (const t of triples) assert.ok(!stateText.includes(t));
-    results.mnemonicWallet = { synced: s.synced, logLines: second.raw.length, checkedTriples: triples.length };
+    results.mnemonicWallet = { synced: s.synced, indexerRequests: s.indexerRequests, logLines: second.raw.length, checkedTriples: triples.length };
   });
 });

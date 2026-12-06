@@ -39,6 +39,8 @@ AA00083_DATA_DIR=$DATA
 AA00083_NODE_PORT=<free port>
 AA00083_INDEXER_PORT=<free port>
 AA00083_PROOF_PORT=<free port>
+AA00083_USER_PROOF_PORT=<free port>
+AA00083_STOCK_PROOF_PORT=<free port>
 AA00083_INDEXER_SECRET=$(openssl rand -hex 32)
 EOF
 )
@@ -46,6 +48,23 @@ docker --context default compose --env-file "$DATA/run.env" -f relay/test/localn
 ```
 
 The compose project is `aa00083-p1`. From empty directories, `up --wait` returns in about 20 seconds.
+
+### Proof servers for the relay tests
+
+The relay's suites need two more proof servers beside the base file's, which is the relay's own. Each overlay adds
+one, with its own port in `run.env`:
+
+| File | Service | Image | Port variable |
+|---|---|---|---|
+| `docker-compose.user-prover.yml` | `proof-server-user`: the user's proof server, which proves the contract circuits | `9.0.0-rc.8` (Passport's), or `AA00083_USER_PROOF_IMAGE` | `AA00083_USER_PROOF_PORT` |
+| `docker-compose.stock-prover.yml` | `proof-server-stock`: the current stock release | `midnightntwrk/proof-server:9.0.2` | `AA00083_STOCK_PROOF_PORT` |
+
+```sh
+docker --context default compose --env-file "$DATA/run.env" -f relay/test/localnet/docker-compose.yml \
+  -f relay/test/localnet/docker-compose.user-prover.yml -f relay/test/localnet/docker-compose.stock-prover.yml up -d --wait
+```
+
+Name the same files for `down`.
 
 Check that the network works: the node's best block number grows, and the indexer's block at the node's finalized
 height has the node's finalized hash.
@@ -63,7 +82,8 @@ Passport's localnet tests set `WALLET_SEED` to
 ## Stop
 
 ```sh
-docker --context default compose --env-file "$DATA/run.env" -f relay/test/localnet/docker-compose.yml down
+docker --context default compose --env-file "$DATA/run.env" -f relay/test/localnet/docker-compose.yml \
+  -f relay/test/localnet/docker-compose.user-prover.yml -f relay/test/localnet/docker-compose.stock-prover.yml down
 docker --context default ps -a --filter label=com.docker.compose.project=aa00083-p1   # prints only the header
 ```
 
