@@ -1,0 +1,11 @@
+// The small contract of the relay's localnet test (plan P1.3 step 1): one public counter, one circuit, no witness, no
+// coin. Compiled with Compact 0.35.0 and --feature-zkir-v3, as Passport PR 188 compiles its contracts.
+pragma language_version >= 0.17.0;
+
+import CompactStandardLibrary;
+
+export ledger round: Counter;
+
+export circuit increment(): [] {
+  round.increment(1);
+}

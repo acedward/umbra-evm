@@ -57,10 +57,6 @@ export function parseTransaction(bytes: Uint8Array, stage: Stage): ledger.Transa
   }
 }
 
-function tagOf(error: unknown): string {
-  return String((error as { _tag?: unknown } | null)?._tag ?? '');
-}
-
 function dustText(specks: bigint): string {
   const whole = specks / SPECK_PER_DUST;
   const frac = (specks % SPECK_PER_DUST).toString().padStart(15, '0').replace(/0+$/, '');
@@ -294,15 +290,10 @@ export class RelayWallet {
   async balance(bytes: Uint8Array, ttl: Date): Promise<BalanceResult> {
     parseTransaction(bytes, 'Unbound');
     this.#requireSynced();
+    // No facade.validateTransaction here: it checks against a ledger state built from the ledger parameters alone,
+    // with no contracts in it, so it refuses every contract call ("call to non-existant contract"). The node is the
+    // judge; a refused transaction pays no fee, and its DUST is released below.
     const handle = this.facade.adoptTransaction(bytes, 'Unbound');
-    try {
-      await this.facade.validateTransaction(handle, {
-        flags: { enforceBalancing: false, verifySignatures: false, enforceLimits: false },
-      });
-    } catch (e) {
-      if (/WellFormedError$/.test(tagOf(e))) throw new RelayError(400, `the transaction is not well formed: ${wellFormedText(e)}`);
-      throw new RelayError(502, `the transaction could not be validated: ${errorText(e)}`);
-    }
     const estimatedFeeSpecks = await this.#waitForDust(handle, ttl);
     let recipe: Awaited<ReturnType<WalletFacade['balanceUnboundTransaction']>>;
     try {
@@ -313,17 +304,6 @@ export class RelayWallet {
     try {
       const signed = await this.facade.signRecipe(recipe, this.signSegment);
       const finalized = await this.facade.finalizeRecipe(signed);
-      try {
-        await this.facade.validateTransaction(finalized, {
-          flags: { enforceBalancing: true, verifySignatures: true, enforceLimits: true },
-          blockData: recipe.blockData as never,
-        });
-      } catch (e) {
-        if (/WellFormedError$/.test(tagOf(e))) {
-          throw new RelayError(422, `the balanced transaction is not valid (the relay adds DUST only): ${wellFormedText(e)}`);
-        }
-        throw e;
-      }
       const out = finalized.serialize();
       const tx = parseTransaction(out, 'Finalized');
       const txHash = tx.transactionHash();
@@ -359,14 +339,6 @@ export class RelayWallet {
     this.#requireSynced();
     const txHash = tx.transactionHash();
     const handle = this.facade.adoptTransaction(bytes, 'Finalized');
-    try {
-      await this.facade.validateTransaction(handle, {
-        flags: { enforceBalancing: true, verifySignatures: true, enforceLimits: true },
-      });
-    } catch (e) {
-      if (/WellFormedError$/.test(tagOf(e))) throw new RelayError(400, `the transaction is not well formed: ${wellFormedText(e)}`);
-      throw new RelayError(502, `the transaction could not be validated: ${errorText(e)}`);
-    }
     const timer = this.#unsubmitted.get(txHash);
     try {
       const id = await this.facade.submitTransaction(handle);
@@ -377,6 +349,13 @@ export class RelayWallet {
       this.stats.submitted++;
       return id;
     } catch (e) {
+      if (timer) {
+        // The relay balanced this one: give its DUST back now rather than at the TTL.
+        clearTimeout(timer);
+        this.#unsubmitted.delete(txHash);
+        await this.facade.revertTransaction(handle, 'relay: the node refused the transaction').catch((r) =>
+          log('warn', 'revert after a refused submission failed', { txHash, error: errorText(r) }));
+      }
       throw new RelayError(502, `the node refused the transaction: ${errorText(e)}`);
     }
   }
@@ -387,11 +366,6 @@ export class RelayWallet {
     this.#subscription?.unsubscribe();
     await this.facade.stop();
   }
-}
-
-function wellFormedText(e: unknown): string {
-  const cause = (e as { cause?: unknown }).cause;
-  return cause === undefined ? errorText(e) : errorText(cause);
 }
 
 function readSnapshot(stateDir: string, networkId: string, coinPublicKey: string): Snapshot | undefined {

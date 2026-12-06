@@ -1,0 +1,7 @@
+{
+  "name": "umbra-evm-page",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The dApp page: connects MetaMask, builds and proves transactions in the browser, and sends them to the relay",
+  "type": "module"
+}
