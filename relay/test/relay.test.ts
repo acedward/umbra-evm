@@ -5,7 +5,7 @@
 // Only one relay may use the genesis wallet at a time: the suites run one file at a time (--test-concurrency=1).
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
@@ -338,13 +338,26 @@ describe('the relay on the localnet', { skip }, () => {
     }
     const w = words.split(' ');
     const triples = w.slice(0, -2).map((_, i) => w.slice(i, i + 3).join(' '));
-    const allLogs = [...second.raw, ...relay.raw].join('\n');
+    // Every line of every relay this file started: the log files hold each process's lines (the first relay, the
+    // restarted one, the unsynced one and this one), not only those of the processes still referenced here.
+    const logFiles = readdirSync(run).filter((f) => f.endsWith('.log'));
+    assert.deepEqual(logFiles.sort(), ['relay-mnemonic.log', 'relay-unsynced.log', 'relay.log']);
+    const allLogs = logFiles.map((f) => readFileSync(path.join(run, f), 'utf8')).join('\n');
+    const logLines = allLogs.split('\n').filter(Boolean).length;
+    assert.ok(logLines >= second.raw.length + relay.raw.length);
     for (const t of triples) assert.ok(!allLogs.includes(t), 'no mnemonic word sequence in a log line');
     for (const n of [...keyNeedles(GENESIS_SEED), TOKEN, fakeProjectId, env!.indexerHttp]) {
       assert.ok(!allLogs.includes(n), 'no key, token, project id or indexer URL in a log line');
     }
     const stateText = readFileSync(path.join(run, 'state-mnemonic', 'wallet-state.json'), 'utf8');
     for (const t of triples) assert.ok(!stateText.includes(t));
-    results.mnemonicWallet = { synced: s.synced, indexerRequests: s.indexerRequests, logLines: second.raw.length, checkedTriples: triples.length };
+    results.mnemonicWallet = {
+      synced: s.synced,
+      indexerRequests: s.indexerRequests,
+      logLines: second.raw.length,
+      checkedLogFiles: logFiles,
+      checkedLogLines: logLines,
+      checkedTriples: triples.length,
+    };
   });
 });

@@ -1,4 +1,5 @@
-// Relay tests that need no chain: the configuration rules (loopback only, secrets, origins) and the log redaction.
+// Relay tests that need no chain: the configuration rules (loopback only, secrets, origins), the log redaction, and the
+// decoding of the DUST roots the indexer reports.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -6,11 +7,13 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 
+import { ScaleBigInt } from '@midnightntwrk/wallet-sdk-address-format';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 
 import { ConfigError, loadConfig, loopbackHost, parseEnvFile, parseOrigin, seedFromSecret } from '../src/config.ts';
 import { redact, registerSecret } from '../src/log.ts';
+import { scaleCompactHex } from '../src/scale.ts';
 import { runRelayToExit } from './helpers/relay-process.ts';
 
 const BASE = {
@@ -117,5 +120,19 @@ describe('origins and redaction', () => {
   it('requires a token of at least 16 characters', () => {
     assert.throws(() => loadConfig({ ...BASE, RELAY_TOKEN: 'short-token' }), ConfigError);
     assert.equal(loadConfig({ ...BASE, RELAY_TOKEN: 'a-token-of-twenty-chars' }).token, 'a-token-of-twenty-chars');
+  });
+});
+
+describe("the indexer's DUST roots (SCALE compact)", () => {
+  it('decodes what the wallet SDK encodes, in all four modes', () => {
+    const samples = [0n, 1n, 63n, 64n, 16_383n, 16_384n, 2n ** 30n - 1n, 2n ** 30n, 2n ** 255n - 19n, 2n ** 256n - 1n];
+    for (let i = 0; i < 50; i++) samples.push(BigInt(`0x${Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`));
+    for (const n of samples) assert.equal(scaleCompactHex(ScaleBigInt.encode(n).toString('hex')), n);
+    // A root as the localnet indexer reported it (first byte 0x73: 32 little-endian bytes follow).
+    const root = '7300b28e665dcb2d28cafa851c5169d675e17d86d16d5333e74572a7241eebea0a';
+    assert.equal(ScaleBigInt.encode(scaleCompactHex(root)!).toString('hex'), root);
+  });
+  it('refuses text that is not a SCALE compact integer', () => {
+    for (const t of ['', 'zz', '7', '73', '7300', 'fc00', '0101ff', '02000000ff']) assert.equal(scaleCompactHex(t), undefined);
   });
 });

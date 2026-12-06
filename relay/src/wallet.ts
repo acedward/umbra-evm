@@ -22,6 +22,7 @@ import { createKeystore, PublicKey, UnshieldedWallet } from '@midnightntwrk/wall
 
 import type { RelayConfig } from './config.ts';
 import { errorText, log } from './log.ts';
+import { scaleCompactHex } from './scale.ts';
 
 const STATE_FILE = 'wallet-state.json';
 const STATE_FORMAT = 'umbra-evm-relay-wallet-state';
@@ -55,6 +56,11 @@ export function parseTransaction(bytes: Uint8Array, stage: Stage): ledger.Transa
         : 'the bytes are not a finalized (proved and bound) ledger-9 transaction',
     );
   }
+}
+
+interface DustRoots {
+  commitment: bigint | undefined;
+  generation: bigint | undefined;
 }
 
 function dustText(specks: bigint): string {
@@ -95,6 +101,8 @@ export class RelayWallet {
   #subscription: Rx.Subscription | undefined;
   #saveTimer: NodeJS.Timeout | undefined;
   #unsubmitted = new Map<string, NodeJS.Timeout>();
+  /** Resolves when the last submitted transaction has settled for the next DUST spend; never rejects. */
+  #settled: Promise<void> = Promise.resolve();
   readonly startedAt = new Date();
   readonly restoredFromDisk: boolean;
   syncedAt: Date | undefined;
@@ -263,6 +271,84 @@ export class RelayWallet {
     if (!this.isSynced) throw new RelayError(503, 'the relay wallet is not synced yet', 10);
   }
 
+  /** The wallet's own DUST roots, from its DUST state (ledger-v9 DustLocalState). */
+  #localDustRoots(): DustRoots | undefined {
+    const core = this.#latest?.dust.state as { state?: { commitmentTreeRoot(): bigint | undefined; generatingTreeRoot(): bigint | undefined } } | undefined;
+    const local = core?.state;
+    if (!local || typeof local.commitmentTreeRoot !== 'function') return undefined;
+    return { commitment: local.commitmentTreeRoot(), generation: local.generatingTreeRoot() };
+  }
+
+  /** One indexer read: the block that holds `txId` (if indexed yet) and the latest block with its DUST roots. */
+  async #indexerAfter(txId: string): Promise<{ txHeight: number | undefined; latestHeight: number; roots: DustRoots | undefined } | undefined> {
+    try {
+      const res = await fetch(this.cfg.indexerHttpUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          query: `query($offset: TransactionOffset!) {
+            transactions(offset: $offset) { block { height } }
+            block { height dustCommitmentMerkleTreeRoot dustGenerationMerkleTreeRoot } }`,
+          variables: { offset: { identifier: txId } },
+        }),
+      });
+      const j = (await res.json()) as {
+        data?: {
+          transactions?: { block?: { height?: number } }[];
+          block?: { height?: number; dustCommitmentMerkleTreeRoot?: string; dustGenerationMerkleTreeRoot?: string };
+        };
+      };
+      const b = j.data?.block;
+      if (typeof b?.height !== 'number') return undefined;
+      const commitment = b.dustCommitmentMerkleTreeRoot ? scaleCompactHex(b.dustCommitmentMerkleTreeRoot) : undefined;
+      const generation = b.dustGenerationMerkleTreeRoot ? scaleCompactHex(b.dustGenerationMerkleTreeRoot) : undefined;
+      return {
+        txHeight: j.data?.transactions?.[0]?.block?.height,
+        latestHeight: b.height,
+        roots: commitment === undefined || generation === undefined ? undefined : { commitment, generation },
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Resolves once the block that holds `txId` has settled for the next DUST spend: the indexer has a later block, and
+   * the wallet's DUST roots equal those of the indexer's latest block (when the indexer reports them).
+   *
+   * Why: the wallet SDK proves a DUST spend against the wallet's current DUST trees but dates it (`ctime`) with the
+   * indexer's latest block, and the node checks the proof against its own trees at that time. When the newest block
+   * is one that changed the DUST trees, the wallet and the indexer can each have it or not, and a spend balanced then
+   * is refused as an invalid DUST spend proof (custom error 170). The relay's own previous transaction makes the newest
+   * block such a block, at exactly the moment the next request leaves the queue. Gives up after 20 s.
+   */
+  async #settleAfter(txId: string): Promise<void> {
+    const started = Date.now();
+    for (;;) {
+      const r = await this.#indexerAfter(txId);
+      const local = this.#localDustRoots();
+      if (r?.txHeight !== undefined && r.latestHeight > r.txHeight) {
+        const same = r.roots === undefined || (local !== undefined && local.commitment === r.roots.commitment && local.generation === r.roots.generation);
+        if (same) {
+          log('info', 'settled', { txId, txHeight: r.txHeight, latestHeight: r.latestHeight, ms: Date.now() - started });
+          return;
+        }
+      }
+      if (Date.now() - started >= 20_000) {
+        log('warn', 'the previous transaction did not settle within 20 s; balancing anyway', { txId });
+        return;
+      }
+      await delay(250);
+    }
+  }
+
+  /** Waits until the relay's last submitted transaction has settled (see #settleAfter); returns how long it waited. */
+  async settled(): Promise<number> {
+    const started = Date.now();
+    await this.#settled;
+    return Date.now() - started;
+  }
+
   /** Waits until the wallet's DUST covers the fee (the dust view lags the chain by a sync cycle; Passport's
    *  waitForDustFeeBudget). Gives up at the configured wait or 10 s before the TTL, whichever is first. */
   async #waitForDust(handle: Parameters<WalletFacade['estimateTransactionFee']>[0], ttl: Date): Promise<bigint> {
@@ -347,6 +433,7 @@ export class RelayWallet {
         this.#unsubmitted.delete(txHash);
       }
       this.stats.submitted++;
+      this.#settled = this.#settleAfter(id);
       return id;
     } catch (e) {
       if (timer) {

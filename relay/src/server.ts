@@ -155,6 +155,8 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
         log('info', 'submitted', { rid, txId, ms: Date.now() - startedAt });
         return { txId };
       }
+      // The previous transaction's block settles first; the TTL counts from after that wait.
+      const settleWaitMs = await wallet.settled();
       const ttl = ttlFor(asked);
       const b = await wallet.balance(bytes, ttl);
       const balanceMs = Date.now() - startedAt;
@@ -165,6 +167,7 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
         ttl: ttl.toISOString(),
         ttlLeftMs: ttl.getTime() - Date.now(),
         ms: balanceMs,
+        settleWaitMs,
       });
       if (route === 'POST /balance') {
         return {

@@ -24,6 +24,11 @@ All bodies are JSON. A transaction is hex-encoded bytes.
 
 - `/balance`, `/submit` and `/relay` take one transaction at a time, in arrival order. `/submit` and `/relay` answer
   after the node includes the transaction, which takes 15 to 20 seconds on a 6-second-block network.
+- After the relay submits a transaction, the next balancing waits until the indexer has a later block and the
+  wallet's DUST roots equal that block's (at most 20 seconds). The wallet SDK proves a DUST spend with the wallet's
+  current DUST trees but dates it with the indexer's latest block. Balanced while the relay's own previous
+  transaction is the newest block, a spend can be refused by the node as an invalid DUST spend proof (custom
+  error 170). The TTL counts from after this wait.
 - The DUST spend expires at `ttl`. The relay uses the caller's `ttl` if it is 15 seconds to `RELAY_TX_TTL_MS` ahead.
   Otherwise it uses `RELAY_TX_TTL_MS`. A balanced transaction must be submitted before then. If the transaction is not
   submitted through the relay, the relay releases its DUST 30 seconds after the TTL.
