@@ -1,0 +1,23 @@
+# A third proof server: the current stock release (9.0.2), as a dApp user who installs the proof server today gets it.
+# The tests use it as the "user's" proof server to check that it proves Passport's Compact 0.35.0 circuits and answers
+# a browser's cross-origin request (plan 00083 P1.5). Use it with the other two files:
+#
+#   docker --context default compose --env-file "$DATA/run.env" -f relay/test/localnet/docker-compose.yml \
+#     -f relay/test/localnet/docker-compose.user-prover.yml -f relay/test/localnet/docker-compose.stock-prover.yml up -d --wait
+#
+# Only one proof runs at a time in the tests, so three idle proof servers fit the 20 GB a proof may need.
+
+services:
+  proof-server-stock:
+    image: 'midnightntwrk/proof-server:9.0.2@sha256:787ef99db4b4706eb14d94ad389ca45f1c09bcdf740afecb01899bfbda63dc64'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 20g
+    ports:
+      - '127.0.0.1:${AA00083_STOCK_PROOF_PORT:?set AA00083_STOCK_PROOF_PORT to a free port}:6300'
+    environment:
+      RUST_BACKTRACE: 'full'
+    healthcheck:
+      disable: true
