@@ -20,7 +20,7 @@ All bodies are JSON. A transaction is hex-encoded bytes.
 | `POST /balance` | `{ "tx": <proved, unbound transaction>, "ttl"?: <ISO time> }` | `{ "tx": <finalized transaction>, "txHash", "identifiers", "estimatedFeeSpecks", "ttl" }` |
 | `POST /submit` | `{ "tx": <finalized transaction> }` | `{ "txId" }` |
 | `POST /relay` | as `/balance` | `{ "txId", "txHash", "identifiers", "estimatedFeeSpecks", "ttl", "balanceMs", "totalMs" }` |
-| `GET /status` | none | Sync state, addresses, NIGHT, DUST and shielded balances, coin counts, relay counters and indexer request counts. It never returns keys. |
+| `GET /status` | none | Sync state and each wallet's sync position (`progress`), addresses, NIGHT, DUST and shielded balances, coin counts, relay counters and indexer request counts. It never returns keys. |
 
 - `/balance`, `/submit` and `/relay` take one transaction at a time, in arrival order. `/submit` and `/relay` answer
   after the node includes the transaction, which takes 15 to 20 seconds on a 6-second-block network.
@@ -69,6 +69,9 @@ Environment variables:
 | `RELAY_FEE_BLOCKS_MARGIN` | `100` | The facade's fee margin in blocks |
 | `RELAY_MAX_BODY_BYTES` | `8388608` | The largest request body |
 | `RELAY_SAVE_INTERVAL_MS` | `60000` | How often the wallet state is saved |
+
+Until the wallet is synced, the relay logs each wallet's sync position once a minute (`sync progress`). A first sync
+on a public network streams every shielded and DUST ledger event from the network's start, which can take hours.
 
 The logs are JSON lines on stdout. They never contain the mnemonic, a key, the token, the project id or an indexer
 URL. An endpoint is logged by its scheme, host and port only. `/status` counts the indexer requests (HTTP requests,

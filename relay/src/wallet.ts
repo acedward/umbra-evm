@@ -63,6 +63,27 @@ interface DustRoots {
   generation: bigint | undefined;
 }
 
+/** The SDK's sync position fields: shielded and DUST count indexer ledger events, unshielded counts transactions. */
+const PROGRESS_FIELDS = ['appliedIndex', 'highestIndex', 'highestRelevantIndex', 'highestRelevantWalletIndex', 'appliedId', 'highestTransactionId'] as const;
+
+interface WalletProgress {
+  progress: Partial<Record<(typeof PROGRESS_FIELDS)[number], bigint>> & { isConnected: boolean; isStrictlyComplete(): boolean };
+}
+
+/** One wallet's sync position: the indexer event (or transaction) it has applied and the highest it knows of. */
+function progressOf(w: WalletProgress): Record<string, string | boolean> {
+  try {
+    const p = w.progress;
+    const out: Record<string, string | boolean> = {};
+    for (const f of PROGRESS_FIELDS) if (typeof p[f] === 'bigint') out[f] = p[f].toString();
+    out.connected = p.isConnected;
+    out.complete = p.isStrictlyComplete();
+    return out;
+  } catch (e) {
+    return { unreadable: errorText(e) };
+  }
+}
+
 function dustText(specks: bigint): string {
   const whole = specks / SPECK_PER_DUST;
   const frac = (specks % SPECK_PER_DUST).toString().padStart(15, '0').replace(/0+$/, '');
@@ -100,6 +121,7 @@ export class RelayWallet {
   #latest: FacadeState | undefined;
   #subscription: Rx.Subscription | undefined;
   #saveTimer: NodeJS.Timeout | undefined;
+  #progressTimer: NodeJS.Timeout | undefined;
   #unsubmitted = new Map<string, NodeJS.Timeout>();
   /** Resolves when the last submitted transaction has settled for the next DUST spend; never rejects. */
   #settled: Promise<void> = Promise.resolve();
@@ -202,11 +224,27 @@ export class RelayWallet {
     });
     wallet.#saveTimer = setInterval(() => void wallet.persist(), cfg.saveIntervalMs);
     wallet.#saveTimer.unref();
+    // While the first sync runs (on a public network it can take a long time), log where each wallet stands.
+    wallet.#progressTimer = setInterval(() => {
+      const p = wallet.progress();
+      if (p && !wallet.isSynced) log('info', 'sync progress', p);
+    }, 60_000);
+    wallet.#progressTimer.unref();
     return wallet;
   }
 
   get isSynced(): boolean {
     return this.#latest?.isSynced === true;
+  }
+
+  progress() {
+    const s = this.#latest;
+    if (!s) return undefined;
+    return {
+      shielded: progressOf(s.shielded as unknown as WalletProgress),
+      unshielded: progressOf(s.unshielded as unknown as WalletProgress),
+      dust: progressOf(s.dust as unknown as WalletProgress),
+    };
   }
 
   /** Writes the synced state to disk. The snapshots carry no key material (wallet SDK: "A snapshot carries no key
@@ -264,6 +302,7 @@ export class RelayWallet {
         unshieldedAvailable: s.unshielded.availableCoins.length,
       },
       pendingTransactions: s.pending.length,
+      progress: this.progress(),
     };
   }
 
@@ -449,6 +488,7 @@ export class RelayWallet {
 
   async close(): Promise<void> {
     if (this.#saveTimer) clearInterval(this.#saveTimer);
+    if (this.#progressTimer) clearInterval(this.#progressTimer);
     await this.persist();
     this.#subscription?.unsubscribe();
     await this.facade.stop();
