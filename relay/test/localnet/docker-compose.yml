@@ -1,0 +1,96 @@
+# Local Midnight network for the relay tests: node, indexer and proof server.
+#
+# It is Passport PR 188's localnet (midnightntwrk/passport @ c20d05d, contract/infra/docker-compose.yml and its
+# macOS override) with the same images and node preset, changed for a shared host:
+#   - a bridge network; each port is published on 127.0.0.1 only, on a port you choose;
+#   - node and indexer data in directories you create (on mn-nvme on pop-os), owned by your user;
+#   - node and indexer run as your user, so you can delete their data without root;
+#   - the proof server is limited to 20 GB of memory.
+#
+# Every variable is required. See README.md in this directory.
+
+name: aa00083-p1
+
+services:
+  node:
+    image: 'midnightntwrk/midnight-node:2.1.0-rc.4@sha256:9040c346c27f569b72dfbbad9420cf38fc7cc6a13b38adf814a925bbe9311678'
+    user: '${AA00083_UID:?set AA00083_UID to your uid}:${AA00083_GID:?set AA00083_GID to your gid}'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: '${AA00083_DATA_DIR:?set AA00083_DATA_DIR}/node'
+        target: /node/chain
+        bind:
+          create_host_path: false
+    ports:
+      - '127.0.0.1:${AA00083_NODE_PORT:?set AA00083_NODE_PORT to a free port}:9944'
+    environment:
+      CFG_PRESET: 'dev'
+      SIDECHAIN_BLOCK_BENEFICIARY: '04bcf7ad3be7a5c790460be82a713af570f22e0f801f6659ab8e84a52be6969e'
+    healthcheck:
+      # Healthy once block 1 exists, not when RPC first answers: an indexer started at genesis exits with
+      # "Cannot construct OnlineClientAtBlock: block number 1 not found".
+      test:
+        - CMD-SHELL
+        - >-
+          curl -sf -H 'Content-Type: application/json'
+          -d '{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}'
+          http://localhost:9944 | grep -q '"number":"0x[1-9a-f]'
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  indexer:
+    image: 'ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-b5e6c809@sha256:ecfec6a26b9f8f89b7531e8f7c390f841661fb079bdf0bc57fa2cf8bb3f99c2f'
+    user: '${AA00083_UID}:${AA00083_GID}'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: '${AA00083_DATA_DIR}/indexer'
+        target: /data
+        bind:
+          create_host_path: false
+    tmpfs:
+      # The entrypoint writes its health marker here; the image's directory is writable by its own user only.
+      - /var/run/indexer-standalone:mode=1777
+    ports:
+      - '127.0.0.1:${AA00083_INDEXER_PORT:?set AA00083_INDEXER_PORT to a free port}:8088'
+    environment:
+      RUST_LOG: 'indexer=info,chain_indexer=info,indexer_api=info,info'
+      APP__INFRA__SECRET: '${AA00083_INDEXER_SECRET:?set AA00083_INDEXER_SECRET (openssl rand -hex 32)}'
+      APP__APPLICATION__NETWORK_ID: 'undeployed'
+      APP__INFRA__NODE__URL: 'ws://node:9944'
+      # The indexer opens a second node connection for SPO data; without its own URL it dials localhost and exits.
+      APP__INFRA__SPO_NODE__URL: 'ws://node:9944'
+      # Must not be empty; SPO features are unused on a local network.
+      APP__INFRA__SPO_NODE__BLOCKFROST_ID: 'dummy-not-using-spo'
+    healthcheck:
+      test: ['CMD-SHELL', 'cat /var/run/indexer-standalone/running']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+    depends_on:
+      node:
+        condition: service_healthy
+
+  proof-server:
+    image: 'midnightntwrk/proof-server:9.0.0-rc.8@sha256:2666c7bd7b4517f8ad135565387f98d14347a9ac715c6c466d4a8a852b545ecf'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 20g
+    ports:
+      - '127.0.0.1:${AA00083_PROOF_PORT:?set AA00083_PROOF_PORT to a free port}:6300'
+    environment:
+      RUST_BACKTRACE: 'full'
+    healthcheck:
+      disable: true
