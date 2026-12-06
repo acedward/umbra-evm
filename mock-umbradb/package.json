@@ -1,0 +1,20 @@
+{
+  "name": "mock-umbradb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A mock of UmbraDB's Ethereum JSON-RPC that shows private-token balances in MetaMask; test use only",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3",
+    "viem": "2.58.10"
+  }
+}
