@@ -112,3 +112,17 @@ RELAY_PROOF_SERVER=… RELAY_STATE_DIR=… RELAY_PORT=… RELAY_CORS_ORIGINS=…
 
 The Passport and cft-client drivers (`test/passport/`, `test/cft/`) are bundled with esbuild into a directory whose
 `node_modules` links to that project's own, so the driver and the project's code share one copy of every package.
+
+`test/preprod/passport-account.ts` is not part of `npm test`, because it spends Preprod DUST. Against a running,
+synced relay, it deploys one Passport account from a fresh software key (`test/passport/deploy-account.ts` with
+`networkId` `preprod`), then checks four things:
+
+- The indexer reports all 15 transactions as accepted.
+- The account has exactly one device (the key's address) and its maintenance authority is retired.
+- The relay wallet's DUST fell by the sum of the fees, allowing for the DUST its NIGHT generated meanwhile.
+- A read of the account with the same key, from a new process (`test/passport/read-account.ts`), finds that device.
+
+The script header lists its settings. The indexer key is the client side's own setting
+(`PAGE_HOST_BLOCKFROST_PROJECT_ID`). The drivers receive the key and the relay token through the environment, never
+on the command line, and cut the key from their output (`test/helpers/keyed-indexer.ts`). Blockfrost serves GraphQL
+subscriptions at `<base URL>/ws`.

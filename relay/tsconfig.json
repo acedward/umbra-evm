@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "test/*.ts", "test/helpers/*.ts", "../page/src/relay-provider.ts"]
+  "include": ["src", "test/*.ts", "test/helpers/*.ts", "test/preprod/*.ts", "../page/src/relay-provider.ts"]
 }
