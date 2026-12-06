@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.data/
+*.log
+*.env
+.env*
+secrets*
+*.key
+contracts/managed/
