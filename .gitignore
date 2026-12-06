@@ -1,4 +1,6 @@
 node_modules/
+# a symlink to a node_modules directory outside the repository (relay/, test fixtures)
+node_modules
 dist/
 .data/
 *.log
