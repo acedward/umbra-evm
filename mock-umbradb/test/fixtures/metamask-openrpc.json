@@ -1,0 +1,144 @@
+{
+  "source": "https://github.com/MetaMask/api-specs/blob/cfa8707dfa624ebf6a6826d7f493f310735f75eb/openrpc.yaml (descriptions removed)",
+  "methods": {
+    "wallet_addEthereumChain": {
+      "paramStructure": "either",
+      "params": [
+        {
+          "name": "Chain",
+          "schema": {
+            "$ref": "#/components/schemas/AddEthereumChainParameter"
+          }
+        }
+      ]
+    },
+    "wallet_switchEthereumChain": {
+      "paramStructure": "either",
+      "params": [
+        {
+          "name": "Chain",
+          "schema": {
+            "type": "object",
+            "required": [
+              "chainId"
+            ],
+            "properties": {
+              "chainId": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "wallet_watchAsset": {
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "type",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "ERC20",
+              "ERC721",
+              "ERC1155"
+            ]
+          },
+          "required": true
+        },
+        {
+          "name": "options",
+          "schema": {
+            "type": "object",
+            "required": [
+              "address"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "symbol": {
+                "minLength": 2,
+                "maxLength": 11,
+                "type": "string"
+              },
+              "decimals": {
+                "type": "number"
+              },
+              "image": {
+                "type": "string"
+              },
+              "tokenId": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "components": {
+    "schemas": {
+      "AddEthereumChainParameter": {
+        "type": "object",
+        "required": [
+          "chainId",
+          "chainName",
+          "nativeCurrency",
+          "rpcUrls"
+        ],
+        "properties": {
+          "chainId": {
+            "type": "string"
+          },
+          "blockExplorerUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chainName": {
+            "type": "string"
+          },
+          "iconUrls": {
+            "type": "array",
+            "items": {
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "nativeCurrency": {
+            "$ref": "#/components/schemas/NativeCurrency"
+          },
+          "rpcUrls": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "format": "uri",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "NativeCurrency": {
+        "type": "object",
+        "required": [
+          "decimals",
+          "symbol"
+        ],
+        "properties": {
+          "decimals": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
