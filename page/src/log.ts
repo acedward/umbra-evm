@@ -37,7 +37,11 @@ function stamp(): string {
   return `${now.toTimeString().slice(0, 8)}.${String(now.getMilliseconds()).padStart(3, '0')}`;
 }
 
+const NO_LOG: LogEntry = { done() {}, fail() {} };
+
 export function logCall(kind: Kind, what: string, request?: unknown): LogEntry {
+  // Outside a page (the Node tests of the page's modules) there is no log to draw.
+  if (typeof document === 'undefined') return NO_LOG;
   const e = document.createElement('details');
   e.className = 'entry';
   e.innerHTML = `<summary><time></time><span class="chip k-${kind}">${kind}</span><span class="what"></span><span class="res">…</span></summary><pre></pre>`;
@@ -81,6 +85,7 @@ export async function logged<T>(kind: Kind, what: string, request: unknown, work
 }
 
 export function logMark(title: string): void {
+  if (typeof document === 'undefined') return;
   const e = document.createElement('div');
   e.className = 'entry mark';
   e.innerHTML = '<summary><span class="what"></span></summary>';

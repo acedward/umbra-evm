@@ -179,7 +179,7 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
       upstream = await fetch(target, {
         method: req.method,
         headers: { 'content-type': type || 'application/json', accept: req.headers.accept ?? 'application/json' },
-        body,
+        body: body === undefined ? undefined : new Uint8Array(body),
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         redirect: 'error',
       });

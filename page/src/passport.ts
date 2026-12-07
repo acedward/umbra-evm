@@ -30,6 +30,7 @@ import {
   contractActions,
   contractCoinCommitment,
   contractCoinNullifier,
+  latestContractAction,
   merkleIndexIn,
   nullifiersOf,
   transactionByHash,
@@ -116,6 +117,18 @@ interface PendingChange {
   withdrawTx: string;
 }
 
+/** Coins grouped by token type, with the sum of the unspent ones. */
+export function holdingsOf(coins: KnownCoin[]): Holding[] {
+  const byColor = new Map<string, Holding>();
+  for (const c of coins) {
+    const h = byColor.get(c.colorHex) ?? { colorHex: c.colorHex, balance: 0n, coins: [] };
+    h.coins.push(c);
+    if (!c.spent) h.balance += BigInt(c.value);
+    byColor.set(c.colorHex, h);
+  }
+  return [...byColor.values()];
+}
+
 export const tokenSymbol = (colorHex: string): string => `S${colorHex.slice(0, 6).toUpperCase()}`;
 export const tokenName = (colorHex: string): string => `Shielded ${colorHex.slice(0, 8)}`;
 const siteOf = (colorHex: string): SiteAmount => ({ decimals: 0, symbol: tokenSymbol(colorHex) });
@@ -129,6 +142,25 @@ function explain(e: unknown): Error {
   }
   if (/refused before proving/.test(message)) return new PageError(`The signature came from another address than your connected one: ${message.replace(/^signer: /, '')}. Nothing was proved or submitted.`);
   return e instanceof Error ? e : new Error(message);
+}
+
+/** A Midnight shielded address (`mn_shield-addr_<network>1…`) of `networkId`: its coin and encryption public keys, hex. */
+export function parseShieldedAddress(text: string, networkId: string): { cpkHex: string; epkHex: string } {
+  let parsed;
+  try {
+    parsed = MidnightBech32m.parse(text.trim());
+  } catch {
+    throw new PageError('That is not a Midnight address (mn_shield-addr_…).');
+  }
+  const network = typeof parsed.network === 'string' ? parsed.network : 'mainnet';
+  if (network !== networkId) throw new PageError(`That address is for the network "${network}", not "${networkId}".`);
+  let address: ShieldedAddress;
+  try {
+    address = ShieldedAddress.codec.decode(networkId as never, parsed);
+  } catch {
+    throw new PageError('That is not a shielded address (mn_shield-addr_…).');
+  }
+  return { cpkHex: address.coinPublicKeyString(), epkHex: address.encryptionPublicKeyString() };
 }
 
 /** A connected MetaMask address with its stored records and, once there is one, its Passport account. */
@@ -193,6 +225,8 @@ export class Session {
     this.enc = { publicKey: hexToBytes(enc.publicKeyHex), secretKey: hexToBytes(enc.secretKeyHex) };
     this.record = rec;
     this.account = await this.connectAccount(rec.address);
+    // As last read; Refresh reads the chain again.
+    this.holdings = holdingsOf((await this.store.record<KnownCoin[]>('coins')) ?? []);
     return true;
   }
 
@@ -318,6 +352,8 @@ export class Session {
     if (!/^[0-9a-f]{64}$/.test(clean)) throw new PageError('An account address is 64 hex characters.');
     try {
       op.state(1, 'reading', 'reading');
+      // midnight-js waits for a deployment that has not happened yet: an address the indexer does not know is refused here.
+      if (!(await latestContractAction(clean))) throw new PageError(`There is no contract at that address on ${this.networkId}. Nothing was signed.`);
       const account = await this.connectAccount(clean);
       op.done(1, 'found');
       op.state(2, 'signing', 'signing');
@@ -395,15 +431,7 @@ export class Session {
       coins.push(coin);
     }
     await this.store.setRecord('coins', coins);
-
-    const byColor = new Map<string, Holding>();
-    for (const c of coins) {
-      const h = byColor.get(c.colorHex) ?? { colorHex: c.colorHex, balance: 0n, coins: [] };
-      h.coins.push(c);
-      if (!c.spent) h.balance += BigInt(c.value);
-      byColor.set(c.colorHex, h);
-    }
-    this.holdings = [...byColor.values()];
+    this.holdings = holdingsOf(coins);
     return this.holdings;
   }
 
@@ -446,25 +474,6 @@ export class Session {
     };
   }
 
-  /** Parses a Midnight shielded address (`mn_shield-addr_<network>1…`) into its coin and encryption public keys. */
-  parseRecipient(text: string): { cpkHex: string; epkHex: string } {
-    let parsed;
-    try {
-      parsed = MidnightBech32m.parse(text.trim());
-    } catch {
-      throw new PageError('That is not a Midnight address (mn_shield-addr_…).');
-    }
-    const network = typeof parsed.network === 'string' ? parsed.network : 'mainnet';
-    if (network !== this.networkId) throw new PageError(`That address is for the network "${network}", not "${this.networkId}".`);
-    let address: ShieldedAddress;
-    try {
-      address = ShieldedAddress.codec.decode(this.networkId as never, parsed);
-    } catch {
-      throw new PageError('That is not a shielded address (mn_shield-addr_…).');
-    }
-    return { cpkHex: address.coinPublicKeyString(), epkHex: address.encryptionPublicKeyString() };
-  }
-
   /**
    * Withdraws `amount` of token `colorHex` to a shielded address. One coin pays: the smallest unspent one that
    * covers the amount. Steps: 0 approval, 1 withdrawal, 2 change approval, 3 change record.
@@ -474,7 +483,7 @@ export class Session {
     const device = this.device;
     if (!account || !device || !this.enc) throw new PageError('Create or restore an account first.');
     if (amount <= 0n) throw new PageError('Enter an amount above zero.');
-    const recipient = this.parseRecipient(to);
+    const recipient = parseShieldedAddress(to, this.networkId);
     const holding = this.holdings.find((h) => h.colorHex === colorHex);
     const usable = (holding?.coins ?? []).filter((c) => !c.spent && c.mtIndex !== undefined && BigInt(c.value) >= amount);
     usable.sort((a, b) => (BigInt(a.value) < BigInt(b.value) ? -1 : 1));

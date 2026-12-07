@@ -1,0 +1,285 @@
+// The browser tests' harness: the page's host in this process, stand-ins for the relay, the proof server and the
+// indexer that record every request, Chromium (Playwright) with the EIP-1193 stub injected, and dumps of what the
+// page sent and stored.
+//
+// Settings (environment):
+//   PASSPORT_DIR     the Passport build (circuit files, and the compiled contract for the Node side)
+//   PAGE_HOST_DIST   the built page (default page/dist)
+//   CHROMIUM_PATH    a Chromium or headless-shell binary (default: Playwright's headless shell, else /usr/bin/chromium)
+
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+
+import { loadConfig } from '../../host/src/config.ts';
+import { createPageHost, listen, type PageHost } from '../../host/src/server.ts';
+import type { Settings } from '../../src/settings.ts';
+import { browserStubScript, type StubWallet } from '../evm-stub.ts';
+
+const PAGE_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+
+export function chromiumPath(): string {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const cache = join(homedir(), '.cache', 'ms-playwright');
+  if (existsSync(cache)) {
+    for (const d of readdirSync(cache).filter((n) => n.startsWith('chromium_headless_shell-')).sort().reverse()) {
+      const bin = join(cache, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+      if (existsSync(bin)) return bin;
+    }
+  }
+  return '/usr/bin/chromium';
+}
+
+export interface RunningHost {
+  host: PageHost;
+  url: string;
+  log: string[];
+  close(): Promise<void>;
+}
+
+/** The page's host on a free loopback port; `env` adds or overrides its settings. */
+export async function startHost(env: Record<string, string> = {}): Promise<RunningHost> {
+  const passportDir = process.env.PASSPORT_DIR;
+  if (!passportDir) throw new Error('set PASSPORT_DIR to the Passport build');
+  const config = loadConfig({
+    PASSPORT_DIR: passportDir,
+    PAGE_HOST_DIST: process.env.PAGE_HOST_DIST || join(PAGE_DIR, 'dist'),
+    PAGE_HOST_PORT: '0',
+    ...env,
+  });
+  if (!existsSync(join(config.distDir, 'index.html'))) throw new Error(`no built page in ${config.distDir}: run the build first`);
+  const log: string[] = [];
+  const host = createPageHost(config, (line) => log.push(line));
+  await listen(host, config);
+  return { host, url: host.origin(), log, close: () => host.close() };
+}
+
+export interface Seen {
+  method: string;
+  path: string;
+  headers: IncomingMessage['headers'];
+  body: string;
+  at: number;
+}
+
+export interface StandIn {
+  url: string;
+  port: number;
+  seen: Seen[];
+  /** The requests other than CORS preflights, as `METHOD /path`. */
+  calls(): string[];
+  close(): Promise<void>;
+}
+
+/** An HTTP server on a free loopback port that records every request and answers with `answer`. */
+export async function standIn(answer: (req: Seen, res: ServerResponse) => void): Promise<StandIn> {
+  const seen: Seen[] = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const s: Seen = { method: req.method!, path: req.url!, headers: req.headers, body: Buffer.concat(chunks).toString(), at: Date.now() };
+      seen.push(s);
+      res.setHeader('access-control-allow-origin', '*');
+      if (req.method === 'OPTIONS') {
+        res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+        res.setHeader('access-control-allow-headers', 'authorization, content-type');
+        res.writeHead(204).end();
+        return;
+      }
+      answer(s, res);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    port,
+    seen,
+    calls: () => seen.filter((s) => s.method !== 'OPTIONS').map((s) => `${s.method} ${s.path.split('?')[0]}`),
+    close: () =>
+      new Promise((r) => {
+        server.close(() => r());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+const json = (res: ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+};
+
+/** A relay that is synced and refuses to balance or submit (a test that reaches it has gone too far). */
+export function relayStandIn(): Promise<StandIn> {
+  return standIn((req, res) => {
+    if (req.method === 'GET' && req.path === '/status') return json(res, 200, { synced: true, networkId: 'preprod', balances: { dust: '1.0' } });
+    json(res, 503, { error: 'stand-in relay: no balancing in this test' });
+  });
+}
+
+/** A proof server that answers `/version` and refuses to prove. */
+export function proofServerStandIn(): Promise<StandIn> {
+  return standIn((req, res) => {
+    if (req.method === 'GET' && req.path === '/version') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('9.0.2');
+    json(res, 500, { error: 'stand-in proof server: no proofs in this test' });
+  });
+}
+
+/** A port nothing listens on. */
+export async function closedPort(): Promise<number> {
+  const s = await standIn((_req, res) => void res.end());
+  const port = s.port;
+  await s.close();
+  return port;
+}
+
+export interface BrowserRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string;
+  at: number;
+}
+
+export interface OpenPage {
+  browser: Browser;
+  context: BrowserContext;
+  page: Page;
+  requests: BrowserRequest[];
+  wsSent: string[];
+  consoleErrors: string[];
+  close(): Promise<void>;
+}
+
+/** Chromium on the page, with `stub` as `window.ethereum` and `settings` stored before the first load. */
+export async function openPage(url: string, stub: StubWallet, settings?: Partial<Settings>): Promise<OpenPage> {
+  const browser = await chromium.launch({ executablePath: chromiumPath() });
+  const context = await browser.newContext();
+  const requests: BrowserRequest[] = [];
+  const wsSent: string[] = [];
+  const consoleErrors: string[] = [];
+  context.on('request', (r) => {
+    let body = '';
+    try {
+      body = r.postData() ?? '';
+    } catch {
+      body = '(binary body)';
+    }
+    requests.push({ url: r.url(), method: r.method(), headers: r.headers(), body, at: Date.now() });
+  });
+  await context.exposeFunction('__evmRequest', (method: string, params: string) => stub.answer(method, params));
+  await context.addInitScript(browserStubScript);
+  if (settings) {
+    const value = JSON.stringify({ proofServer: 'http://localhost:6300', relayUrl: '', umbraUrl: '', networkId: 'preprod', ...settings });
+    await context.addInitScript(`if (!localStorage.getItem('umbra-evm:settings')) localStorage.setItem('umbra-evm:settings', ${JSON.stringify(value)});`);
+  }
+  const page = await context.newPage();
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
+  page.on('websocket', (ws) => ws.on('framesent', (f) => wsSent.push(String(f.payload))));
+  await page.goto(url);
+  await page.waitForSelector('body[data-ready="true"]', { timeout: 120_000 });
+  return { browser, context, page, requests, wsSent, consoleErrors, close: () => browser.close() };
+}
+
+/** Waits until the operation card has finished (its state reads `done`) or stopped (an error shown). */
+export async function opOutcome(page: Page, timeout = 300_000): Promise<{ state: string; error: string; docker: string }> {
+  await page.waitForFunction(() => {
+    const state = document.getElementById('opState')?.textContent;
+    return state === 'done' || state === 'stopped' || !document.getElementById('startErr')!.hidden || !document.getElementById('actErr')!.hidden;
+  }, undefined, { timeout });
+  return page.evaluate(() => ({
+    state: document.getElementById('opState')!.textContent ?? '',
+    error: [document.getElementById('opErr'), document.getElementById('startErr'), document.getElementById('actErr')]
+      .filter((e) => e && !e.hidden)
+      .map((e) => e!.textContent)
+      .join(' | '),
+    docker: document.getElementById('opDocker')!.hidden ? '' : document.getElementById('opDockerLine')!.textContent ?? '',
+  }));
+}
+
+/** Everything the page keeps in the browser: localStorage, sessionStorage and every IndexedDB store, as JSON text. */
+export function dumpStorage(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const req = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => {
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => no(r.error);
+    });
+    const out: Record<string, unknown> = { local: { ...localStorage }, session: { ...sessionStorage }, idb: {} };
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue;
+      const db = await req(indexedDB.open(name));
+      const stores: Record<string, unknown> = {};
+      for (const store of Array.from(db.objectStoreNames)) {
+        const os = db.transaction(store, 'readonly').objectStore(store);
+        const [keys, values] = [await req(os.getAllKeys()), await req(db.transaction(store, 'readonly').objectStore(store).getAll())];
+        stores[store] = keys.map((k, i) => [String(k), values[i]]);
+      }
+      db.close();
+      (out.idb as Record<string, unknown>)[name] = stores;
+    }
+    return JSON.stringify(out, (_k, v) => {
+      if (typeof v === 'bigint') return v.toString();
+      if (v instanceof Uint8Array) return Array.from(v, (b) => b.toString(16).padStart(2, '0')).join('');
+      return v;
+    });
+  });
+}
+
+/** The page's records of one MetaMask address (the `records` store), keyed by record name. */
+export async function records(page: Page, evmAddress: string): Promise<Record<string, unknown>> {
+  const all = JSON.parse(await dumpStorage(page)) as { idb: Record<string, { records?: [string, unknown][] }> };
+  return Object.fromEntries(all.idb[`umbra-evm:${evmAddress.toLowerCase()}`]?.records ?? []);
+}
+
+// ── Secrets (read by the test program only; never printed) ─────────────────
+
+const SECRETS = '/home/eddie/todo/Umbra/secrets.env';
+
+/** Whether this machine has the wallet secrets file (the host; a container does not). */
+export const hasSecrets = (): boolean => existsSync(SECRETS);
+
+export function secretValue(name: string): string | undefined {
+  if (!hasSecrets()) return undefined;
+  for (const line of readFileSync(SECRETS, 'utf8').split('\n')) {
+    const t = line.trim();
+    if (!t || t.startsWith('#') || !t.includes('=')) continue;
+    const [k, ...rest] = t.split('=');
+    if (k!.replace('export ', '').trim() === name) return rest.join('=').trim().replace(/^["']|["']$/g, '');
+  }
+  return undefined;
+}
+
+/** Every three-word slice of each mnemonic, and every project id, of the secrets file. */
+export function secretNeedles(): RegExp[] {
+  if (!hasSecrets()) return [];
+  const needles: RegExp[] = [];
+  for (const line of readFileSync(SECRETS, 'utf8').split('\n')) {
+    const t = line.trim();
+    if (!t || t.startsWith('#') || !t.includes('=')) continue;
+    const [k, ...rest] = t.split('=');
+    const name = k!.replace('export ', '').trim();
+    const value = rest.join('=').trim().replace(/^["']|["']$/g, '');
+    if (name.includes('MNEMONIC')) {
+      const words = value.split(/\s+/);
+      for (let i = 0; i + 3 <= words.length; i++) needles.push(new RegExp(words.slice(i, i + 3).join('\\W+'), 'i'));
+    } else if (name.includes('PROJECT_ID') && value.length >= 8) {
+      needles.push(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
+    }
+  }
+  return needles;
+}
+
+/** How many of `needles` occur in `text` (a count only, never which). */
+export const hits = (needles: RegExp[], text: string): number => needles.filter((n) => n.test(text)).length;
+
+/** Everything the browser sent: request URLs, headers and bodies, and WebSocket frames. */
+export function sentText(o: OpenPage): string {
+  return [...o.requests.map((r) => `${r.method} ${r.url}\n${JSON.stringify(r.headers)}\n${r.body}`), ...o.wsSent].join('\n');
+}

@@ -1,10 +1,20 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "passport-managed/*": ["../.passport-managed/*"]
+      "passport-managed/*": [
+        "../.passport-managed/*"
+      ]
     }
   },
-  "include": ["unit", "e2e", "../src", "../vendor/passport/src"]
+  "include": [
+    "evm-stub.ts",
+    "unit",
+    "e2e",
+    "../src",
+    "../vendor/passport/src"
+  ]
 }
