@@ -12,10 +12,12 @@
 //                         and Create account deploys a new account
 //
 // Runs only with E2E_PROVING=1 and:
-//   E2E_RELAY_URL          the relay; E2E_RELAY_TOKEN its bearer token when it needs one (kept in the tab's session)
+//   E2E_RELAY_URL          the relay; E2E_RELAY_TOKEN_FILE a file holding its bearer token when it needs one (the page
+//                          keeps it in the tab's session)
 //   E2E_PROOF_SERVER       the user's proof server (default http://localhost:6300)
 //   E2E_NETWORK            the network id (default undeployed)
-//   PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS, PAGE_HOST_SECRETS_ENV_FILE  passed to the page's host
+//   PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS, PAGE_HOST_SECRETS_ENV_FILE  passed to the page's
+//                          host (a fixed port gives the origin the relay's RELAY_CORS_ORIGINS must list)
 //   E2E_DEPOSIT_BUNDLE     the bundled deposit script (test/deposit/build.mjs); its DEPOSIT_* settings come from this
 //                          environment
 //   E2E_DEPOSIT_TOKEN      the shielded token type the depositing wallet deposits (64 hex)
@@ -24,7 +26,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -43,16 +45,19 @@ function required(name: string): string {
 
 let host: RunningHost;
 const evidence: Record<string, unknown> = {};
+/** Every browser this file opened: a failed test leaves its page open, and the host waits for its connections. */
+const opened: OpenPage[] = [];
 before(async () => {
   if (!enabled) return;
   const pass: Record<string, string> = {};
-  for (const k of ['PAGE_HOST_INDEXER_HTTP', 'PAGE_HOST_INDEXER_WS', 'PAGE_HOST_SECRETS_ENV_FILE', 'PAGE_HOST_BLOCKFROST_PROJECT_ID']) {
+  for (const k of ['PAGE_HOST_PORT', 'PAGE_HOST_INDEXER_HTTP', 'PAGE_HOST_INDEXER_WS', 'PAGE_HOST_SECRETS_ENV_FILE', 'PAGE_HOST_BLOCKFROST_PROJECT_ID']) {
     if (process.env[k]?.trim()) pass[k] = process.env[k]!.trim();
   }
   host = await startHost(pass);
 });
 after(async () => {
   if (!enabled) return;
+  await Promise.all(opened.map((o) => o.close().catch(() => undefined)));
   await host.close();
   evidence.indexerRequests = { http: host.host.counts.indexerHttp, ws: host.host.counts.indexerWs, failed: host.host.counts.indexerFailed };
   if (process.env.E2E_EVIDENCE_FILE) writeFileSync(process.env.E2E_EVIDENCE_FILE, `${JSON.stringify(evidence, null, 2)}\n`);
@@ -67,7 +72,9 @@ const settings = () => ({
 /** The page with the relay token in the tab's session, as Config keeps it. */
 async function open(stub: StubWallet): Promise<OpenPage> {
   const o = await openPage(host.url, stub, settings());
-  const token = process.env.E2E_RELAY_TOKEN?.trim();
+  opened.push(o);
+  const tokenFile = process.env.E2E_RELAY_TOKEN_FILE?.trim();
+  const token = tokenFile ? readFileSync(tokenFile, 'utf8').trim() : undefined;
   if (token) {
     await o.page.evaluate((t) => sessionStorage.setItem('umbra-evm:relay-token', t), token);
     await o.page.reload();
@@ -124,7 +131,7 @@ test('story 1 scenario 1: a new account, 15 transactions through the relay; scen
   assert.equal(stub.count('eth_signTypedData_v4'), 0);
   assert.equal(relayCalls(o, '/submit'), CREATION_TXS);
   assert.equal(relayCalls(o, '/balance'), CREATION_TXS);
-  assert.match((await o.page.textContent('#opSummary')) ?? '', new RegExp(`${CREATION_TXS} of ${CREATION_TXS} transactions`));
+  assert.match((await o.page.textContent('#opSummary')) ?? '', new RegExp(`deployed: ${CREATION_TXS} transactions accepted`));
   const address = ((await o.page.textContent('#acct')) ?? '').trim();
   assert.match(address, /^[0-9a-f]{64}$/);
   const rec = await records(o.page, stub.address);
@@ -257,14 +264,16 @@ test('story 1 scenario 3: a deployment stopped after 3 transactions is described
     await o.page.waitForFunction(() => !document.getElementById('startErr')!.hidden, undefined, { timeout: 120_000 });
     assert.match((await o.page.textContent('#startErr')) ?? '', new RegExp(`An earlier attempt stopped after 3 of ${CREATION_TXS} transactions \\(contract ${first.address!.slice(0, 10)}…${first.address!.slice(-6)}\\)`));
 
+    const before = relayCalls(o, '/submit');
     await o.page.click('#create');
     const out = await outcomeOf(o, 'Creating your Midnight account');
     assert.equal(out.state, 'done', out.error);
+    assert.equal(relayCalls(o, '/submit') - before, CREATION_TXS);
     const address = ((await o.page.textContent('#acct')) ?? '').trim();
     assert.notEqual(address, first.address);
     const rec = await records(o.page, stub.address);
     assert.ok(JSON.stringify(rec['earlier-attempts']).includes(first.address!), 'the earlier attempt is kept');
-    evidence.stoppedThenNew = { firstSubmitted: first.submitted.length, newAccountSubmits: submits - 3 };
+    evidence.stoppedThenNew = { firstSubmitted: first.submitted.length, newAccountSubmits: relayCalls(o, '/submit') - before };
   } finally {
     await o.close();
   }

@@ -12,8 +12,9 @@
 // the indexer key and the mnemonic's words.
 //
 // Settings (environment):
-//   DEPOSIT_ENV_FILE        a KEY=value file holding the wallet's mnemonic and the indexer key (read here only)
-//   DEPOSIT_MNEMONIC_VAR    the mnemonic's variable in that file (default PSS_MNEMONIC_A)
+//   DEPOSIT_ENV_FILE        a KEY=value file holding the wallet's secret and the indexer key (read here only)
+//   DEPOSIT_MNEMONIC_VAR    the secret's variable in that file (default PSS_MNEMONIC_A): a BIP-39 English mnemonic, or a
+//                           32- or 64-byte hex seed (a local network's genesis wallet)
 //   DEPOSIT_PROJECT_ID_VAR  the Blockfrost project id's variable (default PSS_BLOCKFROST_PROJECT_ID); an indexer that
 //                           takes no key: set it to the empty string
 //   DEPOSIT_NETWORK         the network id (default preprod)
@@ -100,7 +101,7 @@ const env = (name: string, fallback?: string): string => {
 
 const file = envFile(env('DEPOSIT_ENV_FILE'));
 const mnemonic = file.get(env('DEPOSIT_MNEMONIC_VAR', 'PSS_MNEMONIC_A'))?.trim();
-if (!mnemonic) throw new Error('the env file holds no mnemonic under DEPOSIT_MNEMONIC_VAR');
+if (!mnemonic) throw new Error('the env file holds no secret under DEPOSIT_MNEMONIC_VAR');
 secrets.push(mnemonic, ...mnemonic.split(/\s+/).filter((w) => w.length >= 3));
 const projectIdVar = process.env.DEPOSIT_PROJECT_ID_VAR ?? 'PSS_BLOCKFROST_PROJECT_ID';
 const projectId = projectIdVar === '' ? undefined : file.get(projectIdVar)?.trim();
@@ -155,10 +156,17 @@ https.globalAgent = new https.Agent({ keepAlive: false });
 
 // ── The wallet ─────────────────────────────────────────────────────────────
 
+/** The master seed, as the relay reads its secret: mnemonicToSeedSync(words, '') for a mnemonic, else the hex seed. */
+function masterSeed(): Uint8Array {
+  const secret = mnemonic!.trim();
+  if (/^(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{128})$/.test(secret)) return Buffer.from(secret, 'hex');
+  const words = secret.split(/\s+/).join(' ');
+  if (!validateMnemonic(words, english)) throw new Error('the secret is neither a BIP-39 English mnemonic nor a 32- or 64-byte hex seed');
+  return mnemonicToSeedSync(words, '');
+}
+
 function roleSeeds() {
-  const words = mnemonic!.split(/\s+/).join(' ');
-  if (!validateMnemonic(words, english)) throw new Error('the mnemonic is not a valid BIP-39 English mnemonic');
-  const hd = HDWallet.fromSeed(mnemonicToSeedSync(words, ''));
+  const hd = HDWallet.fromSeed(masterSeed());
   if (hd.type !== 'seedOk') throw new Error('the seed is not a usable HD seed');
   const keys = hd.hdWallet.selectAccount(0).selectRoles([Roles.Zswap, Roles.NightExternal, Roles.Dust]).deriveKeysAt(0);
   hd.hdWallet.clear();

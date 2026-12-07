@@ -5,7 +5,9 @@
 //
 // Both link test/deposit/.passport to <passport build>/contract (git-ignored). The bundle's directory gets a
 // node_modules link to that tree's packages, so the script and Passport's code share one copy of every package (two
-// copies of the onchain runtime refuse each other's objects). The bundler is the Passport tree's own esbuild.
+// copies of the onchain runtime refuse each other's objects). The bundler is the Passport tree's own esbuild. The
+// type-check settings are in tsconfig.check.json, not tsconfig.json: esbuild would apply their `paths` and bundle the
+// packages they map instead of leaving them external.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -32,7 +34,7 @@ relink(join(HERE, '.passport'), contract);
 const out = process.argv[2];
 if (!out) throw new Error('usage: build.mjs <out dir> | --check');
 if (out === '--check') {
-  execFileSync(join(PAGE, 'node_modules', '.bin', 'tsc'), ['-p', join(HERE, 'tsconfig.json')], { stdio: 'inherit' });
+  execFileSync(join(PAGE, 'node_modules', '.bin', 'tsc'), ['-p', join(HERE, 'tsconfig.check.json')], { stdio: 'inherit' });
 } else {
   mkdirSync(out, { recursive: true });
   relink(join(out, 'node_modules'), nodeModules);
