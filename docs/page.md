@@ -112,8 +112,10 @@ With `CFT_CLIENT_DIR` set to the cft-client checkout, the Node tests also compar
 metadata payload with cft-client's own code; without it those tests are skipped.
 
 The browser tests use Playwright's headless Chromium, or the binary in `CHROMIUM_PATH`. MetaMask is an EIP-1193 stub
-with a software key. Two of the browser test files run only when asked, with the settings their headers list:
-`test/e2e/preprod-restore.test.ts` (`E2E_PREPROD=1`, read-only, on Preprod) and `test/e2e/proving.test.ts`
-(`E2E_PROVING=1`; it creates accounts and moves tokens). The second uses `test/deposit/deposit-shielded.ts`, a test
+with a software key. Three of the browser test files run only when asked, with the settings their headers list:
+`test/e2e/preprod-restore.test.ts` (`E2E_PREPROD=1`, read-only, on Preprod), `test/e2e/proving.test.ts`
+(`E2E_PROVING=1`; it creates accounts and moves tokens) and `test/e2e/cft.test.ts` (`E2E_PROVING=1` with `CFT_DIR`
+and `CFT_CLIENT_DIR`; it deploys a confidential token, registers two accounts, mints, claims and sends). The second
+uses `test/deposit/deposit-shielded.ts`, a test
 script in which a funded Midnight wallet deposits a shielded token into a Passport account; with `PASSPORT_DIR` set,
 `npm run test:deposit:build -- <folder>` bundles it against the Passport build's own packages.
