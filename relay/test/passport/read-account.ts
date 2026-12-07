@@ -13,9 +13,6 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { CompiledContract } from '@midnight-ntwrk/compact-js';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 
 import { CustodyAccount } from '@passport/src/wallet/account.ts';
 import { Contract } from '@passport/src/wallet/contract.ts';
@@ -26,6 +23,7 @@ import {
   restoreEvmK256Device,
 } from '@passport/src/wallet/signer-evm-k256.ts';
 import { makeWitnesses } from '@passport/src/wallet/witnesses.ts';
+import { contractState, passportProviders, stack } from '@passport-stack';
 
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 import { memoryPrivateStateProvider } from '../helpers/memory-private-state.ts';
@@ -42,17 +40,18 @@ const args = JSON.parse(process.argv[2]!) as {
   evmKeyFile: string;
   address: string;
 };
-setNetworkId(args.networkId as never);
 const indexer = keyedIndexer(args.indexerHttp, args.indexerWs);
 (globalThis as { WebSocket?: unknown }).WebSocket = indexer.WebSocket;
 
-const accountZk = `${args.passportDir}/contract/contracts/managed/account`;
-const pdp: any = indexerPublicDataProvider(indexer.httpUrl, indexer.wsUrl, indexer.WebSocket as never);
-const providers: any = {
+const managed = `${args.passportDir}/contract/contracts/managed`;
+const accountZk = `${managed}/account`;
+const providers: any = await passportProviders({
+  networkId: args.networkId,
+  indexer,
+  managed,
+  accountZk,
   privateStateProvider: memoryPrivateStateProvider(),
-  publicDataProvider: pdp,
-  zkConfigProvider: new NodeZkConfigProvider(accountZk),
-};
+});
 const compiledContract = CompiledContract.make('account', Contract).pipe(
   CompiledContract.withWitnesses(makeWitnesses()),
   CompiledContract.withCompiledFileAssets(accountZk),
@@ -73,12 +72,13 @@ if (restored.ok !== true) {
 const device = restored.value;
 const counter = await resolveEvmK256Counter(account, device);
 const l: any = await account.ledgerState();
-const state: any = await pdp.queryContractState(args.address);
+const state: any = await contractState(providers, args.address);
 const authority = state.maintenanceAuthority;
 
 const result = {
   address: args.address,
   networkId: args.networkId,
+  stack,
   connectMs,
   totalMs: Date.now() - t0,
   restored: { ok: true, source: restored.source },

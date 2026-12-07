@@ -120,7 +120,10 @@ RELAY_PROOF_SERVER=… RELAY_STATE_DIR=… RELAY_PORT=… RELAY_CORS_ORIGINS=…
     `TEST_CFT_CLIENT_DIR`.
 
 The Passport and cft-client drivers (`test/passport/`, `test/cft/`) are bundled with esbuild into a directory whose
-`node_modules` links to that project's own, so the driver and the project's code share one copy of every package.
+`node_modules` links to that project's own, so the driver and the project's code share one copy of every package. The
+Passport drivers' version-specific part (the providers, the network id, the contract-state read) is in
+`test/passport/stack-rc.ts` for Passport's own pins (midnight-js 5.0.0-rc.2) and in `test/passport/stack-5.ts` for
+midnight-js 5.0.1; the bundle takes the one that matches the Passport tree's `midnight-js-contracts`.
 
 `test/preprod/passport-account.ts` is not part of `npm test`, because it spends Preprod DUST. Against a running,
 synced relay, it deploys one Passport account from a fresh software key (`test/passport/deploy-account.ts` with
@@ -128,7 +131,10 @@ synced relay, it deploys one Passport account from a fresh software key (`test/p
 
 - The indexer reports all 15 transactions as accepted.
 - The account has exactly one device (the key's address) and its maintenance authority is retired.
-- The relay wallet's DUST fell by the sum of the fees, allowing for the DUST its NIGHT generated meanwhile.
+- The relay wallet's DUST fell by the fees its DUST spends declared (`vFee` of each `DustSpendProcessed` event the
+  indexer reports for the 15 transactions), allowing for the DUST its NIGHT generated meanwhile. The wallet declares
+  a fee with a margin (`RELAY_FEE_BLOCKS_MARGIN`) above the transaction's fee, and the spend pays what it declares; the
+  indexer's `fee` of each transaction is reported beside it.
 - A read of the account with the same key, from a new process (`test/passport/read-account.ts`), finds that device.
 
 `test/preprod/contract-calls.ts`, also outside `npm test`, deploys a Compact 0.35.0 counter on the relay's own

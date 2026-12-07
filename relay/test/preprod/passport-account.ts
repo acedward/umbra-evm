@@ -2,7 +2,9 @@
 // relay, then four checks:
 //   1. the indexer reports all 15 transactions (14 deploy waves and the activation) as accepted;
 //   2. the account holds exactly one device, the key's address, and its maintenance authority is retired;
-//   3. the relay wallet's DUST fell by the sum of the fees (allowing for the DUST its NIGHT generated meanwhile);
+//   3. the relay wallet's DUST fell by the fees its spends declared (the `vFee` of each DustSpendProcessed event the
+//      indexer reports for the 15 transactions), allowing for the DUST its NIGHT generated meanwhile; the indexer's
+//      `fee` of each transaction is reported beside it;
 //   4. a read of the account with the same key, from a fresh process, finds that device and sends nothing.
 // Writes `<TEST_WORK_DIR>/results.json` and prints one line per check. Exit 0 only when all four pass.
 //
@@ -23,8 +25,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import * as ledger from '@midnightntwrk/ledger-v9';
+
 import { parseEnvFile } from '../../src/config.ts';
-import { bundleDriver, runDriver } from '../helpers/driver.ts';
+import { passportBundle, runDriver } from '../helpers/driver.ts';
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 
 const SPECK_PER_DUST = 1e15;
@@ -140,10 +144,8 @@ say(`relay before: ${before.balances.dust} DUST (${atCap ? 'at its cap' : 'still
 
 // Deploy.
 const bundle = path.join(work, 'bundle');
-const alias = { '@passport': path.join(passportDir, 'contract') };
-const nodeModules = path.join(passportDir, 'contract', 'node_modules');
-const deployDriver = bundleDriver({ entry: 'passport/deploy-account.ts', outDir: bundle, nodeModules, alias });
-const readDriver = bundleDriver({ entry: 'passport/read-account.ts', outDir: bundle, nodeModules, alias });
+const deployDriver = passportBundle(passportDir, 'passport/deploy-account.ts', bundle);
+const readDriver = passportBundle(passportDir, 'passport/read-account.ts', bundle);
 const deployLog = path.join(work, 'driver-deploy.log');
 say('deploying: 14 waves and the activation, through the relay');
 const runStarted = Date.now();
@@ -189,11 +191,31 @@ save();
 const check2 =
   deploy.onChain.deviceCount === '1' && deploy.onChain.deviceEntryAtCounter0 === true && deploy.onChain.authority.committee === 0;
 
-// 3. The relay's DUST fell by the fees. A DUST coin generates linearly from its NIGHT while it is below its cap, so
-// the drop at `after` is the fees less what was generated meanwhile: since the first spend when the wallet sat at its
-// cap, else since the `before` reading. The rate is measured over the next minute, when nothing is spent. The
-// tolerance allows 15 s of that rate (a spend is dated by the indexer's latest block, up to a block or two before the
-// relay was asked), 1 % of the fees and half a DUST.
+// 3. The relay's DUST fell by the fees its spends declared. A DUST spend pays the fee it declares (`vFee`), which the
+// wallet sets with a margin above the transaction's fee, so the indexer's `fee` is the lower figure. A DUST coin
+// generates linearly from its NIGHT while it is below its cap, so the drop at `after` is the declared fees less what
+// was generated meanwhile: since the first spend when the wallet sat at its cap, else since the `before` reading. The
+// rate is measured over the next minute, when nothing is spent. The tolerance allows 15 s of that rate (a spend is
+// dated by the indexer's latest block, up to a block or two before the relay was asked), 1 % of the declared fees and
+// half a DUST.
+const declared: { txId: string; spends: number; vFeeSpecks: string }[] = [];
+for (const t of indexed) {
+  const d = await gql<{ transactions: any[] }>(
+    `query($offset: TransactionOffset!) { transactions(offset: $offset) { ... on RegularTransaction { dustLedgerEvents { raw } } } }`,
+    { offset: { identifier: t.txId } },
+  );
+  let spends = 0;
+  let vFee = 0n;
+  for (const e of d.transactions?.[0]?.dustLedgerEvents ?? []) {
+    const content: any = ledger.Event.deserialize(Buffer.from(e.raw, 'hex')).content;
+    if (content?.tag === 'dustSpendProcessed') {
+      spends++;
+      vFee += BigInt(content.vFee);
+    }
+  }
+  declared.push({ txId: t.txId, spends, vFeeSpecks: vFee.toString() });
+}
+const declaredSpecks = declared.reduce((s, d) => s + BigInt(d.vFeeSpecks), 0n);
 const after = await relayIdle();
 await delay(60_000);
 const later = await relayStatus();
@@ -206,7 +228,7 @@ const drop = dust(before.balances.dustSpecks) - dust(after.balances.dustSpecks);
 const generatingFrom = atCap ? tFirstSpend : tBefore;
 const regenerated = ratePerSecond * ((tAfter - generatingFrom) / 1000);
 const implied = drop + regenerated;
-const tolerance = 0.5 + 0.01 * dust(feeSpecks) + ratePerSecond * 15;
+const tolerance = 0.5 + 0.01 * dust(declaredSpecks) + ratePerSecond * 15;
 results.dust = {
   atCapBefore: atCap,
   generatingFrom: new Date(generatingFrom).toISOString(),
@@ -219,14 +241,17 @@ results.dust = {
   regenerationRateDustPerSecond: ratePerSecond,
   regeneratedSinceFirstSpendDust: regenerated,
   impliedSpendDust: implied,
-  feesDust: dust(feeSpecks),
+  declaredFeesDust: dust(declaredSpecks),
+  declaredPerTransaction: declared.map((d) => ({ ...d, vFeeDust: dust(d.vFeeSpecks) })),
+  indexerFeesDust: dust(feeSpecks),
   toleranceDust: tolerance,
   relayCountersBefore: before.relay,
   relayCountersAfter: after.relay,
 };
 const submittedByRelay = after.relay.submitted - before.relay.submitted;
 results.dust.submittedByRelay = submittedByRelay;
-const check3 = Math.abs(implied - dust(feeSpecks)) <= tolerance && submittedByRelay === 15;
+const check3 =
+  Math.abs(implied - dust(declaredSpecks)) <= tolerance && submittedByRelay === 15 && declared.every((d) => d.spends >= 1);
 save();
 
 // 4. A read with the same key, from a fresh process.
@@ -247,7 +272,7 @@ results.harnessIndexerRequests = indexer.counts;
 results.checks = {
   allAccepted: check1,
   oneDeviceNoAuthority: check2,
-  relayDustFellByFees: check3,
+  relayDustFellByDeclaredFees: check3,
   readWithSameKey: check4,
 };
 results.finishedAt = new Date().toISOString();

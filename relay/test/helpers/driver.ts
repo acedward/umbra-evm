@@ -3,7 +3,7 @@
 // every package (two copies of the onchain runtime refuse each other's objects). The driver prints `RESULT {json}`.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, lstatSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs';
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +43,26 @@ export function bundleDriver(o: BundleOptions): string {
     { stdio: ['ignore', 'inherit', 'inherit'] },
   );
   return out;
+}
+
+/**
+ * Bundles a Passport driver (`passport/<name>.ts`) against the Passport tree `passportDir`: `@passport` is its
+ * `contract/`, and `@passport-stack` the stack file for the midnight-js version the tree pins (stack-rc.ts for a
+ * 5.0.0 release candidate, stack-5.ts otherwise).
+ */
+export function passportBundle(passportDir: string, entry: string, outDir: string): string {
+  const contract = path.join(passportDir, 'contract');
+  const nodeModules = path.join(contract, 'node_modules');
+  const version = String(
+    JSON.parse(readFileSync(path.join(nodeModules, '@midnight-ntwrk', 'midnight-js-contracts', 'package.json'), 'utf8')).version,
+  );
+  const stack = version.startsWith('5.0.0-') ? 'stack-rc.ts' : 'stack-5.ts';
+  return bundleDriver({
+    entry,
+    outDir,
+    nodeModules,
+    alias: { '@passport': contract, '@passport-stack': path.join(TEST_DIR, 'passport', stack) },
+  });
 }
 
 /** Runs a bundled driver and returns its RESULT object; its output is appended to `logFile`. */
