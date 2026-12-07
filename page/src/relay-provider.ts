@@ -23,6 +23,8 @@ export interface RelayOptions {
   token?: string;
   /** A `fetch` to use instead of the global one. */
   fetch?: typeof fetch;
+  /** How long a request keeps retrying, in all, while the relay answers that its wallet is not synced (default 60 s). */
+  notSyncedWaitMs?: number;
 }
 
 /** Anything with the ledger's `serialize()`: an unbound or finalized ledger-v9 transaction. */
@@ -79,8 +81,25 @@ export function hexToBytes(hex: string): Uint8Array {
 export function relayClient(options: RelayOptions) {
   const base = options.url.replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const notSyncedWaitMs = options.notSyncedWaitMs ?? 60_000;
 
+  // While its wallet is not synced the relay refuses with 503 before it does anything; this can last a moment, for
+  // example just after it submits. The request is sent again after the relay's Retry-After (1 to 10 s).
   async function call(method: 'GET' | 'POST', route: string, body?: unknown): Promise<Record<string, unknown>> {
+    const started = Date.now();
+    for (;;) {
+      try {
+        return await callOnce(method, route, body);
+      } catch (e) {
+        if (!(e instanceof RelayRequestError) || e.status !== 503 || !/not synced/.test(e.message)) throw e;
+        const waitMs = Math.min(Math.max(e.retryAfterSeconds ?? 5, 1), 10) * 1000;
+        if (Date.now() - started + waitMs > notSyncedWaitMs) throw e;
+        await new Promise((ok) => setTimeout(ok, waitMs));
+      }
+    }
+  }
+
+  async function callOnce(method: 'GET' | 'POST', route: string, body?: unknown): Promise<Record<string, unknown>> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (options.token) headers.authorization = `Bearer ${options.token}`;

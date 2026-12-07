@@ -240,8 +240,11 @@ export class Session {
   /** Stops before any signature when the relay or the proof server is not reachable. */
   private async preflight(needsProofs: boolean): Promise<void> {
     if (!this.settings.relayUrl) throw new PageError('Set the relay in Config first.');
-    const status = await relayStatus(this.settings);
-    if (status.synced !== true) throw new PageError('The relay\'s wallet is not synced yet. Try again in a minute.');
+    // The relay's wallet can be unsynced for a moment, for example just after it submits: wait up to a minute.
+    for (let waited = 0; (await relayStatus(this.settings)).synced !== true; waited += 2000) {
+      if (waited >= 60_000) throw new PageError('The relay\'s wallet is not synced yet. Try again in a minute.');
+      await new Promise((ok) => setTimeout(ok, 2000));
+    }
     if (needsProofs && !(await proofServerAnswers(this.settings.proofServer))) {
       const line = proofServerCommand(this.settings.proofServer);
       throw new PageError(`Your proof server does not answer at ${this.settings.proofServer}. Start it with Docker, then try again:`, line);

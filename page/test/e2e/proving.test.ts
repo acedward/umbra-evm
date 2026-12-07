@@ -31,7 +31,7 @@ import { dirname } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { StubWallet } from '../evm-stub.ts';
-import { dumpStorage, hits, opOutcome, openPage, records, secretNeedles, startHost, type OpenPage, type RunningHost } from './harness.ts';
+import { dumpStorage, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, type OpenPage, type RunningHost } from './harness.ts';
 
 const enabled = process.env.E2E_PROVING === '1';
 const skip = !enabled && 'set E2E_PROVING=1';
@@ -59,7 +59,12 @@ after(async () => {
   if (!enabled) return;
   await Promise.all(opened.map((o) => o.close().catch(() => undefined)));
   await host.close();
-  evidence.indexerRequests = { http: host.host.counts.indexerHttp, ws: host.host.counts.indexerWs, failed: host.host.counts.indexerFailed };
+  evidence.indexerRequests = {
+    http: host.host.counts.indexerHttp,
+    ws: host.host.counts.indexerWs,
+    failed: host.host.counts.indexerFailed,
+    mostInOneSecond: mostInWindow(upstreamStarts(host)),
+  };
   if (process.env.E2E_EVIDENCE_FILE) writeFileSync(process.env.E2E_EVIDENCE_FILE, `${JSON.stringify(evidence, null, 2)}\n`);
 });
 
@@ -184,7 +189,8 @@ test('story 2 scenario 1: the deposit script deposits 5; the page shows the coin
   assert.equal(coin.value, '5');
   assert.equal(coin.spent, false);
   assert.match(coin.mtIndex ?? '', /^\d+$/, 'its Merkle index was found in the depositing transaction');
-  assert.match((await o.page.textContent('#rows')) ?? '', /\b5\b/);
+  const row = o.page.locator('#rows tr', { hasText: `S${tokenType.slice(0, 6).toUpperCase()}` });
+  assert.equal(await row.locator('td.amt').textContent(), '5');
 });
 
 /** Opens Send for the token and submits `amount` to `to`. */
