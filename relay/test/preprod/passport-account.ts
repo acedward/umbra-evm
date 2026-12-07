@@ -19,6 +19,8 @@
 //   TEST_PASSPORT_DIR                       Passport PR 188's build, with its compiled keys
 //   TEST_WORK_DIR                           a new directory for this run: bundles, logs, results, the key file
 //   TEST_NETWORK_ID                         default `preprod`
+//   TEST_MAX_LOAD                           optional: each proof waits until the host's five-minute load average is
+//                                           below this (a shared host); the waits are in the results
 // The software key is written to `<TEST_WORK_DIR>/evm-key.hex` (mode 600) and never printed.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -47,6 +49,8 @@ const userProofServer = need('TEST_USER_PROOF_SERVER');
 const passportDir = need('TEST_PASSPORT_DIR');
 const work = need('TEST_WORK_DIR');
 const networkId = e.TEST_NETWORK_ID?.trim() || 'preprod';
+const maxLoad = e.TEST_MAX_LOAD?.trim() ? Number(e.TEST_MAX_LOAD) : undefined;
+if (maxLoad !== undefined && !(maxLoad > 0)) throw new Error('TEST_MAX_LOAD must be a positive number');
 
 const key =
   e.PAGE_HOST_BLOCKFROST_PROJECT_ID?.trim() ||
@@ -131,7 +135,7 @@ async function relayIdle(timeoutMs = 180_000): Promise<Record<string, any>> {
 }
 
 const dust = (specks: bigint | string | number) => Number(BigInt(specks)) / SPECK_PER_DUST;
-const results: Record<string, any> = { networkId, startedAt: new Date().toISOString(), userProofServer };
+const results: Record<string, any> = { networkId, startedAt: new Date().toISOString(), userProofServer, maxLoad: maxLoad ?? null };
 const save = () => writeFileSync(path.join(work, 'results.json'), JSON.stringify(results, null, 2));
 
 // Before: two readings 30 s apart tell whether the wallet's DUST sits at its cap or is still growing.
@@ -151,7 +155,8 @@ say('deploying: 14 waves and the activation, through the relay');
 const runStarted = Date.now();
 let deploy: any;
 try {
-  deploy = await runDriver<any>(deployDriver, { relayUrl, indexerHttp, indexerWs, userProofServer, passportDir, networkId, evmKeyFile: keyFile }, deployLog, 60 * 60_000);
+  // Three hours: with TEST_MAX_LOAD the run pauses between transactions while the host stays loaded.
+  deploy = await runDriver<any>(deployDriver, { relayUrl, indexerHttp, indexerWs, userProofServer, passportDir, networkId, evmKeyFile: keyFile, maxLoad }, deployLog, 3 * 60 * 60_000);
 } catch (err) {
   const line = readFileSync(deployLog, 'utf8').split('\n').find((l) => l.startsWith('PARTIAL '));
   results.partial = line ? JSON.parse(line.slice('PARTIAL '.length)) : null;

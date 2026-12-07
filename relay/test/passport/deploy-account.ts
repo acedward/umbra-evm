@@ -15,7 +15,8 @@
 // `networkId` (default `undeployed`) names the network for midnight-js and for the device's blind. With `evmKeyFile`,
 // the software key is read from that file (32 bytes, hex), or generated and written there (mode 600) when the file
 // does not exist. The relay's token is `token` or the environment's RELAY_BEARER_TOKEN; an indexer that needs a key
-// gets it from INDEXER_PROJECT_ID (see helpers/keyed-indexer.ts).
+// gets it from INDEXER_PROJECT_ID (see helpers/keyed-indexer.ts). With `maxLoad`, each proof waits until the host's
+// five-minute load average is below it (stack.ts `gateProofsOnLoad`); the waits are reported as `loadWaits`.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -33,6 +34,7 @@ import { contractState, passportProviders, stack } from '@passport-stack';
 import { relayClient } from '../../../page/src/relay-provider.ts';
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 import { memoryPrivateStateProvider } from '../helpers/memory-private-state.ts';
+import { gateProofsOnLoad } from './stack.ts';
 
 // As Passport's src/node/wallet.ts: fresh sockets per indexer request, and `ws` for GraphQL subscriptions.
 const cjsRequire = createRequire(import.meta.url);
@@ -48,6 +50,8 @@ const args = JSON.parse(process.argv[2]!) as {
   passportDir: string;
   networkId?: string;
   evmKeyFile?: string;
+  /** If set, each proof waits until the host's five-minute load average is below it. */
+  maxLoad?: number;
 };
 const networkId = args.networkId ?? 'undeployed';
 const indexer = keyedIndexer(args.indexerHttp, args.indexerWs);
@@ -115,6 +119,9 @@ const providers: any = await passportProviders({
   },
 });
 
+const loadWaits =
+  args.maxLoad === undefined ? null : gateProofsOnLoad(providers, args.maxLoad, (line) => process.stderr.write(`${new Date().toISOString()} ${line}\n`));
+
 const compiledContract = CompiledContract.make('account', Contract).pipe(
   CompiledContract.withWitnesses(makeWitnesses()),
   CompiledContract.withCompiledFileAssets(accountZk),
@@ -163,6 +170,7 @@ try {
     elapsedMs: Date.now() - t0,
     transactions: records,
     refusals,
+    loadWaits,
     unsubmitted: pending ?? null,
     indexerRequests: indexer.counts,
   };
@@ -194,6 +202,7 @@ const result = {
   activationStatus: String(activation?.public?.status ?? ''),
   transactions: records,
   refusals,
+  loadWaits,
   onChain: {
     deviceCount: String(l.device_count),
     booted: Boolean(l.booted),
