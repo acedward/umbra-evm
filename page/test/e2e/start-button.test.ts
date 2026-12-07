@@ -1,6 +1,7 @@
 // The start button in Chromium, proof-free: it reads "Create account" unless this browser holds an account of the
-// address the wallet shows the page without a prompt (`eth_accounts`), when it reads "Reconnect" and its operation card
-// is titled for reconnecting; it follows `accountsChanged` until a connect.
+// address the wallet shows the page without a prompt (`eth_accounts`), or, when the wallet shows no address, an account
+// of any address on the network; then it reads "Reconnect", the card's title and text follow, and its operation card
+// is titled for reconnecting. It follows `accountsChanged` until a connect.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -101,6 +102,45 @@ test('"Create account" on a fresh profile; "Reconnect" from eth_accounts alone w
     await o.page.evaluate(() => (window as unknown as { __evmEmit(e: string, p: unknown): void }).__evmEmit('accountsChanged', []));
     await o.page.waitForFunction(() => document.getElementById('create')!.textContent === 'Create account');
     assert.deepEqual(wallet.methods, ['eth_accounts']);
+  } finally {
+    await o.close();
+  }
+});
+
+test('when the wallet shares no address (locked): "Reconnect" if this browser holds an account of any address on the network, else "Create account"; a shared address without records reads "Create account"', async () => {
+  const a = StubWallet.random();
+  const wallet = new SwitchingWallet(a);
+  const o = await openPage(host.url, wallet as unknown as StubWallet);
+  const card = async () => ({ button: await label(o.page), title: await o.page.textContent('#startTitle'), text: await o.page.textContent('#startText') });
+  const create = { button: 'Create account', title: 'Create your Midnight account', text: 'Create a Midnight Account with your EVM wallet. Free, no fees.' };
+  try {
+    // No address shared and no account stored.
+    await o.page.waitForFunction(() => document.body.dataset.ready === 'true');
+    await o.page.waitForTimeout(500);
+    assert.deepEqual(await card(), create);
+    assert.deepEqual(wallet.methods, ['eth_accounts']);
+
+    // A's account stored; after a reload the wallet still shares no address (eth_accounts answers []).
+    await o.page.evaluate(storeAccount(a.address));
+    wallet.methods.length = 0;
+    await o.page.reload();
+    await o.page.waitForFunction(() => document.getElementById('create')!.textContent === 'Reconnect');
+    assert.deepEqual(await card(), {
+      button: 'Reconnect',
+      title: 'Reconnect to your Midnight account',
+      text: 'This browser holds your Midnight account. Reconnect with the EVM wallet that controls it: no signature, no fees.',
+    });
+    assert.deepEqual(wallet.methods, ['eth_accounts'], 'the wallet was asked nothing else');
+    assert.equal(a.count('personal_sign'), 0);
+
+    // The wallet shares B, which has no account here: B's records decide, not A's.
+    const b = StubWallet.random();
+    b.connected = true;
+    wallet.current = b;
+    await o.page.evaluate(() => (window as unknown as { __evmEmit(e: string, p: unknown): void }).__evmEmit('accountsChanged', []));
+    await o.page.waitForFunction(() => document.getElementById('create')!.textContent === 'Create account');
+    assert.deepEqual(await card(), create);
+    assert.deepEqual(o.consoleErrors, []);
   } finally {
     await o.close();
   }

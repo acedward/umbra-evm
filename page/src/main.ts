@@ -10,12 +10,12 @@ import './styles.css';
 
 import { CHAIN_ID, CHAIN_ID_HEX, CHAIN_NAME, NATIVE_CURRENCY } from '../../mock-umbradb/src/network.ts';
 import { bytesToHex } from '../vendor/passport/src/wallet/hex.js';
-import { CftSession } from './cft.ts';
+import { CftSession, type KnownRecord } from './cft.ts';
 import { formatAmount, parseAmount } from './cft/amounts.ts';
 import { standardTokens } from './cft/standard-tokens.ts';
 import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
-import { CREATION_TXS, holdsAccount, PageError, Session, type DeploymentRecord, type Holding } from './passport.ts';
+import { CREATION_TXS, holdsAccount, holdsAnyAccount, PageError, Session, type DeploymentRecord, type Holding } from './passport.ts';
 import { clearStoredKeys, pruneStoredBuilds, storedKeys } from './providers.ts';
 import { shortAddress } from './short.ts';
 import { tokenName, tokenSymbol } from './token-names.ts';
@@ -31,7 +31,7 @@ import {
   TEST_VALUE_FIELDS,
   type Settings,
 } from './settings.ts';
-import { $, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
+import { $, actionButton, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type Step, type TokenRow } from './ui.ts';
 import { CFT_KIND, PASSPORT_KIND, tokenFieldsProblem, UmbraDb } from './umbradb.ts';
 
 let settings: Settings = loadSettings();
@@ -158,17 +158,28 @@ function wallet(): Eip1193 {
   return p;
 }
 
-/** The start button says what it does: "Reconnect" when this browser holds an account of the address, else "Create account". */
+/**
+ * The start card says what its button does: "Reconnect" when this browser holds the account, else "Create account";
+ * its title and text follow.
+ */
 function labelStart(reconnect: boolean): void {
   reconnects = reconnect;
   $('create').textContent = reconnect ? 'Reconnect' : 'Create account';
+  $('startTitle').textContent = reconnect ? 'Reconnect to your Midnight account' : 'Create your Midnight account';
+  $('startText').textContent = reconnect
+    ? 'This browser holds your Midnight account. Reconnect with the EVM wallet that controls it: no signature, no fees.'
+    : 'Create a Midnight Account with your EVM wallet. Free, no fees.';
 }
 
-/** Labels the start button for the address the wallet shows this page without a prompt (`eth_accounts`), if any. */
+/**
+ * Labels the start button for the address the wallet shows this page without a prompt (`eth_accounts`). When it shows
+ * none (locked, or not allowed in this tab yet): "Reconnect" if this browser holds an account of any address on this
+ * network.
+ */
 async function labelStartFromWallet(provider: Eip1193): Promise<string | undefined> {
   const accounts = await provider.request({ method: 'eth_accounts' }).catch(() => []);
   const evm = Array.isArray(accounts) && typeof accounts[0] === 'string' ? accounts[0] : undefined;
-  const reconnect = evm !== undefined && (await holdsAccount(evm, settings.networkId).catch(() => false));
+  const reconnect = await (evm !== undefined ? holdsAccount(evm, settings.networkId) : holdsAnyAccount(settings.networkId)).catch(() => false);
   if (!session) labelStart(reconnect);
   return evm;
 }
@@ -183,8 +194,8 @@ async function connect(): Promise<Session> {
   showShort('who', session.evm);
   $('who').hidden = false;
   $('connect').textContent = 'Connected';
-  block($<HTMLButtonElement>('connect'), true);
-  drawCft();
+  block($<HTMLButtonElement>('connect'), true, 'Connected.');
+  await drawCft();
   if (!session.account) await showEarlierAttempt();
   if (session.account || cft.token) await showAccount();
   return session;
@@ -214,7 +225,7 @@ async function showAccount(changed: string[] = []): Promise<void> {
   await drawNetworkFields();
   if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
   drawTable(changed);
-  drawCft();
+  await drawCft();
   const pending = s.record ? await s.pendingChange() : undefined;
   $('changeNotice').hidden = !pending;
   if (pending) $('changeText').textContent = `A change coin of ${pending.value} ${tokenSymbol(pending.colorHex)} is not recorded in your account's inbox yet. Until it is, it cannot be spent.`;
@@ -222,7 +233,7 @@ async function showAccount(changed: string[] = []): Promise<void> {
 
 function drawTable(changed: string[] = []): void {
   if (!session) return;
-  drawBalances(session.record ? session.holdings : undefined, { busy, inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, token: tokenRow(changed) });
+  drawBalances(session.record ? session.holdings : undefined, { inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, token: tokenRow(changed) });
   $('netStatus').textContent = !networkAdded
     ? 'Add the UmbraDB network to your wallet, then watch your private tokens there.'
     : watched ? 'Your wallet has the network and shows these tokens.' : 'The network is in your wallet. Watch the tokens to see their balances there.';
@@ -532,7 +543,7 @@ function sendToken(text: string, to: string, fail: (m: string) => void): void {
   if (!to) return fail('Enter the token account id that receives the amount.');
   $('sendCard').hidden = true;
   void run(async (ctx) => {
-    const op = startOp(`Send ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
+    const op = tokenOp(t.address, `Send ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
       { title: 'Send from your token account', note: 'transfer' },
       { title: 'Read balances' },
       { title: 'Send the amounts to UmbraDB' },
@@ -549,7 +560,7 @@ function claim(): Promise<void> {
   return run(async (ctx) => {
     const c = cft!;
     const t = c.token!;
-    const op = startOp(`Claim ${formatAmount(c.pending ?? 0n, t.decimals)} ${t.symbol}`, [
+    const op = tokenOp(t.address, `Claim ${formatAmount(c.pending ?? 0n, t.decimals)} ${t.symbol}`, [
       { title: 'Claim the incoming amount', note: 'sweep' },
       { title: 'Read balances' },
       { title: 'Send the amounts to UmbraDB' },
@@ -606,46 +617,142 @@ $('receiveClose').onclick = () => {
 
 // ── Confidential token ─────────────────────────────────────────────────────
 
-function drawCft(): void {
-  const c = cft;
-  if (!c) return;
-  $('cftCard').hidden = false;
-  const t = c.token;
-  $('cftSome').hidden = t === undefined;
-  drawStandardTokens(t?.address);
-  if (!t) return;
-  $('cftTok').textContent = `${t.name} · ${t.symbol} · ${t.decimals} decimals`;
-  showShort('cftAddrShown', t.address);
-  showShort('cftAcct', c.accountId, 'shown after the token-key request');
-  $('bRegister').hidden = c.registered;
-  // Anyone may mint a standard token: every registered account sees Mint.
-  $('fMint').hidden = !c.registered;
+/** A row of the token card: a standard token of the network, or the token in use when it is not one. */
+interface CardToken {
+  address: string;
+  name: string;
+  symbol: string;
+  decimals: number;
 }
 
-/** The network's standard tokens, each with Use token; the one in use is marked instead. */
-function drawStandardTokens(inUse: string | undefined): void {
-  const list = $('cftStandard');
-  const tokens = standardTokens(settings.networkId);
-  $('cftNoStandard').hidden = tokens.length > 0;
+/** The running operation's current step: on its token's row (`other`: under the address field) and in the summary. */
+let tokenStep: { key: string; text: string } | undefined;
+/** The token whose row shows the Mint form. */
+let mintOpen: string | undefined;
+/** Each draw of the card replaces the one before; an older draw that ends later draws nothing. */
+let cftDraws = 0;
+
+function cardTokens(c: CftSession): CardToken[] {
+  const list: CardToken[] = [...standardTokens(settings.networkId)];
+  const t = c.token;
+  if (t && !list.some((s) => s.address === t.address)) list.push(t);
+  return list;
+}
+
+/** The token's name, and its symbol only when it differs. */
+const tokenLabel = (t: CardToken): string => (t.symbol === t.name ? t.name : `${t.name} (${t.symbol})`);
+
+/** The token in use, as the session last read it. */
+const inUseState = (c: CftSession): KnownRecord => ({ registered: c.registered, spendable: c.spendable?.toString(), pending: c.pending?.toString() });
+
+/** His state for a token: "not registered", or "spendable X · incoming Y" in the token's unit. */
+function stateText(k: KnownRecord | undefined, decimals: number): string {
+  if (!k?.registered) return 'not registered';
+  const amount = (v: string | undefined) => (v === undefined ? 'unreadable' : formatAmount(BigInt(v), decimals));
+  return `spendable ${amount(k.spendable)} · incoming ${amount(k.pending)}`;
+}
+
+/** The card: one row per token, each with his state and one button; the last read state of a token not in use. */
+async function drawCft(): Promise<void> {
+  const c = cft;
+  if (!c) return;
+  const draw = ++cftDraws;
+  const tokens = cardTokens(c);
+  const states = await Promise.all(tokens.map((t) => (t.address === c.token?.address ? inUseState(c) : c.knownFor(t.address))));
+  if (draw !== cftDraws) return;
+  $('cftCard').hidden = false;
+  const none = standardTokens(settings.networkId).length === 0;
+  $('cftNoStandard').hidden = !none;
   $('cftNoStandard').textContent = `The network "${settings.networkId}" has no standard tokens: use a token by its contract address.`;
-  list.replaceChildren(...tokens.map((tok) => {
-    const li = document.createElement('li');
-    li.dataset.address = tok.address;
-    const name = document.createElement('b');
-    name.textContent = tok.name;
-    const detail = document.createElement('span');
-    detail.className = 'hint';
-    detail.textContent = `${tok.symbol} · ${tok.decimals} decimals`;
-    const address = shortValue(tok.address);
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'act';
-    button.textContent = tok.address === inUse ? 'In use' : 'Use token';
-    block(button, tok.address === inUse);
-    button.onclick = () => useToken(tok.address);
-    li.append(name, detail, address, button);
-    return li;
-  }));
+  $('cftRows').replaceChildren(...tokens.map((t, i) => tokenItem(c, t, states[i])));
+  if (tokens.length === 0) showOther(true);
+  showTokenStep();
+}
+
+function tokenItem(c: CftSession, t: CardToken, state: KnownRecord | undefined): HTMLLIElement {
+  const li = document.createElement('li');
+  li.dataset.address = t.address;
+  const inUse = c.token?.address === t.address;
+  const registered = state?.registered === true;
+  const head = document.createElement('div');
+  head.className = 'tok-name';
+  const name = document.createElement('b');
+  name.textContent = tokenLabel(t);
+  const decimals = document.createElement('small');
+  decimals.textContent = `${t.decimals} decimals`;
+  head.append(name, decimals);
+  if (inUse) {
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = 'in use';
+    head.append(tag);
+  }
+  const shown = document.createElement('span');
+  shown.className = 'tok-state';
+  shown.textContent = stateText(state, t.decimals);
+  const button = actionButton(registered ? 'Mint tokens' : 'Register for use', () => (registered ? mintTokens(t) : registerForUse(t.address, tokenLabel(t))));
+  li.append(head, shortValue(t.address), shown, button);
+  if (registered && c.accountId) {
+    const id = document.createElement('div');
+    id.className = 'tok-id';
+    id.append(`Your id to receive ${t.symbol}: `, shortValue(c.accountId));
+    li.append(id);
+  }
+  const step = document.createElement('p');
+  step.className = 'tok-step';
+  li.append(step);
+  if (mintOpen === t.address && inUse && registered) li.append(mintForm(t));
+  return li;
+}
+
+/** The running operation's step on its row (or under the address field), and the card's one-line summary. */
+function showTokenStep(): void {
+  for (const el of document.querySelectorAll<HTMLElement>('#cftCard .tok-step')) {
+    const key = el.closest('li')?.dataset.address ?? 'other';
+    el.textContent = tokenStep?.key === key ? tokenStep.text : '';
+    el.hidden = el.textContent === '';
+  }
+  const c = cft;
+  const t = c?.token;
+  $('cftSummary').textContent = tokenStep?.text ?? (c && t ? `${tokenLabel(t)} in use · ${stateText(inUseState(c), t.decimals)}` : 'no token in use');
+}
+
+/** `startOp`, with its current step also shown on the token's row (`key`) and in the card's summary. */
+function tokenOp(key: string, title: string, labels: Step[]): RunningOp {
+  const op = startOp(title, labels);
+  const show = (text: string | undefined) => {
+    tokenStep = text === undefined ? undefined : { key, text };
+    showTokenStep();
+  };
+  show(undefined);
+  const at = (i: number, text: string) => show(`${labels[i]!.title} · ${text}`);
+  return {
+    ...op,
+    state(i, cls, text) {
+      op.state(i, cls, text);
+      at(i, text);
+    },
+    part(i, k, n) {
+      op.part(i, k, n);
+      at(i, `${k} of ${n}`);
+    },
+    done(i, text) {
+      op.done(i, text);
+      at(i, text ?? 'done');
+    },
+    skip(i, text) {
+      op.skip(i, text);
+      at(i, text);
+    },
+    finish(summary) {
+      op.finish(summary);
+      show(undefined);
+    },
+    fail(message, dockerLine) {
+      op.fail(message, dockerLine);
+      show(`Stopped: ${message}`);
+    },
+  };
 }
 
 function cftFail(message: string): void {
@@ -653,59 +760,104 @@ function cftFail(message: string): void {
   $('cftErr').hidden = false;
 }
 
-/** Use token: a standard token's address or the one typed in the address field. */
-function useToken(address: string): void {
+const READ_TOKEN: Step = { title: 'Read the token', note: 'name, symbol and decimals from the chain; the contract must be of this build' };
+const SIGN_TOKEN_KEY: Step = { title: 'Sign the token-key request', note: 'once per wallet and network' };
+
+/**
+ * Register for use, one action: choose the token, sign the token-key request if this browser has no token key yet,
+ * and register (skipped when the account is registered already). `key` is the row that shows the steps.
+ */
+function registerForUse(address: string, label: string, key = address): void {
+  mintOpen = undefined;
   void run(async (ctx) => {
-    const op = startOp('Use a confidential token', [
-      { title: 'Read the token', note: 'name, symbol and decimals from the chain; the contract must be of this build' },
-      { title: 'Sign the token-key request', note: 'once per wallet and network' },
+    const op = tokenOp(key, `Register for use: ${label}`, [
+      READ_TOKEN,
+      SIGN_TOKEN_KEY,
+      { title: 'Register your token account', note: 'register: your account id and encryption key' },
       { title: 'Read balances' },
       { title: 'Send the amounts to UmbraDB' },
     ]);
     ctx.current = op;
     await connect();
-    const t = await cft!.use(address, op);
-    await readBalances(op, 2, [t.address]);
-    op.finish(`Using ${t.symbol}${cft!.registered ? '' : '. Register next'}. Show the steps`);
+    const c = cft!;
+    if (c.token?.address === address && c.secrets) {
+      op.skip(0, 'in use');
+      op.skip(1, 'signed before');
+    } else await c.use(address, op);
+    const t = c.token!;
+    await c.register(op, 2);
+    await readBalances(op, 3, [t.address]);
+    op.finish(`Registered for use with ${tokenLabel(t)}: Mint tokens next. Show the steps`);
   }, 'cftErr');
 }
 
-$('fUseToken').addEventListener('submit', (e) => {
-  e.preventDefault();
-  useToken(input('cftAddr').value);
-});
-
-$('bRegister').onclick = () => run(async (ctx) => {
-  const t = cft!.token!;
-  const op = startOp(`Register with ${t.symbol}`, [
-    { title: 'Register your token account', note: 'register: your account id and encryption key' },
-    { title: 'Read balances' },
-    { title: 'Send the amounts to UmbraDB' },
-  ]);
-  ctx.current = op;
-  await cft!.register(op);
-  await readBalances(op, 1, [t.address]);
-  op.finish(`Registered with ${t.symbol}. Show the steps`);
-}, 'cftErr');
-
-$('fMint').addEventListener('submit', (e) => {
-  e.preventDefault();
+/** Mint tokens: the amount field on the token's row; a token not in use is switched to first (no new signature). */
+function mintTokens(t: CardToken): void {
   $('cftErr').hidden = true;
-  const t = cft!.token!;
-  const amount = parseAmount(input('mintAmt').value, t.decimals);
-  if (amount === undefined) return cftFail(t.decimals ? `Enter an amount above zero with at most ${t.decimals} decimals.` : 'Enter a whole amount above zero.');
-  const to = input('mintTo').value;
+  mintOpen = t.address;
+  if (cft?.token?.address === t.address) {
+    void drawCft().then(() => input('mintAmt')?.focus());
+    return;
+  }
   void run(async (ctx) => {
-    const op = startOp(`Mint ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
-      { title: 'Mint', note: 'mint: it arrives as the recipient\'s incoming amount' },
-      { title: 'Read balances' },
-      { title: 'Send the amounts to UmbraDB' },
-    ]);
+    const op = tokenOp(t.address, `Switch to ${tokenLabel(t)}`, [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read balances' }, { title: 'Send the amounts to UmbraDB' }]);
     ctx.current = op;
-    await cft!.mint(amount, to, op);
-    await readBalances(op, 1, [t.address]);
-    op.finish(`Minted ${formatAmount(amount, t.decimals)} ${t.symbol}. Show the steps`);
+    const c = cft!;
+    await c.use(t.address, op);
+    await readBalances(op, 2, [t.address]);
+    op.finish(c.registered ? `Using ${tokenLabel(t)}: enter the amount to mint. Show the steps` : `Using ${tokenLabel(t)}, which you are not registered with: Register for use first. Show the steps`);
   }, 'cftErr');
+}
+
+/** The Mint form of the token in use, on its row. */
+function mintForm(t: CardToken): HTMLFormElement {
+  const f = document.createElement('form');
+  f.className = 'rowf';
+  f.id = 'fMint';
+  f.innerHTML = '<label for="mintAmt">amount<input id="mintAmt" inputmode="decimal" autocomplete="off"></label>'
+    + '<label for="mintTo" style="flex:1">to a token account id (empty: yours)<input id="mintTo" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>'
+    + '<button class="ghost" id="mintCancel" type="button">Cancel</button>'
+    + '<button class="act" id="bMint" type="submit" style="margin-left:0">Mint</button>';
+  for (const b of f.querySelectorAll('button')) block(b, false);
+  f.querySelector<HTMLButtonElement>('#mintCancel')!.onclick = () => {
+    mintOpen = undefined;
+    void drawCft();
+  };
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    $('cftErr').hidden = true;
+    const amount = parseAmount(input('mintAmt').value, t.decimals);
+    if (amount === undefined) return cftFail(t.decimals ? `Enter an amount above zero with at most ${t.decimals} decimals.` : 'Enter a whole amount above zero.');
+    const to = input('mintTo').value;
+    void run(async (ctx) => {
+      const op = tokenOp(t.address, `Mint ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
+        { title: 'Mint', note: 'mint: it arrives as the recipient\'s incoming amount' },
+        { title: 'Read balances' },
+        { title: 'Send the amounts to UmbraDB' },
+      ]);
+      ctx.current = op;
+      await cft!.mint(amount, to, op);
+      mintOpen = undefined;
+      await readBalances(op, 1, [t.address]);
+      op.finish(`Minted ${formatAmount(amount, t.decimals)} ${t.symbol}. Show the steps`);
+    }, 'cftErr');
+  });
+  return f;
+}
+
+/** "Use another token by its address": shows or hides the address field. */
+function showOther(open: boolean): void {
+  $('fOther').hidden = !open;
+  $('cftOther').setAttribute('aria-expanded', String(open));
+}
+$('cftOther').onclick = () => {
+  showOther($('fOther').hidden);
+  if (!$('fOther').hidden) input('cftAddr').focus();
+};
+$('fOther').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const typed = input('cftAddr').value.trim();
+  registerForUse(typed, shortAddress(typed) || 'a token', 'other');
 });
 
 $('bNetwork').onclick = () => run(async (ctx) => {

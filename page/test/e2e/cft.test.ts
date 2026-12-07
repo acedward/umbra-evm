@@ -2,14 +2,15 @@
 // browser profiles, through the page's host, a relay and the user's proof server, on a localnet or on Preprod. They
 // register accounts and move a token, so they run only when asked, and in this order (each needs the one before):
 //
-//   scenario 1     profile A uses the token, which the page does not deploy: on a network with standard tokens the
-//                  first one (UmbraCFT-A on Preprod) through its Use token button; elsewhere an UmbraCft token with 6
-//                  decimals that this file deploys first (cft-deploy.ts) through the token contract address field
-//   scenario 2     A registers, mints 100,000 base units to itself and claims: 100,000 spendable
-//   scenario 3     profile B (another key) uses the token, registers and is offered Mint too; A sends 2,500 to B's
-//                  account id. The independent test: A reads 97,500 spendable, B 2,500 incoming; UmbraDB (the mock, in
+//   scenario 1     profile A presses Register for use on the token, which the page does not deploy: on a network with
+//                  standard tokens the first one's row (UmbraCFT-A on Preprod); elsewhere an UmbraCft token with 6
+//                  decimals that this file deploys first (cft-deploy.ts), through "Use another token by its address".
+//                  One action: the token is read, one token-key request is signed, and the account registers
+//   scenario 2     A presses Mint tokens, mints 100,000 base units to itself and claims: 100,000 spendable
+//   scenario 3     profile B (another key) registers for use and is offered Mint tokens too; A sends 2,500 to B's id
+//                  to receive. The independent test: A reads 97,500 spendable, B 2,500 incoming; UmbraDB (the mock, in
 //                  this process) holds the same amounts for both wallets
-//   scenario 4     a fresh profile with A's key uses the token: the same account id and amounts, no transaction
+//   scenario 4     a fresh profile with A's key registers for use: the same id and amounts, and no transaction
 //
 // The page shows and takes amounts in the token's unit: with 6 decimals, 100,000 base units are 0.1.
 //
@@ -287,18 +288,40 @@ const skA = SoftwareEvmWallet.generate().sk;
 let A: { o: OpenPage; stub: StubWallet; account: string } | undefined;
 let B: { o: OpenPage; stub: StubWallet; account: string } | undefined;
 
-/** Use token in profile `o`: the standard token's own button, or the address field for a token of this run. */
-async function useToken(o: OpenPage, profile: string): Promise<Record<string, unknown>> {
-  return operation(o, profile, 'Use a confidential token', async () => {
-    if (TOKEN!.standard) await o.page.locator(`#cftStandard li[data-address="${TOKEN!.address}"] button.act`).click();
+/** The token's row in the card, which is closed on every load. */
+async function cardRow(o: OpenPage) {
+  if (!(await o.page.$eval('#cftBox', (d) => (d as HTMLDetailsElement).open))) await o.page.click('#cftHead');
+  return o.page.locator(`#cftRows li[data-address="${TOKEN!.address}"]`);
+}
+
+/** The token row's one button, and the id to receive it shows (empty before registering). */
+async function cardState(o: OpenPage): Promise<{ button: string; id: string }> {
+  const row = await cardRow(o);
+  return {
+    button: ((await row.locator(':scope > button.act').textContent()) ?? '').trim(),
+    id: (await row.locator('.tok-id').count()) ? await fullValue(o.page, `#cftRows li[data-address="${TOKEN!.address}"] .tok-id`) : '',
+  };
+}
+
+/**
+ * Register for use in profile `o`: the standard token's row, or "Use another token by its address" for a token of
+ * this run (its title then names the short address: the page has not read the token yet).
+ */
+async function registerForUse(o: OpenPage, profile: string): Promise<Record<string, unknown>> {
+  const title = `Register for use: ${TOKEN!.standard ? TOKEN!.name : `${TOKEN!.address.slice(0, 6)}...${TOKEN!.address.slice(-6)}`}`;
+  return operation(o, profile, title, async () => {
+    const row = await cardRow(o);
+    if (TOKEN!.standard) await row.locator(':scope > button.act').click();
     else {
+      // On a network without standard tokens the card opens the address field by itself.
+      if (!(await o.page.isVisible('#cftAddr'))) await o.page.click('#cftOther');
       await o.page.fill('#cftAddr', TOKEN!.address);
-      await o.page.click('#bUseToken');
+      await o.page.click('#bOther');
     }
   });
 }
 
-test('scenario 1: profile A uses a token the page does not deploy, and signs one token-key request', { skip }, async () => {
+test('scenario 1: profile A registers for use with a token the page does not deploy, signing one token-key request', { skip }, async () => {
   const network = settings().networkId;
   const standard = standardTokens(network)[0];
   if (standard) TOKEN = { ...standard, standard: true };
@@ -316,29 +339,27 @@ test('scenario 1: profile A uses a token the page does not deploy, and signs one
   const stub = new StubWallet(skA);
   const o = await open(stub, 'A');
   assert.equal(await o.page.locator('#bDeploy').count(), 0, 'the page offers no deployment');
-  const op = await useToken(o, 'A');
+  const op = await registerForUse(o, 'A');
   assert.equal(stub.count('personal_sign'), 1, 'one token-key request');
   assert.equal(stub.count('eth_signTypedData_v4'), 0);
-  assert.deepEqual([op.balances, op.submits], [0, 0], 'using a token submits nothing');
+  assert.deepEqual([op.balances, op.submits], [1, 1], 'one transaction: register');
   const rec = await records(o.page, stub.address);
   const keys = rec['cft-keys'] as { skHex: string };
   const account = accountIdOf(hexToBytes(keys.skHex));
   const t = rec['cft-token'] as { address: string; name: string; symbol: string; decimals: number; metadataAuthority: string };
   assert.deepEqual([t.address, t.name, t.symbol, t.decimals], [TOKEN.address, TOKEN.name, TOKEN.symbol, TOKEN.decimals], 'read from the ledger');
   assert.notEqual(t.metadataAuthority, account, 'A did not deploy the token');
-  assert.equal(await fullValue(o.page, '#cftAcct'), account);
-  assert.equal(((await o.page.textContent('#cftTok')) ?? '').trim(), `${TOKEN.name} · ${TOKEN.symbol} · ${TOKEN.decimals} decimals`);
+  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '', buttons: ['Send:disabled'] });
+  assert.deepEqual(await cardState(o), { button: 'Mint tokens', id: account }, 'registered: Mint tokens and the id to receive');
   A = { o, stub, account };
 });
 
-test('scenario 2: A registers, mints 100,000 base units to itself and claims; the page shows 100,000 spendable', { skip }, async () => {
+test('scenario 2: A mints 100,000 base units to itself through Mint tokens and claims; the page shows 100,000 spendable', { skip }, async () => {
   assert.ok(A && TOKEN, 'scenario 1 ran first');
   const { o } = A;
   const S = TOKEN.symbol;
-  await operation(o, 'A', `Register with ${S}`, () => o.page.click('#bRegister'));
-  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '', buttons: ['Send:disabled'] });
-  assert.equal(await o.page.isVisible('#bRegister'), false);
-  assert.equal(await o.page.isVisible('#fMint'), true, 'Mint for a registered account that did not deploy the token');
+  await (await cardRow(o)).locator(':scope > button.act').click();
+  await o.page.waitForSelector(`#cftRows li[data-address="${TOKEN.address}"] #fMint`, { state: 'visible' });
   await operation(o, 'A', `Mint ${shown(100_000n)} ${S}`, async () => {
     await o.page.fill('#mintAmt', shown(100_000n));
     await o.page.fill('#mintTo', '');
@@ -355,13 +376,13 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
   const S = TOKEN.symbol;
   const stub = StubWallet.random();
   const o = await open(stub, 'B');
-  await useToken(o, 'B');
+  const op = await registerForUse(o, 'B');
   assert.equal(stub.count('personal_sign'), 1);
-  await operation(o, 'B', `Register with ${S}`, () => o.page.click('#bRegister'));
-  const account = await fullValue(o.page, '#cftAcct');
+  assert.deepEqual([op.balances, op.submits], [1, 1], 'one transaction: register');
+  const { button, id: account } = await cardState(o);
   assert.match(account, /^[0-9a-f]{64}$/);
   assert.notEqual(account, A.account);
-  assert.equal(await o.page.isVisible('#fMint'), true, 'B is offered Mint too');
+  assert.equal(button, 'Mint tokens', 'B is offered Mint tokens too');
   B = { o, stub, account };
 
   await operation(A.o, 'A', `Send ${shown(2_500n)} ${S}`, async () => {
@@ -386,14 +407,14 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
   };
 });
 
-test('scenario 4: a fresh profile with A\'s key finds the same account id and amounts, with one signature and no transaction', { skip }, async () => {
+test('scenario 4: a fresh profile with A\'s key finds the same id and amounts, with one signature and no transaction', { skip }, async () => {
   assert.ok(A && TOKEN, 'scenario 3 ran first');
   const stub = new StubWallet(skA);
   const o = await open(stub, 'A2');
-  const op = await useToken(o, 'A2');
+  const op = await registerForUse(o, 'A2');
   assert.equal(stub.count('personal_sign'), 1);
-  assert.deepEqual([op.balances, op.submits, op.proofRequests], [0, 0, 0], 'nothing proved or submitted');
-  assert.equal(await fullValue(o.page, '#cftAcct'), A.account);
+  assert.deepEqual([op.balances, op.submits, op.proofRequests], [0, 0, 0], 'already registered: nothing proved or submitted');
+  assert.deepEqual(await cardState(o), { button: 'Mint tokens', id: A.account });
   assert.deepEqual(await tokenRow(o), { spendable: shown(97_500n), incoming: '', buttons: ['Send:enabled'] });
   evidence.restoredProfile = { sameAccount: true, spendable: '97500', shown: shown(97_500n) };
 });

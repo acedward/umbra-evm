@@ -48,7 +48,8 @@ export interface TokenRecord {
   metadataAuthority: string;
 }
 
-interface KnownRecord {
+/** A token's state for this account as last read in this browser. */
+export interface KnownRecord {
   registered: boolean;
   spendable?: string;
   pending?: string;
@@ -117,7 +118,12 @@ export class CftSession {
   }
 
   private async known(): Promise<KnownRecord> {
-    return (await this.store.record<KnownRecord>(`cft-known:${this.token!.address}`)) ?? { registered: false };
+    return (await this.knownFor(this.token!.address)) ?? { registered: false };
+  }
+
+  /** The state last read for the token at `address` (in use or not), from this browser's records; no request. */
+  knownFor(address: string): Promise<KnownRecord | undefined> {
+    return this.store.record<KnownRecord>(`cft-known:${address}`);
   }
 
   private async saveKnown(k: KnownRecord): Promise<void> {
@@ -300,14 +306,14 @@ export class CftSession {
     return (await this.ledgerState(this.token!.address)).CFT__encryptionKeys.member(hexToBytes(account));
   }
 
-  /** Story 3, scenario 2: `register`. Step 0. */
-  async register(op: Op): Promise<string | undefined> {
+  /** `register`, unless the account is registered already. Step `i`. */
+  async register(op: Op, i = 0): Promise<string | undefined> {
     this.requireToken();
     if (await this.isRegistered(this.accountId!)) {
-      op.skip(0, 'already registered');
+      op.skip(i, 'already registered');
       return undefined;
     }
-    const txId = await this.call(op, 0, 'register', 'your token account', (c) => c.callTx.register());
+    const txId = await this.call(op, i, 'register', 'your token account', (c) => c.callTx.register());
     await this.saveKnown({ registered: true, spendable: '0', pending: '0' });
     return txId;
   }

@@ -81,20 +81,28 @@ PAGE_HOST_INDEXER_HTTP=http://127.0.0.1:8088/api/v4/graphql PAGE_HOST_INDEXER_WS
 ## The confidential token
 
 The page uses one confidential token at a time for each MetaMask address and network: one of the network's standard
-tokens, which the Confidential token card lists (on Preprod UmbraCFT-A, 6 decimals, and UmbraCFT-B, 18 decimals;
-their addresses are in `umbra-cft/README.md`), or another token of the UmbraCft build by its contract address. The
-page deploys no token. Its first token action asks MetaMask for one signature, the token-key request; the page
-derives the token account's two secrets from it, so the same wallet gets the same account in any browser. Every token
-transaction is built in the page, proved by the user's proof server and paid by the relay; MetaMask signs nothing
-else.
+tokens (on Preprod UmbraCFT-A, 6 decimals, and UmbraCFT-B, 18 decimals; their addresses are in `umbra-cft/README.md`),
+or another token of the UmbraCft build by its contract address. The page deploys no token.
 
-| Action | What happens on chain |
-|---|---|
-| Use token | Nothing: the page checks that the contract is of the UmbraCft build (every circuit's verifier key) and reads its name, symbol and decimals |
-| Register | `register`: the account id and its encryption key; an account must be registered to hold the token |
-| Mint | `mint` to a registered account id (the user's own when left empty); any registered account may mint any amount |
-| Claim | `sweep`: the incoming amount becomes spendable |
-| Send | `transfer` to a registered account id; it arrives as the recipient's incoming amount |
+The Confidential token card is closed when the page loads; its title line shows the token in use and its amounts. It
+has one row per token: the network's standard tokens, and the token in use when it is not one of them. A row shows
+the token's name (and its symbol when it differs), its decimals, its contract address in short form with Copy, the
+account's state for it ("not registered", or "spendable X · incoming Y", as last read in this browser) and one button:
+Register for use, or Mint tokens once the account is registered. A registered row also shows "Your id to receive
+<symbol>", the token account id that senders pay to. "Use another token by its address" opens the address field. While
+an operation runs, its token's row and the card's title line show the current step, and each disabled button says
+why in its tooltip.
+
+The first Register for use asks MetaMask for one signature, the token-key request; the page derives the token
+account's two secrets from it, so the same wallet gets the same account in any browser. Every token transaction is
+built in the page, proved by the user's proof server and paid by the relay; MetaMask signs nothing else.
+
+| Action | Where | What happens |
+|---|---|---|
+| Register for use | The token's row, or the address field | The page checks that the contract is of the UmbraCft build (every circuit's verifier key) and reads its name, symbol and decimals; asks for the token-key request when this browser has no token key yet; then `register`s the account id and its encryption key, unless the account is registered already. An account must be registered to hold the token |
+| Mint tokens | A registered token's row | Opens the amount field on the row; on a token not in use, the page switches to it first (no signature when the token key is stored). Mint is `mint` to a registered account id (the user's own when left empty); any registered account may mint any amount |
+| Claim | The token's row in the balances table | `sweep`: the incoming amount becomes spendable |
+| Send | The token's row in the balances table | `transfer` to a registered account id; it arrives as the recipient's incoming amount |
 
 The page shows and takes amounts in the token's unit: 100,000 base units of UmbraCFT-A are 0.1. Amounts on chain are
 encrypted. The page reads them with the account's key: it finds an amount up to 2^32 base units by search, and a
@@ -114,8 +122,11 @@ UmbraDB and network fields with them, never the token, and saves nothing until S
 (default `https://preprod-umbradb.zkdojo.com`) is saved only: the page calls nothing with it, and saving a change to
 it alone does not reload the page. A change to any of the other four reloads a connected page.
 
-The start button reads Reconnect when this browser holds an account of the address the wallet shows the page, and
-Create account otherwise.
+The start button reads Reconnect when this browser holds an account of the address the wallet shows the page
+(`eth_accounts`), and Create account otherwise. When the wallet shows no address (it is locked, or has not allowed the
+page in this tab yet), the button reads Reconnect if this browser holds an account of any address on the network. The
+start card's title and text follow the button. Pressing it connects first; the operation follows the address the
+wallet then connects.
 
 ## Tests
 

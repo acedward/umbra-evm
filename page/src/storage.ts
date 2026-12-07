@@ -20,8 +20,11 @@ function promised<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/** The start of every database name the page makes: `umbra-evm:<address>`. */
+export const DATABASE_PREFIX = 'umbra-evm:';
+
 export function databaseName(evmAddress: string): string {
-  return `umbra-evm:${evmAddress.toLowerCase()}`;
+  return `${DATABASE_PREFIX}${evmAddress.toLowerCase()}`;
 }
 
 export class PageStore {

@@ -1,6 +1,6 @@
 // The page's cards: the running operation's steps, the balances table, and the Receive addresses; and the short
 // form of a long value, with its tooltip and copy button. A button that cannot be used for its own reason keeps it
-// through the busy lock.
+// through the busy lock; a disabled button says why in its tooltip.
 
 import { logMark } from './log.ts';
 import type { Holding, Op } from './passport.ts';
@@ -128,13 +128,25 @@ export interface TokenRow {
   onClaim(): void;
 }
 
+/** The tooltip of a button disabled by the busy lock. */
+export const BUSY_WHY = 'Another operation is running; its steps are shown above.';
+
+/** Disables `b` while it is blocked or the page is busy, with the reason in its tooltip. */
+function applyState(b: HTMLButtonElement): void {
+  const blocked = b.dataset.blocked === 'true';
+  const busy = document.body.dataset.busy === 'true';
+  b.disabled = blocked || busy;
+  b.title = blocked ? (b.dataset.why ?? '') : busy ? BUSY_WHY : '';
+}
+
 /**
- * Marks whether `b` cannot be used whatever the page is doing (a Send with nothing to send, Connect once connected).
- * The busy lock (`setBusy`) leaves such a button disabled when the operation ends.
+ * Marks whether `b` cannot be used whatever the page is doing (a Send with nothing to send, Connect once connected),
+ * and why. The busy lock (`setBusy`) leaves such a button disabled when the operation ends.
  */
-export function block(b: HTMLButtonElement, blocked: boolean): void {
+export function block(b: HTMLButtonElement, blocked: boolean, why = ''): void {
   b.dataset.blocked = String(blocked);
-  b.disabled = blocked || document.body.dataset.busy === 'true';
+  b.dataset.why = why;
+  applyState(b);
 }
 
 /** The busy lock: every button under the `roots` selector is disabled while `on`, then back to its own state. */
@@ -142,18 +154,18 @@ export function setBusy(roots: string, on: boolean): void {
   document.body.dataset.busy = String(on);
   for (const b of document.querySelectorAll<HTMLButtonElement>(roots)) {
     // A copy button copies a value already shown: it stays usable.
-    if (!b.classList.contains('copy')) b.disabled = on || b.dataset.blocked === 'true';
+    if (!b.classList.contains('copy')) applyState(b);
   }
 }
 
-function actionButton(text: string, busy: boolean, blocked: boolean, onclick: () => void): HTMLButtonElement {
+/** A button of the page's `act` style, disabled while the page is busy or when `why` gives a reason. */
+export function actionButton(text: string, onclick: () => void, why?: string): HTMLButtonElement {
   const b = document.createElement('button');
   b.className = 'act';
   b.type = 'button';
   b.textContent = text;
-  b.dataset.blocked = String(blocked);
-  b.disabled = busy || blocked;
   b.onclick = onclick;
+  block(b, why !== undefined, why);
   return b;
 }
 
@@ -177,7 +189,7 @@ function messageRow(text: string): void {
  * The balances table: one row per token type the Passport account holds (`holdings`, undefined without an account),
  * then the confidential token's row.
  */
-export function drawBalances(holdings: Holding[] | undefined, opts: { busy: boolean; inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; token?: TokenRow }): void {
+export function drawBalances(holdings: Holding[] | undefined, opts: { inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; token?: TokenRow }): void {
   $('rows').innerHTML = '';
   if (holdings && !opts.inboxReadable) messageRow('This account\'s inbox key was not made from your wallet, so this page cannot read what it holds.');
   else if (holdings && holdings.length === 0) messageRow('No coins yet. Press Receive to see where to send them.');
@@ -197,7 +209,7 @@ export function drawBalances(holdings: Holding[] | undefined, opts: { busy: bool
     shieldCell!.innerHTML = TICK;
     amountCell!.textContent = h.balance.toString();
     if (opts.changed?.includes(h.colorHex)) amountCell!.classList.add('flash');
-    actionCell!.appendChild(actionButton('Send', opts.busy, h.balance === 0n, () => opts.onSend(h)));
+    actionCell!.appendChild(actionButton('Send', () => opts.onSend(h), h.balance === 0n ? 'Nothing to send.' : undefined));
     $('rows').appendChild(tr);
   }
   const t = opts.token;
@@ -212,8 +224,8 @@ export function drawBalances(holdings: Holding[] | undefined, opts: { busy: bool
   amountCell!.querySelector('.v')!.textContent = t.amount;
   amountCell!.querySelector('small')!.textContent = t.incoming ?? '';
   if (t.changed) amountCell!.classList.add('flash');
-  if (t.canClaim) actionCell!.appendChild(actionButton('Claim', opts.busy, false, t.onClaim));
-  if (t.sendShown) actionCell!.appendChild(actionButton('Send', opts.busy, !t.canSend, t.onSend));
+  if (t.canClaim) actionCell!.appendChild(actionButton('Claim', t.onClaim));
+  if (t.sendShown) actionCell!.appendChild(actionButton('Send', t.onSend, t.canSend ? undefined : t.canClaim ? 'Nothing spendable yet: Claim the incoming amount first.' : 'Nothing spendable to send.'));
   $('rows').appendChild(tr);
 }
 

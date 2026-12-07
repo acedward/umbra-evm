@@ -1,23 +1,34 @@
-// The confidential-token part of the page in Chromium, proof-free: the token card shows after connect and lists the
-// network's standard tokens and an address field, and offers no deployment; Use token stops before any signature when
-// the address is wrong or unknown; every registered account sees Mint. The relay, the proof server and the indexer are
-// stand-ins that record every request; MetaMask is the EIP-1193 stub.
+// The confidential-token card in Chromium, proof-free. It is closed on every load. Opened, it lists one row per token
+// (the network's standard tokens, and the token in use when it is not one): the name once, the short address with
+// Copy, the account's state, and one button, "Register for use" or, once registered, "Mint tokens". "Use another token
+// by its address" opens the address field. Register for use stops before any signature when the address is wrong or
+// unknown; while an operation runs, its row shows the current step and a disabled button says why. The relay, the
+// proof server and the indexer are stand-ins that record every request; MetaMask is the EIP-1193 stub.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+import { accountIdOf } from '../../src/cft/keys.ts';
 import { standardTokens } from '../../src/cft/standard-tokens.ts';
+import { BUSY_WHY } from '../../src/ui.ts';
+import { hexToBytes } from '../../vendor/passport/src/wallet/hex.js';
 import { StubWallet } from '../evm-stub.ts';
 import { opOutcome, openPage, standIn, startHost, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
 
 const [TOKEN_A, TOKEN_B] = standardTokens('preprod');
+/** The indexer stand-in answers a request about UmbraCFT-B after this long, so an operation on it can be watched. */
+const SLOW_MS = 2500;
 
 let indexer: StandIn;
 let host: RunningHost;
 before(async () => {
   if (!process.env.CFT_DIR) throw new Error('set CFT_DIR to the UmbraCft build');
   // An indexer that knows no contract.
-  indexer = await standIn((_req, res) => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}'));
+  indexer = await standIn((req, res) => {
+    const answer = () => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}');
+    if (req.body.includes(TOKEN_B!.address)) setTimeout(answer, SLOW_MS);
+    else answer();
+  });
   host = await startHost({ PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'standinBlockfrostKeyForCftTests01' });
 });
 after(async () => {
@@ -30,41 +41,71 @@ async function connect(o: OpenPage): Promise<void> {
   await o.page.waitForSelector('#cftCard', { state: 'visible' });
 }
 
-/** The listed standard tokens: address, the row's text, the address it shows (short form and full value), and its button. */
+const isOpen = (o: OpenPage) => o.page.$eval('#cftBox', (d) => (d as HTMLDetailsElement).open);
+
+async function openCard(o: OpenPage): Promise<void> {
+  if (!(await isOpen(o))) await o.page.click('#cftHead');
+  await o.page.waitForSelector('#cftRows', { state: 'attached' });
+}
+
+/** The card's rows as shown: address, name line, short and full address, state, his id, step, and every non-copy button. */
 const listed = (o: OpenPage) =>
-  o.page.$$eval('#cftStandard li', (lis) => lis.map((li) => {
-    const b = li.querySelector('button.act') as HTMLButtonElement;
-    const short = li.querySelector('.short') as HTMLElement;
+  o.page.$$eval('#cftRows li', (lis) => lis.map((li) => {
+    const short = li.querySelector(':scope > .short') as HTMLElement;
+    const id = li.querySelector('.tok-id') as HTMLElement | null;
+    const step = li.querySelector('.tok-step') as HTMLElement;
     return {
       address: (li as HTMLElement).dataset.address,
+      name: (li.querySelector('.tok-name')!.textContent ?? '').trim(),
       text: li.textContent ?? '',
       shown: short.querySelector('code')!.textContent,
       full: short.dataset.full,
-      button: `${b.textContent}:${b.disabled ? 'disabled' : 'enabled'}`,
+      state: li.querySelector('.tok-state')!.textContent,
+      id: id ? { text: id.textContent, full: (id.querySelector('.short') as HTMLElement).dataset.full } : undefined,
+      step: step.hidden ? '' : step.textContent,
+      buttons: Array.from(li.querySelectorAll('button:not(.copy)')).map((b) => `${b.textContent}:${(b as HTMLButtonElement).disabled ? 'disabled' : 'enabled'}`),
     };
   }));
 
-test('the token card shows after connect with the two standard tokens and the address field, offers no deployment, and asks for no signature', async () => {
+/** Every non-copy button of the card, as its text. */
+const cardButtons = (o: OpenPage) => o.page.$$eval('#cftCard button:not(.copy)', (bs) => bs.map((b) => b.textContent ?? ''));
+
+test('the card is closed after connect and after a reload; opened on preprod it lists the two standard tokens, each with one "Register for use", and asks for no signature', async () => {
   const stub = StubWallet.random();
   const o = await openPage(host.url, stub);
   try {
     assert.equal(await o.page.isVisible('#cftCard'), false);
     await connect(o);
-    assert.equal(await o.page.isVisible('#cftSome'), false, 'no token in use yet');
+    assert.equal(await isOpen(o), false, 'closed by default');
+    assert.equal(await o.page.isVisible('#cftRows'), false);
+    assert.equal((await o.page.textContent('#cftSummary'))!.trim(), 'no token in use');
     assert.equal(await o.page.isVisible('#balances'), false, 'no account and no token: no balances card');
+    await openCard(o);
+    assert.equal((await o.page.textContent('#cftBox > p.hint'))!.trim(),
+      'Register for use, then Mint tokens. Claim and Send are in Balances. Amounts are encrypted on chain; only your keys read yours.');
     const rows = await listed(o);
     assert.deepEqual(rows.map((r) => r.address), [TOKEN_A!.address, TOKEN_B!.address], 'exactly the two standard tokens');
     for (const [row, t] of [[rows[0]!, TOKEN_A!], [rows[1]!, TOKEN_B!]] as const) {
-      assert.ok(row.text.includes(t.name), t.name);
-      assert.ok(row.text.includes(`${t.symbol} · ${t.decimals} decimals`), `${t.symbol} and its decimals`);
+      assert.equal(row.text.split(t.name).length - 1, 1, `${t.name} once (its symbol is its name)`);
+      assert.equal(row.name, `${t.name}${t.decimals} decimals`);
       assert.equal(row.shown, `${t.address.slice(0, 6)}...${t.address.slice(-6)}`, 'its contract address, 6...6');
       assert.equal(row.full, t.address, 'the full address in the tooltip and the copy button');
-      assert.equal(row.button, 'Use token:enabled');
+      assert.equal(row.state, 'not registered');
+      assert.deepEqual(row.buttons, ['Register for use:enabled'], 'one button');
+      assert.equal(row.id, undefined, 'no id to receive before registering');
+      assert.equal(row.step, '');
     }
-    assert.ok(rows[0]!.text.includes('6 decimals') && rows[1]!.text.includes('18 decimals'));
-    assert.equal(await o.page.isVisible('#cftNoStandard'), false);
+    // No detail block and none of the old buttons.
+    for (const gone of ['#cftSome', '#cftTok', '#cftAcct', '#bRegister', '#bUseToken', '#cftStandard', '#fMint']) {
+      assert.equal(await o.page.locator(gone).count(), 0, `${gone} is gone`);
+    }
+    assert.deepEqual((await cardButtons(o)).filter((b) => /^(Use token|In use|Register|Mint)$/.test(b)), []);
+    // "Use another token by its address" opens the address field with its own Register for use.
+    assert.equal(await o.page.isVisible('#cftAddr'), false);
+    await o.page.click('#cftOther');
     assert.equal(await o.page.isVisible('#cftAddr'), true, 'the address field');
-    assert.equal(await o.page.isVisible('#bUseToken'), true);
+    assert.equal((await o.page.textContent('#bOther'))!.trim(), 'Register for use');
+    assert.equal(await o.page.getAttribute('#cftOther', 'aria-expanded'), 'true');
     // No deployment anywhere: no deploy form or button, and no button or field that mentions one.
     for (const gone of ['#fDeploy', '#bDeploy', '#cftName', '#cftSymbol', '#cftDecimals', '#cftMinter']) {
       assert.equal(await o.page.locator(gone).count(), 0, `${gone} is gone`);
@@ -72,6 +113,12 @@ test('the token card shows after connect with the two standard tokens and the ad
     const controls = await o.page.$$eval('button, input, label', (els) => els.map((e) => `${e.textContent ?? ''} ${(e as HTMLInputElement).placeholder ?? ''}`).join('\n'));
     assert.doesNotMatch(controls, /deploy/i);
     assert.doesNotMatch((await o.page.textContent('#cftCard'))!, /deploy|minter/i);
+
+    // A reload closes it again.
+    await o.page.reload();
+    await o.page.waitForSelector('body[data-ready="true"]');
+    await o.page.waitForSelector('#cftCard', { state: 'visible' });
+    assert.equal(await isOpen(o), false, 'closed after a reload');
     assert.equal(stub.count('personal_sign'), 0);
     assert.deepEqual(o.consoleErrors, []);
   } finally {
@@ -79,10 +126,11 @@ test('the token card shows after connect with the two standard tokens and the ad
   }
 });
 
-test('on a network with no standard tokens the card says so and keeps the address field', async () => {
+test('on a network with no standard tokens the card says so and shows the address field', async () => {
   const o = await openPage(host.url, StubWallet.random(), { networkId: 'undeployed' });
   try {
     await connect(o);
+    await openCard(o);
     assert.deepEqual(await listed(o), []);
     assert.equal(await o.page.isVisible('#cftNoStandard'), true);
     assert.match((await o.page.textContent('#cftNoStandard'))!, /"undeployed" has no standard tokens: use a token by its contract address/);
@@ -92,115 +140,188 @@ test('on a network with no standard tokens the card says so and keeps the addres
   }
 });
 
-/** Starts Use token with `start` in a fresh page and returns how it ended, with the wallet's signature count. */
-async function useOutcome(start: (o: OpenPage) => Promise<void>): Promise<{ error: string; state: string; signatures: number }> {
+/** Starts an operation with `start` in a fresh, connected page with the card open; returns how it ended. */
+async function outcome(start: (o: OpenPage) => Promise<void>): Promise<{ title: string; error: string; state: string; signatures: number; otherStep: string }> {
   const stub = StubWallet.random();
   const o = await openPage(host.url, stub);
   try {
     await connect(o);
+    await openCard(o);
     await start(o);
     const out = await opOutcome(o.page);
     assert.deepEqual(o.consoleErrors, []);
-    return { error: out.error, state: out.state, signatures: stub.count('personal_sign') };
+    return {
+      title: (await o.page.textContent('#opTitle')) ?? '',
+      error: out.error,
+      state: out.state,
+      signatures: stub.count('personal_sign'),
+      otherStep: await o.page.$eval('#cftBox > .tok-step', (e) => ((e as HTMLElement).hidden ? '' : e.textContent ?? '')),
+    };
   } finally {
     await o.close();
   }
 }
 
-test('Use token refuses a malformed address with a message, and an address the indexer does not know before any signature', async () => {
+test('Register for use by address refuses a malformed address, and an address the indexer does not know before any signature', async () => {
   const typed = (address: string) => async (o: OpenPage) => {
+    await o.page.click('#cftOther');
     await o.page.fill('#cftAddr', address);
-    await o.page.click('#bUseToken');
+    await o.page.click('#bOther');
   };
-  const bad = await useOutcome(typed('0x1234'));
+  const bad = await outcome(typed('0x1234'));
   assert.equal(bad.state, 'stopped');
+  assert.equal(bad.title, 'Register for use: 0x1234');
   assert.match(bad.error, /A token contract address is 64 hex characters\./);
+  assert.equal(bad.otherStep, 'Stopped: A token contract address is 64 hex characters.', 'shown under the address field');
   assert.equal(bad.signatures, 0);
-  const unknown = await useOutcome(typed('ab'.repeat(32)));
+  const unknown = await outcome(typed('ab'.repeat(32)));
   assert.equal(unknown.state, 'stopped');
+  assert.equal(unknown.title, 'Register for use: ababab...ababab');
   assert.match(unknown.error, /There is no contract at that address on preprod\. Nothing was signed\./);
   assert.equal(unknown.signatures, 0);
 });
 
-test('a standard token\'s Use token reads that address from the chain before anything is signed', async () => {
+test('a standard token\'s Register for use reads that address from the chain before anything is signed', async () => {
   const before = indexer.seen.length;
-  const out = await useOutcome((o) => o.page.locator(`#cftStandard li[data-address="${TOKEN_A!.address}"] button.act`).click());
+  const out = await outcome((o) => o.page.locator(`#cftRows li[data-address="${TOKEN_A!.address}"] button.act`).click());
+  assert.equal(out.title, 'Register for use: UmbraCFT-A');
   assert.equal(out.state, 'stopped', 'the stand-in indexer knows no contract');
   assert.match(out.error, /There is no contract at that address on preprod\. Nothing was signed\./);
   assert.equal(out.signatures, 0);
   assert.ok(indexer.seen.slice(before).some((s) => s.body.includes(TOKEN_A!.address)), 'the indexer was asked for UmbraCFT-A');
 });
 
-test('every registered account sees Mint: the token in use is not this account\'s to publish metadata for, and no minter is shown', async () => {
+test('while an operation runs its row shows the current step, and each disabled button says why', async () => {
   const stub = StubWallet.random();
   const o = await openPage(host.url, stub);
   try {
     await connect(o);
-    await o.page.evaluate(async ({ db, token }) => {
-      const open = indexedDB.open(db);
-      const conn = await new Promise<IDBDatabase>((ok, no) => {
-        open.onsuccess = () => ok(open.result);
-        open.onerror = () => no(open.error);
-      });
-      const store = conn.transaction('records', 'readwrite').objectStore('records');
-      store.put({ network: 'preprod', skHex: '11'.repeat(32), ekHex: '22'.repeat(32) }, 'cft-keys');
-      store.put({ ...token, network: 'preprod', metadataAuthority: 'a1f95b89e63eb790217e1b0f553c11261eb9af12d5cee505c20e85ad4f14ba6e' }, 'cft-token');
-      store.put({ registered: true, spendable: '0', pending: '0' }, `cft-known:${token.address}`);
-      await new Promise((ok) => (store.transaction.oncomplete = ok));
-      conn.close();
-    }, { db: `umbra-evm:${stub.address.toLowerCase()}`, token: TOKEN_A! });
-    await o.page.reload();
-    await o.page.waitForSelector('#cftSome', { state: 'visible' });
-    await o.page.waitForFunction(() => document.getElementById('connect')!.textContent === 'Connected' && !(document.getElementById('bRefresh') as HTMLButtonElement).disabled);
-    assert.equal(await o.page.isVisible('#fMint'), true, 'Mint is shown');
-    assert.equal(await o.page.isVisible('#bRegister'), false, 'already registered');
-    assert.equal(((await o.page.textContent('#cftTok')) ?? '').trim(), 'UmbraCFT-A · UmbraCFT-A · 6 decimals');
-    assert.doesNotMatch((await o.page.textContent('#cftCard'))!, /minter|metadata authority/i);
-    assert.deepEqual((await listed(o)).map((r) => r.button), ['In use:disabled', 'Use token:enabled'], 'the other standard token can still be picked');
-    assert.equal(await o.page.isVisible('#cftAddr'), true);
+    await openCard(o);
+    await o.page.locator(`#cftRows li[data-address="${TOKEN_B!.address}"] button.act`).click();
+    // The indexer answers about UmbraCFT-B late: the operation waits on its first step.
+    await o.page.waitForFunction((b) => document.querySelector(`#cftRows li[data-address="${b}"] .tok-step`)?.textContent === 'Read the token · reading', TOKEN_B!.address);
+    const during = await listed(o);
+    assert.equal(during[1]!.step, 'Read the token · reading', 'on its own row');
+    assert.equal(during[0]!.step, '', 'not on the other row');
+    assert.equal((await o.page.textContent('#cftSummary'))!.trim(), 'Read the token · reading', 'and in the card\'s summary');
+    assert.deepEqual(during.map((r) => r.buttons), [['Register for use:disabled'], ['Register for use:disabled']]);
+    const titles = await o.page.$$eval('#cftCard button:not(.copy)', (bs) => bs.map((b) => `${b.textContent}|${(b as HTMLButtonElement).disabled}|${(b as HTMLButtonElement).title}`));
+    for (const t of titles) assert.ok(t.endsWith(`|true|${BUSY_WHY}`), `disabled, saying why: ${t}`);
+    // The copy buttons stay usable.
+    assert.equal(await o.page.$eval(`#cftRows li[data-address="${TOKEN_B!.address}"] button.copy`, (b) => (b as HTMLButtonElement).disabled), false);
+
+    const out = await opOutcome(o.page);
+    assert.equal(out.state, 'stopped');
+    const after = await listed(o);
+    assert.equal(after[1]!.step, 'Stopped: There is no contract at that address on preprod. Nothing was signed.');
+    assert.deepEqual(after.map((r) => r.buttons), [['Register for use:enabled'], ['Register for use:enabled']]);
+    assert.deepEqual(await o.page.$$eval('#cftCard button:not(.copy)', (bs) => bs.map((b) => (b as HTMLButtonElement).title)), ['', '', '', ''], 'no reason left once enabled');
     assert.equal(stub.count('personal_sign'), 0);
+    assert.deepEqual(o.consoleErrors, []);
+  } finally {
+    await o.close();
+  }
+});
+
+/** Writes token records for the stub's address: the token keys, the token in use, and each token's last read state. */
+async function seedRecords(o: OpenPage, stub: StubWallet, token: Record<string, unknown>, known: Record<string, unknown>): Promise<void> {
+  await o.page.evaluate(async ({ db, token, known }) => {
+    const open = indexedDB.open(db);
+    const conn = await new Promise<IDBDatabase>((ok, no) => {
+      open.onsuccess = () => ok(open.result);
+      open.onerror = () => no(open.error);
+    });
+    const store = conn.transaction('records', 'readwrite').objectStore('records');
+    store.put({ network: 'preprod', skHex: '11'.repeat(32), ekHex: '22'.repeat(32) }, 'cft-keys');
+    store.put({ ...token, network: 'preprod' }, 'cft-token');
+    for (const [address, k] of Object.entries(known)) store.put(k, `cft-known:${address}`);
+    await new Promise((ok) => (store.transaction.oncomplete = ok));
+    conn.close();
+  }, { db: `umbra-evm:${stub.address.toLowerCase()}`, token, known });
+  await o.page.reload();
+  await o.page.waitForSelector('#cftCard', { state: 'visible' });
+  // The connect on load has ended once Refresh can be pressed.
+  await o.page.waitForFunction(() => document.getElementById('connect')!.textContent === 'Connected' && !(document.getElementById('bRefresh') as HTMLButtonElement).disabled);
+}
+
+test('a registered token\'s row offers Mint tokens and shows the id to receive; Mint tokens opens the amount field on that row; a token not in use is switched to first', async () => {
+  const stub = StubWallet.random();
+  const o = await openPage(host.url, stub);
+  try {
+    await connect(o);
+    await seedRecords(o, stub, { ...TOKEN_A!, metadataAuthority: 'a1f95b89e63eb790217e1b0f553c11261eb9af12d5cee505c20e85ad4f14ba6e' }, {
+      [TOKEN_A!.address]: { registered: true, spendable: '97500', pending: '2500' },
+      [TOKEN_B!.address]: { registered: true, spendable: '5000000000000000000', pending: '0' },
+    });
+    assert.equal(await isOpen(o), false);
+    assert.equal((await o.page.textContent('#cftSummary'))!.trim(), 'UmbraCFT-A in use · spendable 0.0975 · incoming 0.0025');
+    await openCard(o);
+    const account = accountIdOf(hexToBytes('11'.repeat(32)));
+    const [a, b] = await listed(o);
+    assert.equal(a!.name, 'UmbraCFT-A6 decimalsin use');
+    assert.equal(a!.state, 'spendable 0.0975 · incoming 0.0025');
+    assert.deepEqual(a!.buttons, ['Mint tokens:enabled']);
+    assert.deepEqual(a!.id, { text: `Your id to receive UmbraCFT-A: ${account.slice(0, 6)}...${account.slice(-6)}Copy`, full: account });
+    assert.equal(b!.state, 'spendable 5 · incoming 0', 'the state last read in this browser');
+    assert.deepEqual(b!.buttons, ['Mint tokens:enabled']);
+    assert.doesNotMatch((await o.page.textContent('#cftCard'))!, /minter|metadata authority/i);
+
+    // Mint tokens on the token in use: the amount field on its row, and nothing else happens.
+    assert.equal(await o.page.locator('#fMint').count(), 0);
+    await o.page.locator(`#cftRows li[data-address="${TOKEN_A!.address}"] button.act`).click();
+    await o.page.waitForSelector(`#cftRows li[data-address="${TOKEN_A!.address}"] #fMint`, { state: 'visible' });
+    assert.equal(await o.page.isVisible('#mintAmt'), true);
+    assert.equal(await o.page.isVisible('#mintTo'), true);
+    assert.equal(await o.page.isVisible('#op'), false, 'no operation');
+    // An amount the token cannot take is refused in the card.
+    await o.page.fill('#mintAmt', '0.0000001');
+    await o.page.click('#bMint');
+    assert.equal((await o.page.textContent('#cftErr'))!.trim(), 'Enter an amount above zero with at most 6 decimals.');
+    await o.page.click('#mintCancel');
+    await o.page.waitForSelector('#fMint', { state: 'detached' });
+
+    // Mint tokens on UmbraCFT-B (not in use): the page switches to it first, reading it from the chain; the stand-in
+    // indexer knows no contract, so it stops there, before any signature.
+    await o.page.locator(`#cftRows li[data-address="${TOKEN_B!.address}"] button.act`).click();
+    const out = await opOutcome(o.page);
+    assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Switch to UmbraCFT-B');
+    assert.equal(out.state, 'stopped');
+    assert.match(out.error, /There is no contract at that address on preprod\. Nothing was signed\./);
+    assert.equal(stub.count('personal_sign'), 0);
+    assert.deepEqual(o.consoleErrors, []);
   } finally {
     await o.close();
   }
 });
 
 /**
- * The token row after an operation ends, for an address whose records hold a registered token account with the given
- * spendable amount: the page restores it on connect (an operation) without a request. Returns the row's buttons as
- * `name:enabled|disabled`.
+ * The token row of the balances table after an operation ends, for an address whose records hold a registered token
+ * account with the given spendable amount: the page restores it on connect (an operation) without a request. Returns
+ * the row's buttons as `name:enabled` or `name:disabled (why)`, and the card's row for that token.
  */
-async function rowAfterConnect(spendable: string): Promise<string[]> {
+async function rowAfterConnect(spendable: string): Promise<{ buttons: string[]; card: { name: string; state: string } }> {
   const stub = StubWallet.random();
   const o = await openPage(host.url, stub);
   try {
     await connect(o);
     const token = 'ab'.repeat(32);
-    await o.page.evaluate(async ({ db, token, spendable }) => {
-      const open = indexedDB.open(db);
-      const conn = await new Promise<IDBDatabase>((ok, no) => {
-        open.onsuccess = () => ok(open.result);
-        open.onerror = () => no(open.error);
-      });
-      const store = conn.transaction('records', 'readwrite').objectStore('records');
-      store.put({ network: 'preprod', skHex: '11'.repeat(32), ekHex: '22'.repeat(32) }, 'cft-keys');
-      store.put({ address: token, network: 'preprod', name: 'Test Dollar', symbol: 'TUSD', decimals: 0, metadataAuthority: '33'.repeat(32) }, 'cft-token');
-      store.put({ registered: true, spendable, pending: '0' }, `cft-known:${token}`);
-      await new Promise((ok) => (store.transaction.oncomplete = ok));
-      conn.close();
-    }, { db: `umbra-evm:${stub.address.toLowerCase()}`, token, spendable });
-    await o.page.reload();
+    await seedRecords(o, stub, { address: token, name: 'Test Dollar', symbol: 'TUSD', decimals: 0, metadataAuthority: '33'.repeat(32) }, {
+      [token]: { registered: true, spendable, pending: '0' },
+    });
     await o.page.waitForSelector('#rows tr.cft');
-    // The operation has ended once Refresh can be pressed again.
-    await o.page.waitForFunction(() => document.getElementById('connect')!.textContent === 'Connected' && !(document.getElementById('bRefresh') as HTMLButtonElement).disabled);
-    const buttons = await o.page.$$eval('#rows tr.cft td.do button', (bs) => bs.map((b) => `${b.textContent}:${(b as HTMLButtonElement).disabled ? 'disabled' : 'enabled'}`));
+    const buttons = await o.page.$$eval('#rows tr.cft td.do button', (bs) => bs.map((b) => `${b.textContent}:${(b as HTMLButtonElement).disabled ? `disabled (${(b as HTMLButtonElement).title})` : 'enabled'}`));
+    await openCard(o);
+    const row = (await listed(o)).find((r) => r.address === token)!;
     assert.deepEqual(o.consoleErrors, []);
-    return buttons;
+    return { buttons, card: { name: row.name, state: row.state! } };
   } finally {
     await o.close();
   }
 }
 
-test('Send stays disabled after an operation while the token account has nothing to send, and is enabled with an amount', async () => {
-  assert.deepEqual(await rowAfterConnect('0'), ['Send:disabled']);
-  assert.deepEqual(await rowAfterConnect('5'), ['Send:enabled']);
+test('Send stays disabled, saying why, after an operation while the token account has nothing to send, and is enabled with an amount; a token used by its address gets its own row', async () => {
+  const empty = await rowAfterConnect('0');
+  assert.deepEqual(empty.buttons, ['Send:disabled (Nothing spendable to send.)']);
+  assert.deepEqual(empty.card, { name: 'Test Dollar (TUSD)0 decimalsin use', state: 'spendable 0 · incoming 0' });
+  assert.deepEqual((await rowAfterConnect('5')).buttons, ['Send:enabled']);
 });

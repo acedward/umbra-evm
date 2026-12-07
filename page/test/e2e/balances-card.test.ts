@@ -103,7 +103,7 @@ test('a shielded token row: its symbol over its id 4...4 (the full id in the too
       const { drawBalances } = (window as unknown as { pageUi: typeof import('../../src/ui.ts') }).pageUi;
       document.getElementById('balances')!.hidden = false;
       const coin = (nonce: string, mtIndex: string | undefined, spent: boolean) => ({ nonceHex: nonce.repeat(32), colorHex, value: '1', mtIndex, spent });
-      drawBalances([{ colorHex, balance: BigInt(1), coins: [coin('01', '4', false), coin('02', '3', true)] }], { busy: false, inboxReadable: true, onSend: () => {} });
+      drawBalances([{ colorHex, balance: BigInt(1), coins: [coin('01', '4', false), coin('02', '3', true)] }], { inboxReadable: true, onSend: () => {} });
       const tr = document.querySelector('#rows tr')!;
       const tok = tr.querySelector('td.tok')!;
       return {
@@ -171,10 +171,12 @@ test('a confidential token row: its name over its contract address 4...4, Coins 
     assert.deepEqual(await shortIn(o, '#who'), { shown: sixHex(evm), title: evm, full: evm });
     assert.deepEqual(await shortIn(o, '#evm'), { shown: sixHex(evm), title: evm, full: evm });
     assert.equal((await o.page.textContent('#acct'))!.trim(), 'none yet');
-    assert.deepEqual(await shortIn(o, '#cftAddrShown'), { shown: six(TOKEN), title: TOKEN, full: TOKEN });
+    await o.page.click('#cftHead');
+    const tokenRow = `#cftRows li[data-address="${TOKEN}"]`;
+    assert.deepEqual(await shortIn(o, tokenRow), { shown: six(TOKEN), title: TOKEN, full: TOKEN });
     assert.equal(await copied(o, '#who'), evm);
-    assert.equal(await copied(o, '#cftAddrShown'), TOKEN);
-    assert.equal(await o.page.locator('#cftAddrShown button.copy').textContent(), 'Copied');
+    assert.equal(await copied(o, tokenRow), TOKEN);
+    assert.equal(await o.page.locator(`${tokenRow} > .short button.copy`).textContent(), 'Copied');
   } finally {
     await o.close();
   }

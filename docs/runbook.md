@@ -20,7 +20,7 @@ MetaMask never sends a transaction, and your address needs no ETH: the relay pay
 | `eth_requestAccounts` | Connect wallet | The page asks to connect to your account |
 | `personal_sign`, twice | Create account | "Midnight Passport account privacy key (v1)", the same text both times |
 | `eth_signTypedData_v4`, twice | Send of a token held in the Passport account | A "Midnight Passport" request that names the recipient, the amount, the coin and the change; then one that records the change |
-| `personal_sign`, once | The first Use token | "Midnight confidential token keys", with the network and your address |
+| `personal_sign`, once | The first Register for use | "Midnight confidential token keys", with the network and your address |
 | `wallet_addEthereumChain` | Add Network Automatically | The network "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency UMBRA |
 | `wallet_switchEthereumChain` and `wallet_watchAsset` | Watch Tokens Automatically | A switch to that network, then one request per token to add it |
 
@@ -207,8 +207,8 @@ Run these steps on the computer that runs the services.
     (step 11's command) and note `balances.dust`: the difference from step 11 is what the account's creation cost.
 
 16. Reload the page. It connects by itself and shows the same account, with no signature and no transaction. If
-    MetaMask does not answer the connect, the Create your Midnight account card stays, and its button reads Reconnect:
-    this browser holds A's account. Press it: the steps card "Reconnecting to your Midnight account" ends with
+    MetaMask does not answer the connect, or shares no address (it is locked), the start card stays, titled "Reconnect
+    to your Midnight account", and its button reads Reconnect: this browser holds A's account. Press it: the steps card "Reconnecting to your Midnight account" ends with
     "Reconnected to account …", again with no signature and no transaction.
 
 ## Story 2: a shielded token in the account
@@ -241,26 +241,31 @@ The page deploys no token. Its Confidential token card lists the network's stand
 this story uses UmbraCFT-A. The page shows and takes amounts in UmbraCFT-A, with its 6 decimals: 0.1 UmbraCFT-A is
 100,000 base units.
 
-22. In the Confidential token card, find UmbraCFT-A in the list (6 decimals, contract address
-    `4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b`) and press its Use token. MetaMask asks for
-    "Midnight confidential token keys": sign it. The page ends with "Using UmbraCFT-A. Register next." The card shows
-    the token, its contract address and "Your token account".
+22. Open the Confidential token card: it is closed when the page loads. Find UmbraCFT-A's row: 6 decimals, the
+    contract address `4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b` (shown as 453747...636b5b,
+    with Copy), "not registered", and one button, Register for use.
 
-23. Press Register. The page ends with "Registered with UmbraCFT-A".
+23. Press Register for use. MetaMask asks for "Midnight confidential token keys": sign it. The page reads the token,
+    then registers your token account; while it runs, the row and the card's title line show the current step. The
+    page ends with "Registered for use with UmbraCFT-A: Mint tokens next." The row shows "spendable 0 · incoming 0",
+    a Mint tokens button and "Your id to receive UmbraCFT-A".
 
-24. Enter 0.1 in the Mint amount, leave "to a token account id" empty, and press Mint. The page ends with "Minted 0.1
-    UmbraCFT-A", and the token's row shows "+ 0.1 incoming", with a Claim button.
+24. Press Mint tokens. In the amount field on the row, enter 0.1, leave "to a token account id" empty, and press Mint.
+    The page ends with "Minted 0.1 UmbraCFT-A". The token's row in the balances table shows "+ 0.1 incoming", with a
+    Claim button.
 
-25. Press Claim. The page ends with "Incoming amount claimed." The row shows 0.1, and its Send button is enabled.
+25. In that row, press Claim. The page ends with "Incoming amount claimed." The row shows 0.1, and its Send button is
+    enabled.
 
 26. In MetaMask, switch to account B. If MetaMask says that B is not connected to this site, connect it. The page
-    reloads, and its top right shows B's short address. In the Confidential token card, press UmbraCFT-A's Use token.
-    Sign B's "Midnight confidential token keys". Press Register. Copy "Your token account" from the card: it is B's
-    token account id.
+    reloads, and its top right shows B's short address. Open the Confidential token card and press UmbraCFT-A's
+    Register for use. Sign B's "Midnight confidential token keys". The page ends with "Registered for use with
+    UmbraCFT-A: Mint tokens next." Copy the id from "Your id to receive UmbraCFT-A" on the row: it is B's token
+    account id.
 
 27. In MetaMask, switch back to account A. The page reloads with A's short address, account and token.
 
-28. In the token's row, press Send. Enter 0.0025 (2,500 base units) and B's token account id, and press Send. The page
+28. In the token's row of the balances table, press Send. Enter 0.0025 (2,500 base units) and B's token account id, and press Send. The page
     ends with "Amount sent: it waits as the recipient's incoming amount." A's row shows 0.0975.
 
 29. Switch to account B and press Refresh. B's row shows "+ 0.0025 incoming". Switch back to account A.
@@ -287,8 +292,9 @@ this story uses UmbraCFT-A. The page shows and takes amounts in UmbraCFT-A, with
 35. Same wallet, fresh browser data (story 3): clear this site's data (in Chrome: the icon left of the address →
     Site settings → Delete data), and reload. Fill the Config again (step 10) and Save. The page connects to
     MetaMask by itself, because MetaMask keeps the site connected: the button reads Connected and the top right shows
-    A's short address. If the button reads Connect wallet, press it. Press UmbraCFT-A's Use token. Sign the token-key
-    request. "Your token account" is the same id as before, and the row shows 0.0975.
+    A's short address. If the button reads Connect wallet, press it. Open the Confidential token card and press
+    UmbraCFT-A's Register for use. Sign the token-key request. The account is registered already, so the page submits
+    nothing. "Your id to receive UmbraCFT-A" shows the same id as before, and the balances row shows 0.0975.
 
 ## Record the end values
 

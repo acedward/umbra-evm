@@ -42,7 +42,7 @@ import { encKeyPairFromSignature } from './privacy-keys.ts';
 import { compiledAccount, nowProving, onTx, pageProviders, proofServerAnswers, relayStatus, type PageProviders } from './providers.ts';
 import { proofServerCommand, type Settings } from './settings.ts';
 import { shortAddress } from './short.ts';
-import { PageStore, databaseName, indexedDbPrivateStateProvider } from './storage.ts';
+import { DATABASE_PREFIX, PageStore, databaseName, indexedDbPrivateStateProvider } from './storage.ts';
 import { tokenSymbol } from './token-names.ts';
 
 /** Transactions of an account's creation: the deployment, 13 maintenance updates, the activation. */
@@ -191,6 +191,18 @@ export async function holdsAccount(evm: string, networkId: string): Promise<bool
   } finally {
     store.close();
   }
+}
+
+/**
+ * Whether this browser holds an account on `networkId` for any MetaMask address: each `umbra-evm:<address>` database,
+ * checked with `holdsAccount`. False where the browser cannot list its databases (no `indexedDB.databases`).
+ */
+export async function holdsAnyAccount(networkId: string): Promise<boolean> {
+  if (typeof indexedDB.databases !== 'function') return false;
+  for (const { name } of await indexedDB.databases()) {
+    if (name?.startsWith(DATABASE_PREFIX) && (await holdsAccount(name.slice(DATABASE_PREFIX.length), networkId))) return true;
+  }
+  return false;
 }
 
 export class Session {

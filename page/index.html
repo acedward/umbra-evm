@@ -45,8 +45,8 @@
 
       <!-- Start -->
       <section class="card" id="start">
-        <h1>Create your Midnight account</h1>
-        <p>Create a Midnight Account with your EVM wallet. Free, no fees.</p>
+        <h1 id="startTitle">Create your Midnight account</h1>
+        <p id="startText">Create a Midnight Account with your EVM wallet. Free, no fees.</p>
         <p class="err" id="startErr" hidden style="margin-top:12px"></p>
         <button class="primary" id="create" type="button">Create account</button>
         <details class="restore" id="restoreBox">
@@ -120,34 +120,21 @@
         <div class="addrs" id="addrs"></div>
       </section>
 
-      <!-- Confidential token -->
+      <!-- Confidential token: closed on every load -->
       <section class="card" id="cftCard" hidden>
-        <h3>Confidential token</h3>
-        <div id="cftSome" hidden>
-          <dl class="kv">
-            <dt>Token</dt><dd id="cftTok"></dd>
-            <dt>Contract address</dt><dd id="cftAddrShown"></dd>
-            <dt>Your token account</dt><dd id="cftAcct"></dd>
-          </dl>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
-            <button class="act" id="bRegister" type="button">Register</button>
-          </div>
-          <form class="rowf" id="fMint" style="margin-top:14px" hidden>
-            <label for="mintAmt">amount<input id="mintAmt" inputmode="decimal" autocomplete="off"></label>
-            <label for="mintTo" style="flex:1">to a token account id (empty: yours)<input id="mintTo" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
-            <button class="act" id="bMint" type="submit">Mint</button>
-          </form>
-        </div>
-        <div id="cftChoose">
-          <p>Use one of the network's standard tokens, or another token of the same build by its contract address. Anyone may mint them. Your EVM wallet signs one token-key request; the amounts on chain are encrypted, and only your keys read yours.</p>
-          <ul class="std-tokens" id="cftStandard"></ul>
-          <p class="hint" id="cftNoStandard" hidden></p>
-          <form class="rowf" id="fUseToken" style="margin-top:10px">
-            <label for="cftAddr" style="flex:1">token contract address<input id="cftAddr" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
-            <button class="act" id="bUseToken" type="submit">Use token</button>
-          </form>
-        </div>
+        <details class="cfg" id="cftBox">
+        <summary id="cftHead"><h3>Confidential token</h3><span class="hint" id="cftSummary"></span></summary>
+        <p class="hint" style="margin-top:12px">Register for use, then Mint tokens. Claim and Send are in Balances. Amounts are encrypted on chain; only your keys read yours.</p>
+        <ul class="tok-rows" id="cftRows"></ul>
+        <p class="hint" id="cftNoStandard" hidden></p>
+        <button class="link" id="cftOther" type="button" aria-expanded="false" aria-controls="fOther">Use another token by its address</button>
+        <form class="rowf" id="fOther" style="margin-top:10px" hidden>
+          <label for="cftAddr" style="flex:1">token contract address<input id="cftAddr" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
+          <button class="act" id="bOther" type="submit">Register for use</button>
+        </form>
+        <p class="tok-step" hidden></p>
         <p class="err" id="cftErr" hidden style="margin-top:12px"></p>
+        </details>
       </section>
 
       <!-- EVM wallet -->
