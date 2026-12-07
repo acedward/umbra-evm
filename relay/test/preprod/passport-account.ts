@@ -139,7 +139,7 @@ const before0 = await relayIdle(10_000);
 await delay(30_000);
 const before = await relayIdle(10_000);
 const atCap = before.balances.dustSpecks === before0.balances.dustSpecks;
-results.relayBefore = { at: before.at, dustSpecks: before.balances.dustSpecks, dustSpecks30sEarlier: before0.balances.dustSpecks, atCap, coins: before.coins, relay: before.relay, indexerRequests: before.indexerRequests };
+results.relayBefore = { at: before.at, dustSpecks: before.balances.dustSpecks, dustSpecks30sEarlier: before0.balances.dustSpecks, atCap, coins: before.coins, relay: before.relay, feeMargin: before.feeMargin ?? null, indexerRequests: before.indexerRequests };
 say(`relay before: ${before.balances.dust} DUST (${atCap ? 'at its cap' : 'still growing'}), ${before.coins.dustAvailable} DUST coins`);
 
 // Deploy.
@@ -198,7 +198,7 @@ const check2 =
 // rate is measured over the next minute, when nothing is spent. The tolerance allows 15 s of that rate (a spend is
 // dated by the indexer's latest block, up to a block or two before the relay was asked), 1 % of the declared fees and
 // half a DUST.
-const declared: { txId: string; spends: number; vFeeSpecks: string }[] = [];
+const declared: { txId: string; spends: number; vFeeSpecks: string; indexerFeeSpecks: string }[] = [];
 for (const t of indexed) {
   const d = await gql<{ transactions: any[] }>(
     `query($offset: TransactionOffset!) { transactions(offset: $offset) { ... on RegularTransaction { dustLedgerEvents { raw } } } }`,
@@ -213,7 +213,7 @@ for (const t of indexed) {
       vFee += BigInt(content.vFee);
     }
   }
-  declared.push({ txId: t.txId, spends, vFeeSpecks: vFee.toString() });
+  declared.push({ txId: t.txId, spends, vFeeSpecks: vFee.toString(), indexerFeeSpecks: String(t.feeSpecks) });
 }
 const declaredSpecks = declared.reduce((s, d) => s + BigInt(d.vFeeSpecks), 0n);
 const after = await relayIdle();
@@ -242,8 +242,16 @@ results.dust = {
   regeneratedSinceFirstSpendDust: regenerated,
   impliedSpendDust: implied,
   declaredFeesDust: dust(declaredSpecks),
-  declaredPerTransaction: declared.map((d) => ({ ...d, vFeeDust: dust(d.vFeeSpecks) })),
+  // Each transaction's declared fee beside the indexer's `fee`, and their ratio: about the margin's factor while the
+  // fee price holds between balancing and inclusion, lower if it rose, higher if it fell.
+  declaredPerTransaction: declared.map((d) => ({
+    ...d,
+    vFeeDust: dust(d.vFeeSpecks),
+    indexerFeeDust: dust(d.indexerFeeSpecks),
+    declaredOverIndexerFee: dust(d.vFeeSpecks) / dust(d.indexerFeeSpecks),
+  })),
   indexerFeesDust: dust(feeSpecks),
+  feeMargin: before.feeMargin ?? null,
   toleranceDust: tolerance,
   relayCountersBefore: before.relay,
   relayCountersAfter: after.relay,
