@@ -1,5 +1,5 @@
-// The page's cards, as the owner's mock draws them: the running operation's steps, the balances table, and the
-// Receive addresses.
+// The page's cards: the running operation's steps, the balances table, and the Receive addresses. A button that
+// cannot be used for its own reason keeps it through the busy lock.
 
 import { logMark } from './log.ts';
 import type { Holding, Op } from './passport.ts';

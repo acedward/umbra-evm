@@ -111,6 +111,10 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> npm
 With `CFT_CLIENT_DIR` set to the cft-client checkout, the Node tests also compare the page's token reading and its
 metadata payload with cft-client's own code; without it those tests are skipped.
 
+The Node tests also run the repository-text check, `node scripts/check-repo-text.mjs` from the repository root. It
+fails when a tracked file refers to a planning document instead of stating what the code does, and prints each such
+line. Its header lists what it looks for.
+
 The browser tests use Playwright's headless Chromium, or the binary in `CHROMIUM_PATH`. MetaMask is an EIP-1193 stub
 with a software key. Three of the browser test files run only when asked, with the settings their headers list:
 `test/e2e/preprod-restore.test.ts` (`E2E_PREPROD=1`, read-only, on Preprod), `test/e2e/proving.test.ts`

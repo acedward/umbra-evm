@@ -2,9 +2,9 @@
 // Passport's contract/src/node/wallet.ts builds its funding wallet, plus a snapshot of the synced state on disk.
 //
 // Balancing follows Passport's balanceTx path (wallet.ts:223-239): adoptTransaction(bytes, 'Unbound') →
-// balanceUnboundTransaction → signRecipe → finalizeRecipe, with one difference: only DUST is balanced (spec decision 7:
-// the relay "only balances and proves the dust addition part"; decision 8: it never supplies coins). The DUST spend is
-// proved by the relay's own proof server (the facade's provingServerUrl).
+// balanceUnboundTransaction → signRecipe → finalizeRecipe, with one difference: only DUST is balanced. The relay adds
+// and proves the DUST that pays the fee and never supplies coins. The DUST spend is proved by the relay's own proof
+// server (the facade's provingServerUrl).
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';

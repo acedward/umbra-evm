@@ -122,7 +122,7 @@ describe('service', () => {
   });
 });
 
-describe('registration kind: cft-<version> or passport-<version> (spec decision 10)', () => {
+describe('registration kind: cft-<version> or passport-<version>', () => {
   let mock: TestMock;
   let apiKey: string;
   const register = (kind: unknown) => post(mock, '/registrations', [kind, CFT_CONTRACT, CFT_VIEWING_KEY, apiKey, ALICE]);

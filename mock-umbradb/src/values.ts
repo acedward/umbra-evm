@@ -67,7 +67,7 @@ export function parseEvmAddress(value: unknown, field = 'evm address'): EvmAddre
   return value.toLowerCase();
 }
 
-/** Decision 12 is open, so any hex string up to 128 bytes is accepted. */
+/** A viewing key: any hex string up to 128 bytes, with or without 0x; returned in lower case without 0x. */
 export function parseViewingKey(value: unknown): string {
   const match = typeof value === 'string' ? VIEWING_KEY.exec(value) : null;
   if (!match) {
