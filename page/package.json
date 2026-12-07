@@ -30,6 +30,7 @@
     "@midnight-ntwrk/midnight-js-types": "5.0.1",
     "@midnight-ntwrk/midnight-js-utils": "5.0.1",
     "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.2.0",
     "@noble/hashes": "2.2.0",
@@ -41,7 +42,6 @@
     "playwright-core": "1.65.2",
     "typescript": "5.9.3",
     "vite": "7.3.8",
-    "vite-plugin-top-level-await": "1.6.0",
     "vite-plugin-wasm": "3.6.0"
   }
 }

@@ -1,0 +1,113 @@
+// The Activity log: every call the page makes to the EVM wallet, the proof server, the relay, the indexer and
+// UmbraDB, with its request and result, for debugging. It never shows a secret: callers pass what may be shown.
+
+export type Kind = 'wallet' | 'proof' | 'relay' | 'chain' | 'umbra';
+
+export interface LogEntry {
+  done(result: string, extra?: unknown): void;
+  fail(message: string): void;
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+let calls = 0;
+
+/** JSON for the log: bigints as decimal text, byte arrays as short hex. */
+export function show(value: unknown): string {
+  return JSON.stringify(
+    value,
+    (_k, v) => {
+      if (typeof v === 'bigint') return v.toString();
+      if (v instanceof Uint8Array) {
+        const h = Array.from(v, (b) => b.toString(16).padStart(2, '0')).join('');
+        return h.length > 72 ? `${h.slice(0, 64)}… (${v.length} bytes)` : h;
+      }
+      return v;
+    },
+    2,
+  );
+}
+
+function count(): void {
+  $('logCount').textContent = `${calls} ${calls === 1 ? 'call' : 'calls'}`;
+  $('railText').textContent = `Activity · ${calls}`;
+}
+
+function stamp(): string {
+  const now = new Date();
+  return `${now.toTimeString().slice(0, 8)}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+}
+
+export function logCall(kind: Kind, what: string, request?: unknown): LogEntry {
+  const e = document.createElement('details');
+  e.className = 'entry';
+  e.innerHTML = `<summary><time></time><span class="chip k-${kind}">${kind}</span><span class="what"></span><span class="res">…</span></summary><pre></pre>`;
+  e.querySelector('time')!.textContent = stamp();
+  e.querySelector('.what')!.textContent = what;
+  const pre = e.querySelector('pre')!;
+  pre.textContent = request === undefined ? '' : show(request);
+  const box = $('entries');
+  box.appendChild(e);
+  box.scrollTop = box.scrollHeight;
+  calls += 1;
+  count();
+  const started = performance.now();
+  const res = e.querySelector('.res')!;
+  return {
+    done(result, extra) {
+      res.textContent = `${result} · ${Math.round(performance.now() - started)} ms`;
+      res.className = 'res ok';
+      if (extra !== undefined) pre.textContent += `${pre.textContent ? '\n' : ''}→ ${show(extra)}`;
+    },
+    fail(message) {
+      res.textContent = `failed · ${Math.round(performance.now() - started)} ms`;
+      res.className = 'res bad';
+      pre.textContent += `${pre.textContent ? '\n' : ''}✗ ${message}`;
+    },
+  };
+}
+
+/** Runs `work` as one logged call. */
+export async function logged<T>(kind: Kind, what: string, request: unknown, work: () => Promise<T>, result: (v: T) => [string, unknown?] = () => ['ok']): Promise<T> {
+  const entry = logCall(kind, what, request);
+  try {
+    const v = await work();
+    const [text, extra] = result(v);
+    entry.done(text, extra);
+    return v;
+  } catch (e) {
+    entry.fail(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+}
+
+export function logMark(title: string): void {
+  const e = document.createElement('div');
+  e.className = 'entry mark';
+  e.innerHTML = '<summary><span class="what"></span></summary>';
+  e.querySelector('.what')!.textContent = title;
+  $('entries').appendChild(e);
+}
+
+export function setupLog(): void {
+  const setCollapsed = (on: boolean) => {
+    $('shell').classList.toggle('collapsed', on);
+    $('collapse').setAttribute('aria-expanded', String(!on));
+    try {
+      localStorage.setItem('umbra-evm:log', on ? 'hidden' : 'shown');
+    } catch {
+      // Storage may be off; the log stays as it is.
+    }
+  };
+  $('collapse').onclick = () => setCollapsed(true);
+  $('expand').onclick = () => setCollapsed(false);
+  $('clearLog').onclick = () => {
+    $('entries').innerHTML = '';
+    calls = 0;
+    count();
+  };
+  try {
+    if (localStorage.getItem('umbra-evm:log') === 'hidden') setCollapsed(true);
+  } catch {
+    // As above.
+  }
+}

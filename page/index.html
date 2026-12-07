@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midnight&lt;&gt;EVM</title>
+</head>
+<body>
+<div class="shell" id="shell">
+
+  <aside class="log" aria-label="Activity log">
+    <button class="rail" id="expand" type="button" aria-label="Show the activity log">
+      <span class="dot"></span><span class="txt" id="railText">Activity · 0</span>
+    </button>
+    <div class="log-head">
+      <h2>Activity</h2><span class="n" id="logCount">0 calls</span>
+      <button class="log-btn" id="clearLog" type="button">Clear</button>
+      <button class="log-btn" id="collapse" type="button" aria-expanded="true">Hide</button>
+    </div>
+    <div class="legend">
+      <span class="chip k-wallet">EVM wallet</span>
+      <span class="chip k-proof">proof server</span>
+      <span class="chip k-relay">relay</span>
+      <span class="chip k-chain">node / indexer</span>
+      <span class="chip k-umbra">UmbraDB</span>
+    </div>
+    <div class="entries" id="entries" aria-live="polite"></div>
+  </aside>
+
+  <main class="app">
+    <div class="app-inner">
+      <div class="top">
+        <div class="brand">
+          <span class="swatch"><i style="background:var(--sky)"></i><i style="background:var(--pink)"></i><i style="background:var(--coral)"></i><i style="background:var(--sun)"></i><i style="background:var(--lime)"></i></span>
+          Midnight&lt;&gt;EVM
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span class="who" id="who" hidden></span>
+          <button class="ghost" id="connect" type="button">Connect wallet</button>
+        </div>
+      </div>
+
+      <!-- Start -->
+      <section class="card" id="start">
+        <h1>Create your Midnight account</h1>
+        <p>Your EVM wallet signs two requests. The account is then deployed on Preprod in 15 transactions. You need no ETH and no DUST: the relay pays the fees.</p>
+        <p class="err" id="startErr" hidden style="margin-top:12px"></p>
+        <button class="primary" id="create" type="button">Create account</button>
+        <details class="restore" id="restoreBox">
+          <summary>I already have an account</summary>
+          <p>Enter its address. Your EVM wallet signs the same two requests, and the account is kept only if your wallet controls it.</p>
+          <form class="rowf" id="fRestore" style="margin-top:10px">
+            <label for="restoreAddr" style="flex:1">account address<input id="restoreAddr" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
+            <button class="act" id="restore" type="submit">Restore</button>
+          </form>
+        </details>
+      </section>
+
+      <!-- Current or last operation -->
+      <section class="card op" id="op" hidden>
+        <div class="op-head"><h3 id="opTitle"></h3><span class="op-state" id="opState"></span></div>
+        <div class="bar"><i id="barFill"></i></div>
+        <details id="opDetails" open>
+          <summary id="opSummary">Steps</summary>
+          <ol class="steps" id="steps"></ol>
+        </details>
+        <p class="err" id="opErr" hidden style="margin-top:12px"></p>
+        <div class="docker" id="opDocker" hidden>
+          <code id="opDockerLine"></code>
+          <button class="ghost" id="opDockerCopy" type="button">Copy</button>
+        </div>
+      </section>
+
+      <!-- Account and balances -->
+      <section class="card" id="balances" hidden>
+        <div class="op-head">
+          <h3>Your account</h3>
+          <div style="display:flex;gap:8px">
+            <button class="ghost" id="bRefresh" type="button">Refresh</button>
+            <button class="act" id="bReceive" type="button">Receive</button>
+          </div>
+        </div>
+        <dl class="kv">
+          <dt>Midnight Passport account</dt><dd id="acct"></dd>
+          <dt>Controlled by</dt><dd id="evm"></dd>
+        </dl>
+        <p class="err" id="actErr" hidden style="margin-top:12px"></p>
+        <div class="notice" id="changeNotice" hidden>
+          <p id="changeText"></p>
+          <button class="act" id="bChange" type="button">Record the change coin</button>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Token</th><th>Held in</th><th class="shd">Shielded</th><th class="amt">Balance</th><th></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="hint" id="balHint" style="margin-top:12px">Balances come from your account's inbox on chain, read with your account's key in this page. With UmbraDB set, they are also sent to it, so your EVM wallet can show them.</p>
+      </section>
+
+      <!-- Send -->
+      <section class="card" id="sendCard" hidden>
+        <h3 id="sendTitle">Send</h3>
+        <p id="sendHint"></p>
+        <form class="rowf" id="fSend" style="margin-top:14px">
+          <label for="sendAmt">amount<input id="sendAmt" inputmode="numeric" autocomplete="off"></label>
+          <label for="sendTo" style="flex:1"><span id="sendToLabel">to a Midnight shielded address</span><input id="sendTo" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
+          <button class="ghost" id="sendCancel" type="button">Cancel</button>
+          <button class="act" type="submit" style="margin-left:0">Send</button>
+        </form>
+      </section>
+
+      <!-- Receive -->
+      <section class="card" id="receiveCard" hidden>
+        <div class="op-head"><h3>Receive</h3><button class="ghost" id="receiveClose" type="button">Close</button></div>
+        <p>You can be paid at your Passport account address. Give the sender the address and the account's encryption key.</p>
+        <div class="addrs" id="addrs"></div>
+      </section>
+
+      <!-- EVM wallet -->
+      <section class="card" id="evmCard" hidden>
+        <h3>See your balances in a EVM wallet.</h3>
+        <p id="netStatus">Add the UmbraDB network to your wallet, then watch your private tokens there.</p>
+        <dl class="kv"><dt>Network RPC</dt><dd id="rpc">set UmbraDB in Config</dd></dl>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+          <button class="act" id="bNetwork" type="button">Add network</button>
+          <button class="act" id="bWatch" type="button">Watch tokens</button>
+        </div>
+      </section>
+
+      <!-- Config: always shown, last -->
+      <section class="card" id="configCard">
+        <h3>Config</h3>
+        <form id="fConfig">
+          <div class="services" style="margin-top:14px">
+            <label class="svc" for="cfgProof"><b><i style="background:var(--sun)"></i>Your proof server</b><input id="cfgProof" spellcheck="false" autocomplete="off"></label>
+            <label class="svc" for="cfgRelay"><b><i style="background:var(--coral)"></i>Relay</b><input id="cfgRelay" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:port"></label>
+            <label class="svc" for="cfgUmbra"><b><i style="background:var(--lime)"></i>UmbraDB JSON-RPC</b><input id="cfgUmbra" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:port"></label>
+          </div>
+          <div class="services" style="margin-top:10px">
+            <label class="svc" for="cfgToken"><b>Relay token <small>(this tab only)</small></b><input id="cfgToken" type="password" autocomplete="off" placeholder="none"></label>
+            <label class="svc" for="cfgNetwork"><b>Midnight network</b><input id="cfgNetwork" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+            <button class="act" id="cfgSave" type="submit">Save</button>
+            <span class="hint" id="cfgMsg"></span>
+          </div>
+        </form>
+        <p class="hint" style="margin-top:12px">Every transaction is proved by your own proof server. To start one with Docker:</p>
+        <div class="docker"><code id="dockerLine"></code><button class="ghost" id="dockerCopy" type="button">Copy</button></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
