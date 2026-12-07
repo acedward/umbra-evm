@@ -192,24 +192,22 @@ describe('the relay on the localnet', { skip }, () => {
 
   it("a transaction the node refuses gets 502 with the node's code and message", async () => {
     assert.ok(counterA, 'needs the deployed counter');
-    // A finalized call submitted once, and again after a block holds it: the node refuses the second send.
+    // A finalized call posted to /submit after its TTL has passed: the node refuses an expired intent.
     const inc = await client.provedIncrement(env!, relayOpts, counterA);
-    const balanced = await post(relay, '/balance', { tx: hex(inc.bytes) });
+    const balanced = await post(relay, '/balance', { tx: hex(inc.bytes), ttl: new Date(Date.now() + 20_000).toISOString() });
     assert.equal(balanced.status, 200, JSON.stringify(balanced.json));
-    const first = await post(relay, '/submit', { tx: balanced.json.tx });
-    assert.equal(first.status, 200, JSON.stringify(first.json));
-    const t = await waitForTx(env!.indexerHttp, { identifier: first.json.txId });
-    assert.equal(t.status, 'SUCCESS');
-    const again = await post(relay, '/submit', { tx: balanced.json.tx });
-    assert.equal(again.status, 502, JSON.stringify(again.json));
-    const node = again.json.node as { code?: unknown; message?: unknown; data?: unknown };
-    assert.ok(node && typeof node === 'object', `the answer carries the node's refusal: ${JSON.stringify(again.json)}`);
+    const ttl = new Date(balanced.json.ttl).getTime();
+    await delay(Math.max(0, ttl - Date.now()) + 15_000);
+    const submittedAt = new Date().toISOString();
+    const r = await post(relay, '/submit', { tx: balanced.json.tx });
+    assert.equal(r.status, 502, JSON.stringify(r.json));
+    const node = r.json.node as { code?: unknown; message?: unknown; data?: unknown };
+    assert.ok(node && typeof node === 'object', `the answer carries the node's refusal: ${JSON.stringify(r.json)}`);
     assert.equal(typeof node.code, 'number');
     assert.equal(typeof node.message, 'string');
-    assert.match(again.json.error, /^the node refused the transaction: /);
-    assert.ok(String(again.json.error).includes(String(node.code)), again.json.error);
-    // The relay is idle again: the first send's record ends once the indexer reports it, and the refused send booked
-    // nothing.
+    assert.match(r.json.error, /^the node refused the transaction: /);
+    assert.ok(String(r.json.error).includes(String(node.code)), r.json.error);
+    // The relay is idle again: the refused transaction's DUST was booked only until its TTL.
     let idle = await relay.status(TOKEN);
     for (const deadline = Date.now() + 60_000; (idle.pendingTransactions !== 0 || idle.coins.dustPending !== 0) && Date.now() < deadline; ) {
       await delay(1_000);
@@ -217,7 +215,7 @@ describe('the relay on the localnet', { skip }, () => {
     }
     assert.equal(idle.pendingTransactions, 0);
     assert.equal(idle.coins.dustPending, 0);
-    results.nodeRefusal = { txId: first.json.txId, height: t.height, status: again.status, answer: again.json };
+    results.nodeRefusal = { ttl: balanced.json.ttl, submittedAt, status: r.status, answer: r.json };
   });
 
   it('scenario 2: random bytes and an unproven transaction get 400, and nothing is spent', async () => {
@@ -285,7 +283,9 @@ describe('the relay on the localnet', { skip }, () => {
   it('a relay whose wallet is not synced answers 503 and balances nothing', async () => {
     const inc = await client.provedIncrement(env!, relayOpts, counterA);
     const dead = await startRelay({
-      env: { ...env!, indexerHttp: 'http://127.0.0.1:9/api/v4/graphql', indexerWs: 'ws://127.0.0.1:9/api/v4/graphql/ws' },
+      // The indexer answers the relay's one start-up read (the fee margin); its subscriptions, which the wallets sync
+      // with, go nowhere.
+      env: { ...env!, indexerWs: 'ws://127.0.0.1:9/api/v4/graphql/ws' },
       stateDir: path.join(run, 'state-unsynced'),
       seed: GENESIS_SEED,
       waitSynced: false,

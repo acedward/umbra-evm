@@ -15,6 +15,7 @@ import * as ledger from '@midnightntwrk/ledger-v9';
 import { NoOpTransactionHistoryStorage } from '@midnightntwrk/wallet-sdk-abstractions';
 import { MidnightBech32m } from '@midnightntwrk/wallet-sdk-address-format';
 import { DustWallet } from '@midnightntwrk/wallet-sdk-dust-wallet';
+import { coreStateOf } from '@midnightntwrk/wallet-sdk-dust-wallet/v2';
 import { isAwaiting, WalletFacade, type FacadeState } from '@midnightntwrk/wallet-sdk-facade';
 import { HDWallet, Roles } from '@midnightntwrk/wallet-sdk-hd';
 import { ShieldedWallet } from '@midnightntwrk/wallet-sdk-shielded';
@@ -320,11 +321,14 @@ export class RelayWallet {
     if (!this.isSynced) throw new RelayError(503, 'the relay wallet is not synced yet', 10);
   }
 
-  /** The wallet's own DUST roots, from its DUST state (ledger-v9 DustLocalState). */
+  /** The wallet's own DUST roots, from its ledger-v9 DUST state (the dust wallet's V2 variant); none before that
+   *  variant runs. */
   #localDustRoots(): DustRoots | undefined {
-    const core = this.#latest?.dust.state as { state?: { commitmentTreeRoot(): bigint | undefined; generatingTreeRoot(): bigint | undefined } } | undefined;
-    const local = core?.state;
-    if (!local || typeof local.commitmentTreeRoot !== 'function') return undefined;
+    const dust = this.#latest?.dust;
+    if (!dust) return undefined;
+    const core = coreStateOf(dust);
+    if (core._tag !== 'Some') return undefined;
+    const local = core.value.state;
     return { commitment: local.commitmentTreeRoot(), generation: local.generatingTreeRoot() };
   }
 
