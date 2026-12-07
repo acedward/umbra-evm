@@ -1,0 +1,30 @@
+// Starts the page's host. Settings (environment):
+//   PASSPORT_DIR                        the Passport build (circuit files under contract/contracts/managed/account)
+//   PAGE_HOST_PORT                      default 8080
+//   PAGE_HOST_ADDRESS                   a loopback address, default 127.0.0.1
+//   PAGE_HOST_DIST                      the built page, default page/dist
+//   PAGE_HOST_INDEXER_HTTP              upstream GraphQL URL, default Blockfrost's Midnight Preprod endpoint
+//   PAGE_HOST_INDEXER_WS                upstream subscription URL, default the HTTP URL as ws(s) plus /ws
+//   PAGE_HOST_BLOCKFROST_PROJECT_ID     the host's Blockfrost project id (optional for an indexer without a key), or
+//   PAGE_HOST_SECRETS_ENV_FILE          an env file holding PAGE_HOST_BLOCKFROST_PROJECT_ID
+
+import { setDefaultResultOrder } from 'node:dns';
+import { ConfigError, loadConfig } from './config.ts';
+import { createPageHost, listen } from './server.ts';
+
+// IPv4 first: a host whose IPv6 address changes would otherwise stall upstream connections.
+setDefaultResultOrder('ipv4first');
+
+let config;
+try {
+  config = loadConfig();
+} catch (e) {
+  console.error(e instanceof ConfigError ? `page host: ${e.message}` : 'page host: cannot read its settings');
+  process.exit(2);
+}
+const host = createPageHost(config);
+await listen(host, config);
+console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'})`);
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => void host.close().then(() => process.exit(0)));
+}

@@ -1,0 +1,109 @@
+// The page host's settings, from the environment. The Blockfrost project id is the host's own
+// (PAGE_HOST_BLOCKFROST_PROJECT_ID), read from the environment or from an env file; it is added to upstream indexer
+// requests only and never appears in a log, an answer or an error.
+
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export class ConfigError extends Error {
+  override readonly name = 'ConfigError';
+}
+
+export interface HostConfig {
+  /** A loopback address: 127.0.0.0/8 or ::1. */
+  address: string;
+  /** 0 picks a free port. */
+  port: number;
+  /** The built page (Vite's `dist/`). */
+  distDir: string;
+  /** `<passport build>/contract/contracts/managed/account`: keys, zkir, compiler. */
+  circuitDir: string;
+  /** The upstream GraphQL endpoint, without a key. */
+  indexerHttp: URL;
+  /** The upstream GraphQL subscription endpoint, without a key. */
+  indexerWs: URL;
+  /** The host's Blockfrost project id, if the upstream needs one. */
+  projectId: string | undefined;
+}
+
+type Env = Record<string, string | undefined>;
+
+export const DEFAULT_INDEXER_HTTP = 'https://midnight-preprod.blockfrost.io/api/v0';
+const PAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** KEY=value lines; `export`, comments, blank lines and matching quotes allowed. */
+export function parseEnvFile(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!m) continue;
+    let value = m[2]!;
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
+    out.set(m[1]!, value);
+  }
+  return out;
+}
+
+export function isLoopback(address: string): boolean {
+  return address === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address);
+}
+
+function upstreamUrl(name: string, value: string, protocols: string[]): URL {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    throw new ConfigError(`${name} is not a URL`);
+  }
+  if (!protocols.includes(u.protocol)) throw new ConfigError(`${name} must be a ${protocols.join(' or ')} URL`);
+  if (u.searchParams.has('project_id')) {
+    throw new ConfigError(`${name} must not carry a project_id: the host reads its key from PAGE_HOST_BLOCKFROST_PROJECT_ID`);
+  }
+  if (u.username || u.password || u.hash) throw new ConfigError(`${name} must not carry credentials or a fragment`);
+  return u;
+}
+
+export function loadConfig(env: Env = process.env): HostConfig {
+  const address = env.PAGE_HOST_ADDRESS?.trim() || '127.0.0.1';
+  if (!isLoopback(address)) throw new ConfigError('PAGE_HOST_ADDRESS must be a loopback address (127.x.x.x or ::1)');
+
+  const portText = env.PAGE_HOST_PORT?.trim() || '8080';
+  if (!/^\d+$/.test(portText) || Number(portText) > 65535) throw new ConfigError('PAGE_HOST_PORT must be a port number');
+
+  const passportDir = env.PASSPORT_DIR?.trim();
+  if (!passportDir) throw new ConfigError('PASSPORT_DIR is required: the Passport build whose circuit files the page uses');
+  const circuitDir = join(resolve(passportDir), 'contract', 'contracts', 'managed', 'account');
+
+  const indexerHttp = upstreamUrl('PAGE_HOST_INDEXER_HTTP', env.PAGE_HOST_INDEXER_HTTP?.trim() || DEFAULT_INDEXER_HTTP, ['http:', 'https:']);
+  const wsDefault = new URL(indexerHttp);
+  wsDefault.protocol = indexerHttp.protocol === 'https:' ? 'wss:' : 'ws:';
+  wsDefault.pathname = `${wsDefault.pathname.replace(/\/$/, '')}/ws`;
+  const indexerWs = upstreamUrl('PAGE_HOST_INDEXER_WS', env.PAGE_HOST_INDEXER_WS?.trim() || wsDefault.href, ['ws:', 'wss:']);
+
+  let envFile: Map<string, string> | undefined;
+  const envFilePath = env.PAGE_HOST_SECRETS_ENV_FILE?.trim();
+  if (envFilePath) {
+    try {
+      envFile = parseEnvFile(readFileSync(envFilePath, 'utf8'));
+    } catch {
+      throw new ConfigError('PAGE_HOST_SECRETS_ENV_FILE cannot be read');
+    }
+  }
+  const projectId = env.PAGE_HOST_BLOCKFROST_PROJECT_ID?.trim() || envFile?.get('PAGE_HOST_BLOCKFROST_PROJECT_ID')?.trim() || undefined;
+  if (projectId !== undefined && !/^[A-Za-z0-9_-]{8,}$/.test(projectId)) {
+    throw new ConfigError('PAGE_HOST_BLOCKFROST_PROJECT_ID must be at least 8 letters, digits, "-" or "_"');
+  }
+
+  return {
+    address,
+    port: Number(portText),
+    distDir: resolve(env.PAGE_HOST_DIST?.trim() || join(PAGE_DIR, 'dist')),
+    circuitDir,
+    indexerHttp,
+    indexerWs,
+    projectId,
+  };
+}
