@@ -28,6 +28,12 @@ export function declaredFee(policy: FeePolicy, estimateSpecks: bigint, milli: nu
   return scaled > policy.floorSpecks ? scaled : policy.floorSpecks;
 }
 
+/** Whether a balance that declares `declaredSpecks` for a transaction whose own fee is `feeSpecks` meets the policy at
+ *  multiplier `milli`: at least max(floor, ⌈m × fee⌉). A little more is kept; less is balanced again. */
+export function declaresEnough(policy: FeePolicy, declaredSpecks: bigint, feeSpecks: bigint, milli: number): boolean {
+  return declaredSpecks >= declaredFee(policy, feeSpecks, milli);
+}
+
 /** Every multiplier the relay uses for one transaction, in order: the start, then doubled up to the cap; at most
  *  1 + MAX_FEE_RETRIES of them. */
 export function feeSteps(policy: FeePolicy): number[] {

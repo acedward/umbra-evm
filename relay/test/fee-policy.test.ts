@@ -26,7 +26,7 @@ import { after, before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { GENESIS_SEED, localnet } from './helpers/env.ts';
-import { DEFAULT_FLOOR_SPECKS as FLOOR, declaredIn, erasedFee, expectedFee } from './helpers/fees.ts';
+import { checkDeclared, DEFAULT_FLOOR_SPECKS as FLOOR, declaredIn, erasedFee } from './helpers/fees.ts';
 import { dust, includedTx } from './helpers/indexer.ts';
 import { startRelay, workDir, type LogLine, type RelayProcess } from './helpers/relay-process.ts';
 
@@ -103,7 +103,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       assert.equal(b.feeMultiplier, 1.8);
       const estimate = BigInt(String(b.estimatedFeeSpecks));
       const declared = BigInt(String(b.declaredFeeSpecks));
-      assert.equal(declared, expectedFee(FLOOR, 1_800, estimate));
+      const excess = checkDeclared(declared, FLOOR, 1_800, estimate);
       const t = await includedTx(env!.indexerHttp, a.txId);
       assert.equal(t.status, 'SUCCESS');
       assert.equal(t.hash, b.txHash, 'the transaction balanced is the one included');
@@ -123,7 +123,8 @@ describe('the fee policy on the localnet', { skip }, () => {
         erasedFeeDust: dust(erased),
         estimateOverErased,
         oneEightTimesEstimateDust: dust((estimate * 1_800n + 999n) / 1000n),
-        floorApplies: declared === FLOOR,
+        floorApplies: declared - excess === FLOOR,
+        excessSpecks: excess,
       };
     });
 
@@ -136,7 +137,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       const estimate = BigInt(b.json.estimatedFeeSpecks);
       const declared = BigInt(b.json.declaredFeeSpecks);
       assert.equal(b.json.feeMultiplier, 1.8);
-      assert.equal(declared, expectedFee(FLOOR, 1_800, estimate));
+      checkDeclared(declared, FLOOR, 1_800, estimate);
       assert.equal(declaredIn(Buffer.from(b.json.tx, 'hex')), declared, 'the finalized DUST spend declares the answered fee');
       const s = await post(relay, '/submit', { tx: b.json.tx });
       assert.equal(s.status, 200, JSON.stringify(s.json));
@@ -224,7 +225,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       const lines = feeLines(relay, from);
       const balanced = lines.find((l) => l.msg === 'balanced')!;
       const estimate = BigInt(String(balanced.estimatedFeeSpecks));
-      assert.equal(BigInt(String(balanced.declaredFeeSpecks)), expectedFee(0n, 500, estimate));
+      checkDeclared(BigInt(String(balanced.declaredFeeSpecks)), 0n, 500, estimate);
       assert.equal(r.json.feeAttempts[0].declaredFeeSpecks, String(balanced.declaredFeeSpecks));
       assert.equal(r.json.feeAttempts[0].feeMultiplier, 0.5);
       const refused = lines.filter((l) => l.msg === 'refused for its fee');
@@ -260,7 +261,7 @@ describe('the fee policy on the localnet', { skip }, () => {
     });
 
     /** Checks one fallback in the log: refusals for the fee at 0.5, 1, …, each followed by a balance at twice the
-     *  multiplier that declares ⌈m × estimate⌉, and the accepted transaction last. */
+     *  multiplier that declares ⌈m × estimate⌉ (see checkDeclared), and the accepted transaction last. */
     function checkSteps(lines: LogLine[], acceptedHash: string) {
       const refused = lines.filter((l) => l.msg === 'refused for its fee');
       const again = lines.filter((l) => l.msg === 'balanced again for the fee');
@@ -270,7 +271,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       refused.forEach((l, i) => assert.equal(l.feeMultiplier, multipliers[i]));
       again.forEach((l, i) => {
         assert.equal(l.feeMultiplier, multipliers[i + 1]);
-        assert.equal(BigInt(String(l.declaredFeeSpecks)), expectedFee(0n, multipliers[i + 1]! * 1000, BigInt(String(l.estimatedFeeSpecks))));
+        checkDeclared(BigInt(String(l.declaredFeeSpecks)), 0n, multipliers[i + 1]! * 1000, BigInt(String(l.estimatedFeeSpecks)));
       });
       assert.equal(again.at(-1)!.txHash, acceptedHash);
       const submitted = lines.filter((l) => l.msg === 'submitted');
@@ -310,7 +311,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       const b = await post(relay, '/balance', { tx: hex(deploy.bytes) });
       assert.equal(b.status, 200, JSON.stringify(b.json));
       assert.equal(b.json.feeMultiplier, 0.5);
-      assert.equal(BigInt(b.json.declaredFeeSpecks), expectedFee(0n, 500, BigInt(b.json.estimatedFeeSpecks)));
+      checkDeclared(BigInt(b.json.declaredFeeSpecks), 0n, 500, BigInt(b.json.estimatedFeeSpecks));
       const from = relay.lines.length;
       const s = await post(relay, '/submit', { tx: b.json.tx });
       assert.equal(s.status, 200, JSON.stringify(s.json));

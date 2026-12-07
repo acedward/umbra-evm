@@ -15,6 +15,7 @@ import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 import { ConfigError, loadConfig, loopbackHost, parseEnvFile, parseOrigin, seedFromSecret } from '../src/config.ts';
 import {
   declaredFee,
+  declaresEnough,
   DEFAULT_FEE_POLICY,
   feeSteps,
   isFeeRefusal,
@@ -173,6 +174,20 @@ describe('the fee policy: max(floor, m × estimate)', () => {
     assert.equal(declaredFee(zero, 10n, 1_800), 18n);
     assert.equal(declaredFee(zero, 1_000n, 500), 500n);
     assert.equal(declaredFee(zero, 999n, 500), 500n);
+  });
+  it("keeps a balance that declares at least the policy's fee for its own fee, and balances again one that declares less", () => {
+    // A localnet deploy: estimated at one fee, balanced at the other (the DUST spend built for 20 DUST differs).
+    const low = 561_257_874_480_860n;
+    const high = 561_267_596_845_259n;
+    const overLow = declaredFee(P, low, 1_800) - low; // the overhead set from the lower estimate
+    assert.equal(declaresEnough(P, high + overLow, high, 1_800), true); // 20.0000097 DUST for the higher fee: kept
+    const overHigh = declaredFee(P, high, 1_800) - high;
+    assert.equal(declaresEnough(P, low + overHigh, low, 1_800), false); // 19.9999903 DUST, under the floor: again
+    // Where m × fee is above the floor, a fee that rose leaves the declared fee short, and one that fell does not.
+    const est = 20n * SPECK_PER_DUST;
+    const over = declaredFee(P, est, 1_800) - est;
+    assert.equal(declaresEnough(P, est + 10n ** 10n + over, est + 10n ** 10n, 1_800), false);
+    assert.equal(declaresEnough(P, est - 10n ** 10n + over, est - 10n ** 10n, 1_800), true);
   });
   it('steps 1.8 → 3.6 → 7.2 → 10 by default: three retries, the last capped at 10', () => {
     assert.deepEqual(feeSteps(P), [1_800, 3_600, 7_200, 10_000]);

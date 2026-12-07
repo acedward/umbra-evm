@@ -111,9 +111,13 @@ submitted or its DUST is released after the TTL, in the running process.
 
 The wallet SDK declares its estimate times a margin in blocks (`feeBlocksMargin`) plus a fixed overhead
 (`additionalFeeOverhead`), both read from the facade's configuration at each fee computation. The relay keeps the
-margin at 0 and sets the overhead for each transaction to the fee it declares minus the estimate. It reads the
-declared fee back from the balanced (not yet proved) transaction; if the price changed between the estimate and the
-balance, it balances again at the new price, at most twice. Below `m` = 1 with the floor under the estimate the
+margin at 0 and sets the overhead for each transaction to the fee it declares minus the estimate. The balanced
+transaction's own fee can differ a little from the estimate: the price can change between the two, and the DUST spend
+built for the fee to declare can differ in size from the one estimated (by about 0.00001 DUST on the localnet). The
+relay reads the declared fee back from the balanced (not yet proved) transaction and keeps it when it is at least
+`max(floor, m × that transaction's fee)`; otherwise it balances again from that fee, at most twice. The declared fee
+can therefore exceed `max(floor, m × fee)` by less than `m` times that difference; `estimatedFeeSpecks` in the answers
+and the log is the balanced transaction's own fee. Below `m` = 1 with the floor under the estimate the
 overhead is negative, and the wallet SDK also adds it to the fee of the user's part alone: a transaction whose own
 part pays less than the difference cannot be balanced, and `/balance` or `/relay` answers 422. A counter deploy can be
 balanced at 0.5; a counter call cannot.

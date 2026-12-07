@@ -80,6 +80,8 @@ interface RelayAnswer {
   txHash?: string;
   identifiers?: string[];
   estimatedFeeSpecks?: string;
+  declaredFeeSpecks?: string;
+  feeRetries?: number;
 }
 const relayAnswers: RelayAnswer[] = [];
 
@@ -149,6 +151,7 @@ async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
         profile, path, at: Date.now(),
         txId: j.txId as string | undefined, txHash: j.txHash as string | undefined,
         identifiers: j.identifiers as string[] | undefined, estimatedFeeSpecks: j.estimatedFeeSpecks as string | undefined,
+        declaredFeeSpecks: j.declaredFeeSpecks as string | undefined, feeRetries: j.feeRetries as number | undefined,
       }),
       () => relayAnswers.push({ profile, path, at: Date.now() }),
     );
@@ -245,12 +248,19 @@ async function operation(o: OpenPage, profile: string, title: string, start: () 
     submits,
     proofRequests: proofCalls(o) - before.proofs,
     circuitFiles: await circuitFiles(o, title, before.lines, before.zkBytes),
-    transactions: answers.filter((a) => a.path === '/balance').map((b, i) => ({
-      txHash: b.txHash,
-      identifiers: b.identifiers,
-      declaredFeeSpecks: b.estimatedFeeSpecks,
-      txId: answers.filter((a) => a.path === '/submit')[i]?.txId,
-    })),
+    // The relay's /submit answer names the transaction it submitted: another one than /balance returned when the node
+    // refused that one for its fee and the relay balanced it again.
+    transactions: answers.filter((a) => a.path === '/balance').map((b, i) => {
+      const s = answers.filter((a) => a.path === '/submit')[i];
+      return {
+        txHash: s?.txHash ?? b.txHash,
+        identifiers: b.identifiers,
+        estimatedFeeSpecks: b.estimatedFeeSpecks,
+        declaredFeeSpecks: s?.declaredFeeSpecks ?? b.declaredFeeSpecks,
+        feeRetries: s?.feeRetries,
+        txId: s?.txId,
+      };
+    }),
   };
   operations.push(record);
   return record;

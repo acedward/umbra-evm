@@ -27,3 +27,14 @@ export function erasedFee(bytes: Uint8Array, parametersHex: string): bigint {
   const tx = ledger.Transaction.deserialize('signature', 'proof', 'binding', bytes);
   return tx.eraseProofs().fees(ledger.LedgerParameters.deserialize(Buffer.from(parametersHex, 'hex')));
 }
+
+/** Checks a declared fee against the policy for the balanced transaction's own fee: at least max(floor, ⌈m × fee⌉),
+ *  and above it by at most 0.1 % (the fee can move by about 0.00001 DUST between two balances). Returns the excess. */
+export function checkDeclared(declaredSpecks: bigint, floorSpecks: bigint, milli: number, feeSpecks: bigint): bigint {
+  const expected = expectedFee(floorSpecks, milli, feeSpecks);
+  const excess = declaredSpecks - expected;
+  if (excess < 0n || excess > expected / 1000n) {
+    throw new Error(`declared ${declaredSpecks} specks; the policy's fee for a fee of ${feeSpecks} at m = ${milli / 1000} is ${expected}`);
+  }
+  return excess;
+}

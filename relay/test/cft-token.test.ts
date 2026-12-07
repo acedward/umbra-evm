@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { bundleDriver, runDriver } from './helpers/driver.ts';
 import { GENESIS_SEED, localnet } from './helpers/env.ts';
-import { DEFAULT_FLOOR_SPECKS, declaredIn, expectedFee } from './helpers/fees.ts';
+import { checkDeclared, DEFAULT_FLOOR_SPECKS, declaredIn } from './helpers/fees.ts';
 import { dust, includedTx } from './helpers/indexer.ts';
 import { startRelay, workDir, type RelayProcess } from './helpers/relay-process.ts';
 
@@ -95,7 +95,7 @@ describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the
       assert.equal(b.feeMultiplier, 1.8);
       const estimate = BigInt(String(b.estimatedFeeSpecks));
       const declared = BigInt(String(b.declaredFeeSpecks));
-      assert.equal(declared, expectedFee(DEFAULT_FLOOR_SPECKS, 1_800, estimate));
+      const excess = checkDeclared(declared, DEFAULT_FLOOR_SPECKS, 1_800, estimate);
       assert.equal(declaredIn(x.raw), declared, 'the DUST spend on chain declares what the relay logged');
       assert.ok(x.feeSpecks <= declared, 'the fee paid is at most the fee declared');
       const submitted = relay.lines.filter((l) => l.msg === 'submitted' && l.txHash === t.txHash);
@@ -106,7 +106,8 @@ describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the
         feeDust: dust(x.feeSpecks),
         estimatedFeeDust: dust(estimate),
         declaredFeeDust: dust(declared),
-        floorApplies: declared === DEFAULT_FLOOR_SPECKS,
+        floorApplies: declared - excess === DEFAULT_FLOOR_SPECKS,
+        excessSpecks: excess.toString(),
         height: x.height,
       });
     }

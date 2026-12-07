@@ -30,6 +30,7 @@ import { createKeystore, PublicKey, UnshieldedWallet } from '@midnightntwrk/wall
 import type { RelayConfig } from './config.ts';
 import {
   declaredFee,
+  declaresEnough,
   dustText,
   isFeeRefusal,
   retriesAfter,
@@ -546,9 +547,11 @@ export class RelayWallet {
     // judge; a refused transaction pays no fee, and its DUST is released below.
     const handle = this.facade.adoptTransaction(bytes, 'Unbound');
     let estimate = await this.#waitForDust(handle, ttl, multiplierMilli);
-    // The estimate and the balance each price at the indexer's latest block. If a block with another price came in
-    // between, the recipe declares max(floor, m × the old estimate) plus the change; it is balanced again (before any
-    // proof) at the new price, at most twice.
+    // The balance declares its own fee plus the overhead set from the estimate. That fee can differ from the estimate:
+    // a block with another price can come in between, and the DUST spend the SDK builds for the fee to declare can
+    // differ in size from the one it estimated with (the fee moved by about 0.00001 DUST either way on the localnet).
+    // A balance that declares at least max(floor, m × its own fee) is kept; one that declares less is balanced again
+    // (before any proof) from its own fee, at most twice.
     let recipe: Recipe;
     for (let attempt = 1; ; attempt++) {
       const overhead = declaredFee(this.feePolicy, estimate, multiplierMilli) - estimate;
@@ -566,12 +569,12 @@ export class RelayWallet {
         throw new RelayError(502, `the balanced transaction cannot be read: ${errorText(e)}`);
       }
       const priced = declared - overhead;
-      if (declared === declaredFee(this.feePolicy, priced, multiplierMilli)) {
+      if (declaresEnough(this.feePolicy, declared, priced, multiplierMilli)) {
         estimate = priced;
         break;
       }
       if (attempt === 3) {
-        log('warn', 'the fee price kept moving while balancing; declaring the last balance', {
+        log('warn', "the transaction's fee kept changing while balancing; declaring the last balance", {
           estimatedFeeSpecks: priced,
           declaredFeeSpecks: declared,
           feeMultiplier: multiplierMilli / 1000,
@@ -579,7 +582,7 @@ export class RelayWallet {
         estimate = priced;
         break;
       }
-      log('info', 'the fee price moved while balancing; balancing again', { estimatedFeeSpecks: estimate, pricedFeeSpecks: priced });
+      log('info', "the transaction's fee changed while balancing; balancing again", { estimatedFeeSpecks: estimate, pricedFeeSpecks: priced });
       await this.facade.revert(recipe, 'relay: balanced again at the latest price').catch((r) =>
         log('warn', 'revert after a failed balancing failed', { error: errorText(r) }));
       estimate = priced;
