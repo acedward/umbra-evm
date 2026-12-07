@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node"],
+    "typeRoots": [".passport/node_modules/@types"],
+    "paths": {
+      "@passport/*": ["./.passport/*"],
+      "ws": ["./.passport/node_modules/@types/ws"],
+      "*": ["./.passport/node_modules/*"]
+    }
+  },
+  "files": ["deposit-shielded.ts"]
+}

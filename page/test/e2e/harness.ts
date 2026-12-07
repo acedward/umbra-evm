@@ -6,6 +6,8 @@
 //   PASSPORT_DIR     the Passport build (circuit files, and the compiled contract for the Node side)
 //   PAGE_HOST_DIST   the built page (default page/dist)
 //   CHROMIUM_PATH    a Chromium or headless-shell binary (default: Playwright's headless shell, else /usr/bin/chromium)
+//   E2E_SECRETS_ENV_FILE  a KEY=value file whose mnemonics and project ids must never appear in what the page sends
+//                    or stores (optional; read by the tests only, never printed)
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -38,6 +40,8 @@ export interface RunningHost {
   host: PageHost;
   url: string;
   log: string[];
+  /** When each `log` line was written (ms since the epoch). */
+  logAt: number[];
   close(): Promise<void>;
 }
 
@@ -53,9 +57,13 @@ export async function startHost(env: Record<string, string> = {}): Promise<Runni
   });
   if (!existsSync(join(config.distDir, 'index.html'))) throw new Error(`no built page in ${config.distDir}: run the build first`);
   const log: string[] = [];
-  const host = createPageHost(config, (line) => log.push(line));
+  const logAt: number[] = [];
+  const host = createPageHost(config, (line) => {
+    log.push(line);
+    logAt.push(Date.now());
+  });
   await listen(host, config);
-  return { host, url: host.origin(), log, close: () => host.close() };
+  return { host, url: host.origin(), log, logAt, close: () => host.close() };
 }
 
 export interface Seen {
@@ -240,10 +248,10 @@ export async function records(page: Page, evmAddress: string): Promise<Record<st
 
 // ── Secrets (read by the test program only; never printed) ─────────────────
 
-const SECRETS = '/home/eddie/todo/Umbra/secrets.env';
+const SECRETS = process.env.E2E_SECRETS_ENV_FILE?.trim() ?? '';
 
-/** Whether this machine has the wallet secrets file (the host; a container does not). */
-export const hasSecrets = (): boolean => existsSync(SECRETS);
+/** Whether the wallet secrets file is set and present. */
+export const hasSecrets = (): boolean => SECRETS !== '' && existsSync(SECRETS);
 
 export function secretValue(name: string): string | undefined {
   if (!hasSecrets()) return undefined;
@@ -282,4 +290,48 @@ export const hits = (needles: RegExp[], text: string): number => needles.filter(
 /** Everything the browser sent: request URLs, headers and bodies, and WebSocket frames. */
 export function sentText(o: OpenPage): string {
   return [...o.requests.map((r) => `${r.method} ${r.url}\n${JSON.stringify(r.headers)}\n${r.body}`), ...o.wsSent].join('\n');
+}
+
+// ── Pacing and timing of indexer requests ──────────────────────────────────
+
+/**
+ * Holds the page's indexer POSTs so that at most `perSecond` start in any one-second window (a test against a shared
+ * upstream). Subscriptions are not held; their openings are counted from the host's log.
+ */
+export async function paceIndexer(context: BrowserContext, perSecond: number): Promise<void> {
+  const started: number[] = [];
+  let queue = Promise.resolve();
+  await context.route('**/indexer', (route) => {
+    queue = queue.then(async () => {
+      for (;;) {
+        const now = Date.now();
+        while (started.length && now - started[0]! >= 1000) started.shift();
+        if (started.length < perSecond) break;
+        await new Promise((r) => setTimeout(r, 1000 - (now - started[0]!) + 5));
+      }
+      started.push(Date.now());
+    });
+    return queue.then(() => route.continue());
+  });
+}
+
+/** When the host started each upstream indexer request (POSTs from their logged duration; subscriptions when opened). */
+export function upstreamStarts(h: RunningHost): number[] {
+  const out: number[] = [];
+  h.log.forEach((line, i) => {
+    const post = /^indexer \S+ (?:\d+|failed after) (\d+) ms$/.exec(line);
+    if (post) out.push(h.logAt[i]! - Number(post[1]));
+    else if (line === 'indexer subscription opened') out.push(h.logAt[i]!);
+  });
+  return out.sort((a, b) => a - b);
+}
+
+/** The most of `times` (ms) that fall in any window of `windowMs`. */
+export function mostInWindow(times: number[], windowMs = 1000): number {
+  let most = 0;
+  for (let i = 0, j = 0; j < times.length; j++) {
+    while (times[j]! - times[i]! >= windowMs) i++;
+    most = Math.max(most, j - i + 1);
+  }
+  return most;
 }
