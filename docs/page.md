@@ -81,7 +81,7 @@ PAGE_HOST_INDEXER_HTTP=http://127.0.0.1:8088/api/v4/graphql PAGE_HOST_INDEXER_WS
 ## The confidential token
 
 The page uses one confidential token at a time for each MetaMask address and network: one of the network's standard
-tokens (on Preprod UmbraCFT-A, 6 decimals, and UmbraCFT-B, 18 decimals; their addresses are in `umbra-cft/README.md`),
+tokens (on Preprod UmbraCFT-A, 6 decimals, and UmbraCFT-C, 0 decimals; their addresses are in `umbra-cft/README.md`),
 or another token of the UmbraCft build by its contract address. The page deploys no token.
 
 The Confidential token card is closed when the page loads; its title line shows the token in use and its amounts. It
@@ -104,10 +104,11 @@ built in the page, proved by the user's proof server and paid by the relay; Meta
 | Claim | The token's row in the balances table | `sweep`: the incoming amount becomes spendable |
 | Send | The token's row in the balances table | `transfer` to a registered account id; it arrives as the recipient's incoming amount |
 
-The page shows and takes amounts in the token's unit: 100,000 base units of UmbraCFT-A are 0.1. Amounts on chain are
+The page shows and takes amounts in the token's unit: 100,000 base units of UmbraCFT-A are 0.1; UmbraCFT-C has no
+decimals, so its amounts are whole numbers (100,000 base units are 100000, and "5.5" is refused). Amounts on chain are
 encrypted. The page reads them with the account's key: it finds an amount up to 2^32 base units by search, and a
-larger one only when it equals the amount last read in this browser or a sum of the account's credit memos. With 18
-decimals (UmbraCFT-B), 2^32 base units are about 0.0000000043. The page cannot spend a balance it cannot read. With
+larger one only when it equals the amount last read in this browser or a sum of the account's credit memos. 2^32 base
+units are about 4,295 UmbraCFT-A and 4,294,967,296 UmbraCFT-C. The page cannot spend a balance it cannot read. With
 UmbraDB set, the page registers the account as kind `cft-5442686` (the commit that adds `umbra-cft/`) with its viewing
 key (the ElGamal secret scalar, 32 bytes little-endian): it reads the amounts and cannot spend them. The amount it
 posts is the spendable plus the incoming amount, in base units, with the token's decimals.
@@ -147,8 +148,8 @@ The browser tests use Playwright's headless Chromium, or the binary in `CHROMIUM
 with a software key. Three of the browser test files run only when asked, with the settings their headers list:
 `test/e2e/preprod-restore.test.ts` (`E2E_PREPROD=1`, read-only, on Preprod), `test/e2e/proving.test.ts`
 (`E2E_PROVING=1`; it creates accounts and moves tokens) and `test/e2e/cft.test.ts` (`E2E_PROVING=1` with `CFT_DIR`;
-it uses the network's first standard token, or on a network without one an UmbraCft token it deploys from Node, then
-registers two accounts, mints, claims and sends). The second
-uses `test/deposit/deposit-shielded.ts`, a test
-script in which a funded Midnight wallet deposits a shielded token into a Passport account; with `PASSPORT_DIR` set,
-`npm run test:deposit:build -- <folder>` bundles it against the Passport build's own packages.
+it uses the network's first standard token or the one `E2E_CFT_TOKEN` names, or on a network without one an UmbraCft
+token it deploys from Node, then registers two accounts, mints, claims and sends). The second uses
+`test/deposit/deposit-shielded.ts`, a test script in which a funded Midnight wallet deposits a shielded token into a
+Passport account; with `PASSPORT_DIR` set, `npm run test:deposit:build -- <folder>` bundles it against the Passport
+build's own packages.

@@ -12,7 +12,7 @@ export interface StandardToken {
 const STANDARD_TOKENS: Readonly<Record<string, readonly StandardToken[]>> = {
   preprod: [
     { name: 'UmbraCFT-A', symbol: 'UmbraCFT-A', decimals: 6, address: '4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b' },
-    { name: 'UmbraCFT-B', symbol: 'UmbraCFT-B', decimals: 18, address: '3a925d38607453d573553367c73ad747a164ee56f9077faf25c40ea550428066' },
+    { name: 'UmbraCFT-C', symbol: 'UmbraCFT-C', decimals: 0, address: '760e67d978df2238fd310dbe487f2a7bb0f78a9ef235f8074126b6b7fad6bd51' },
   ],
 };
 

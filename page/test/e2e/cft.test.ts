@@ -3,8 +3,9 @@
 // register accounts and move a token, so they run only when asked, and in this order (each needs the one before):
 //
 //   scenario 1     profile A presses Register for use on the token, which the page does not deploy: on a network with
-//                  standard tokens the first one's row (UmbraCFT-A on Preprod); elsewhere an UmbraCft token with 6
-//                  decimals that this file deploys first (cft-deploy.ts), through "Use another token by its address".
+//                  standard tokens the row of E2E_CFT_TOKEN, or of the first one (UmbraCFT-A on Preprod); elsewhere an
+//                  UmbraCft token with 6 decimals that this file deploys first (cft-deploy.ts), through "Use another
+//                  token by its address".
 //                  One action: the token is read, one token-key request is signed, and the account registers
 //   scenario 2     A presses Mint tokens, mints 100,000 base units to itself and claims: 100,000 spendable
 //   scenario 3     profile B (another key) registers for use and is offered Mint tokens too; A sends 2,500 to B's id
@@ -12,7 +13,8 @@
 //                  this process) holds the same amounts for both wallets
 //   scenario 4     a fresh profile with A's key registers for use: the same id and amounts, and no transaction
 //
-// The page shows and takes amounts in the token's unit: with 6 decimals, 100,000 base units are 0.1.
+// The page shows and takes amounts in the token's unit: with 6 decimals, 100,000 base units are 0.1; with 0 decimals
+// (UmbraCFT-C), 100000.
 //
 // Each operation also checks its circuit files: each prover key is downloaded at most once by one open page, and its
 // activity-log line ends after the last byte with the MiB and the seconds; the page host sends nothing large besides.
@@ -23,6 +25,8 @@
 //   CFT_DIR            the UmbraCft build (the host serves its circuit files; a deployment reads its contract)
 //   E2E_EVIDENCE_FILE  (optional) where the run's transactions, declared fees, times and counts are written as JSON
 //   E2E_OPERATION_TIMEOUT_S  (optional) how long one operation may take, 3600 by default
+//   E2E_CFT_TOKEN      (optional) the symbol of the network's standard token to use, e.g. UmbraCFT-C; the first one
+//                      by default
 //   E2E_RELAY_FROM_NODE=1  (optional) for a relay whose RELAY_CORS_ORIGINS does not list this host's origin (one
 //                      started for another page): the page's relay setting is a forwarder in this process
 //                      (relay-forwarder.ts) that sends the page's relay requests on without the browser's Origin
@@ -49,7 +53,7 @@ import { startRelayForwarder, type RelayForwarder } from './relay-forwarder.ts';
 const enabled = process.env.E2E_PROVING === '1';
 const skip = !enabled && 'set E2E_PROVING=1';
 
-/** The token of this run: the network's first standard token, or one deployed by `deployToken` (scenario 1). */
+/** The token of this run: the network's standard token E2E_CFT_TOKEN or its first, or one deployed by `deployToken`. */
 let TOKEN: { address: string; name: string; symbol: string; decimals: number; standard: boolean } | undefined;
 const LOCAL_TOKEN = { name: 'UmbraCft local test', symbol: 'UmbraCFT-L', decimals: 6 };
 /** Base units as the page shows them, with the token's decimals: 100000 with 6 is "0.1". */
@@ -333,7 +337,9 @@ async function registerForUse(o: OpenPage, profile: string): Promise<Record<stri
 
 test('scenario 1: profile A registers for use with a token the page does not deploy, signing one token-key request', { skip }, async () => {
   const network = settings().networkId;
-  const standard = standardTokens(network)[0];
+  const symbol = process.env.E2E_CFT_TOKEN?.trim();
+  const standard = symbol ? standardTokens(network).find((t) => t.symbol === symbol) : standardTokens(network)[0];
+  if (symbol && !standard) throw new Error(`E2E_CFT_TOKEN: ${network} has no standard token ${symbol}`);
   if (standard) TOKEN = { ...standard, standard: true };
   else {
     const started = Date.now();

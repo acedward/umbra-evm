@@ -814,7 +814,7 @@ function mintForm(t: CardToken): HTMLFormElement {
   const f = document.createElement('form');
   f.className = 'rowf';
   f.id = 'fMint';
-  f.innerHTML = '<label for="mintAmt">amount<input id="mintAmt" inputmode="decimal" autocomplete="off"></label>'
+  f.innerHTML = `<label for="mintAmt">amount<input id="mintAmt" inputmode="${t.decimals > 0 ? 'decimal' : 'numeric'}" autocomplete="off"></label>`
     + '<label for="mintTo" style="flex:1">to a token account id (empty: yours)<input id="mintTo" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>'
     + '<button class="ghost" id="mintCancel" type="button">Cancel</button>'
     + '<button class="act" id="bMint" type="submit" style="margin-left:0">Mint</button>';

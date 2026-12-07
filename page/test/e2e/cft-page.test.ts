@@ -15,8 +15,8 @@ import { hexToBytes } from '../../vendor/passport/src/wallet/hex.js';
 import { StubWallet } from '../evm-stub.ts';
 import { opOutcome, openPage, standIn, startHost, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
 
-const [TOKEN_A, TOKEN_B] = standardTokens('preprod');
-/** The indexer stand-in answers a request about UmbraCFT-B after this long, so an operation on it can be watched. */
+const [TOKEN_A, TOKEN_C] = standardTokens('preprod');
+/** The indexer stand-in answers a request about UmbraCFT-C after this long, so an operation on it can be watched. */
 const SLOW_MS = 2500;
 
 let indexer: StandIn;
@@ -26,7 +26,7 @@ before(async () => {
   // An indexer that knows no contract.
   indexer = await standIn((req, res) => {
     const answer = () => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}');
-    if (req.body.includes(TOKEN_B!.address)) setTimeout(answer, SLOW_MS);
+    if (req.body.includes(TOKEN_C!.address)) setTimeout(answer, SLOW_MS);
     else answer();
   });
   host = await startHost({ PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'standinBlockfrostKeyForCftTests01' });
@@ -84,8 +84,9 @@ test('the card is closed after connect and after a reload; opened on preprod it 
     assert.equal((await o.page.textContent('#cftBox > p.hint'))!.trim(),
       'Register for use, then Mint tokens. Claim and Send are in Balances. Amounts are encrypted on chain; only your keys read yours.');
     const rows = await listed(o);
-    assert.deepEqual(rows.map((r) => r.address), [TOKEN_A!.address, TOKEN_B!.address], 'exactly the two standard tokens');
-    for (const [row, t] of [[rows[0]!, TOKEN_A!], [rows[1]!, TOKEN_B!]] as const) {
+    assert.deepEqual(rows.map((r) => r.address), [TOKEN_A!.address, TOKEN_C!.address], 'exactly the two standard tokens');
+    assert.deepEqual([TOKEN_A!.decimals, TOKEN_C!.decimals], [6, 0]);
+    for (const [row, t] of [[rows[0]!, TOKEN_A!], [rows[1]!, TOKEN_C!]] as const) {
       assert.equal(row.text.split(t.name).length - 1, 1, `${t.name} once (its symbol is its name)`);
       assert.equal(row.name, `${t.name}${t.decimals} decimals`);
       assert.equal(row.shown, `${t.address.slice(0, 6)}...${t.address.slice(-6)}`, 'its contract address, 6...6');
@@ -197,9 +198,9 @@ test('while an operation runs its row shows the current step, and each disabled 
   try {
     await connect(o);
     await openCard(o);
-    await o.page.locator(`#cftRows li[data-address="${TOKEN_B!.address}"] button.act`).click();
-    // The indexer answers about UmbraCFT-B late: the operation waits on its first step.
-    await o.page.waitForFunction((b) => document.querySelector(`#cftRows li[data-address="${b}"] .tok-step`)?.textContent === 'Read the token · reading', TOKEN_B!.address);
+    await o.page.locator(`#cftRows li[data-address="${TOKEN_C!.address}"] button.act`).click();
+    // The indexer answers about UmbraCFT-C late: the operation waits on its first step.
+    await o.page.waitForFunction((b) => document.querySelector(`#cftRows li[data-address="${b}"] .tok-step`)?.textContent === 'Read the token · reading', TOKEN_C!.address);
     const during = await listed(o);
     assert.equal(during[1]!.step, 'Read the token · reading', 'on its own row');
     assert.equal(during[0]!.step, '', 'not on the other row');
@@ -208,7 +209,7 @@ test('while an operation runs its row shows the current step, and each disabled 
     const titles = await o.page.$$eval('#cftCard button:not(.copy)', (bs) => bs.map((b) => `${b.textContent}|${(b as HTMLButtonElement).disabled}|${(b as HTMLButtonElement).title}`));
     for (const t of titles) assert.ok(t.endsWith(`|true|${BUSY_WHY}`), `disabled, saying why: ${t}`);
     // The copy buttons stay usable.
-    assert.equal(await o.page.$eval(`#cftRows li[data-address="${TOKEN_B!.address}"] button.copy`, (b) => (b as HTMLButtonElement).disabled), false);
+    assert.equal(await o.page.$eval(`#cftRows li[data-address="${TOKEN_C!.address}"] button.copy`, (b) => (b as HTMLButtonElement).disabled), false);
 
     const out = await opOutcome(o.page);
     assert.equal(out.state, 'stopped');
@@ -251,7 +252,7 @@ test('a registered token\'s row offers Mint tokens and shows the id to receive; 
     await connect(o);
     await seedRecords(o, stub, { ...TOKEN_A!, metadataAuthority: 'a1f95b89e63eb790217e1b0f553c11261eb9af12d5cee505c20e85ad4f14ba6e' }, {
       [TOKEN_A!.address]: { registered: true, spendable: '97500', pending: '2500' },
-      [TOKEN_B!.address]: { registered: true, spendable: '5000000000000000000', pending: '0' },
+      [TOKEN_C!.address]: { registered: true, spendable: '5', pending: '0' },
     });
     assert.equal(await isOpen(o), false);
     assert.equal((await o.page.textContent('#cftSummary'))!.trim(), 'UmbraCFT-A in use · spendable 0.0975 · incoming 0.0025');
@@ -280,13 +281,60 @@ test('a registered token\'s row offers Mint tokens and shows the id to receive; 
     await o.page.click('#mintCancel');
     await o.page.waitForSelector('#fMint', { state: 'detached' });
 
-    // Mint tokens on UmbraCFT-B (not in use): the page switches to it first, reading it from the chain; the stand-in
+    // Mint tokens on UmbraCFT-C (not in use): the page switches to it first, reading it from the chain; the stand-in
     // indexer knows no contract, so it stops there, before any signature.
-    await o.page.locator(`#cftRows li[data-address="${TOKEN_B!.address}"] button.act`).click();
+    await o.page.locator(`#cftRows li[data-address="${TOKEN_C!.address}"] button.act`).click();
     const out = await opOutcome(o.page);
-    assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Switch to UmbraCFT-B');
+    assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Switch to UmbraCFT-C');
     assert.equal(out.state, 'stopped');
     assert.match(out.error, /There is no contract at that address on preprod\. Nothing was signed\./);
+    assert.equal(stub.count('personal_sign'), 0);
+    assert.deepEqual(o.consoleErrors, []);
+  } finally {
+    await o.close();
+  }
+});
+
+test('UmbraCFT-C has no decimals: the Mint and Send amount fields are numeric, take "100000" and "2500" and refuse "5.5"', async () => {
+  const stub = StubWallet.random();
+  const o = await openPage(host.url, stub);
+  try {
+    await connect(o);
+    await seedRecords(o, stub, { ...TOKEN_C!, metadataAuthority: 'a1f95b89e63eb790217e1b0f553c11261eb9af12d5cee505c20e85ad4f14ba6e' }, {
+      [TOKEN_C!.address]: { registered: true, spendable: '97500', pending: '2500' },
+    });
+    assert.equal((await o.page.textContent('#cftSummary'))!.trim(), 'UmbraCFT-C in use · spendable 97500 · incoming 2500', 'whole numbers');
+    await o.page.waitForSelector('#rows tr.cft');
+    assert.equal(((await o.page.locator('#rows tr.cft td.amt .v').textContent()) ?? '').trim(), '97500');
+    const recipient = 'cd'.repeat(32);
+
+    // Send, in the balances table.
+    await o.page.locator('#rows tr.cft').getByRole('button', { name: 'Send' }).click();
+    await o.page.waitForSelector('#sendCard', { state: 'visible' });
+    assert.equal(await o.page.getAttribute('#sendAmt', 'inputmode'), 'numeric');
+    await o.page.fill('#sendAmt', '5.5');
+    await o.page.fill('#sendTo', recipient);
+    await o.page.locator('#fSend button[type="submit"]').click();
+    assert.equal((await o.page.textContent('#actErr'))!.trim(), 'Enter a whole amount above zero.');
+    assert.equal(await o.page.isVisible('#op'), false, 'no operation');
+    await o.page.fill('#sendAmt', '2500');
+    await o.page.locator('#fSend button[type="submit"]').click();
+    await o.page.waitForFunction(() => document.getElementById('opTitle')?.textContent === 'Send 2500 UmbraCFT-C');
+    // The stand-in indexer knows no contract: the send stops there, before anything is proved.
+    assert.equal((await opOutcome(o.page)).state, 'stopped');
+
+    // Mint tokens, on the token's row in the card.
+    await openCard(o);
+    await o.page.locator(`#cftRows li[data-address="${TOKEN_C!.address}"] button.act`).click();
+    await o.page.waitForSelector(`#cftRows li[data-address="${TOKEN_C!.address}"] #fMint`, { state: 'visible' });
+    assert.equal(await o.page.getAttribute('#mintAmt', 'inputmode'), 'numeric');
+    await o.page.fill('#mintAmt', '5.5');
+    await o.page.click('#bMint');
+    assert.equal((await o.page.textContent('#cftErr'))!.trim(), 'Enter a whole amount above zero.');
+    await o.page.fill('#mintAmt', '100000');
+    await o.page.click('#bMint');
+    await o.page.waitForFunction(() => document.getElementById('opTitle')?.textContent === 'Mint 100000 UmbraCFT-C');
+    assert.equal((await opOutcome(o.page)).state, 'stopped');
     assert.equal(stub.count('personal_sign'), 0);
     assert.deepEqual(o.consoleErrors, []);
   } finally {

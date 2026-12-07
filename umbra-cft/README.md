@@ -44,6 +44,6 @@ them as the network's standard tokens.
 | Name and symbol | Decimals | Contract address |
 |---|---|---|
 | UmbraCFT-A | 6 | `4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b` |
-| UmbraCFT-B | 18 | `3a925d38607453d573553367c73ad747a164ee56f9077faf25c40ea550428066` |
+| UmbraCFT-C | 0 | `760e67d978df2238fd310dbe487f2a7bb0f78a9ef235f8074126b6b7fad6bd51` |
 
 Both have the metadata authority `a1f95b89e63eb790217e1b0f553c11261eb9af12d5cee505c20e85ad4f14ba6e`.
