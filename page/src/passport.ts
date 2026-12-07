@@ -526,6 +526,10 @@ export class Session {
           op.done(0, 'signed');
           op.state(1, 'proving', 'proving');
         },
+        downloading: () => {
+          op.done(0, 'signed');
+          op.state(1, 'proving', 'downloading the proving key');
+        },
         balanced: () => op.state(1, 'fees', 'adding fee'),
         submitted: (txId) => {
           op.state(1, 'sent', 'submitted');
@@ -569,6 +573,10 @@ export class Session {
         proving: () => {
           op.done(first, 'signed');
           op.state(first + 1, 'proving', 'proving');
+        },
+        downloading: () => {
+          op.done(first, 'signed');
+          op.state(first + 1, 'proving', 'downloading the proving key');
         },
         balanced: () => op.state(first + 1, 'fees', 'adding fee'),
         submitted: (txId) => {

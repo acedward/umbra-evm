@@ -271,6 +271,7 @@ export class CftSession {
       logMark(`${circuit} on ${shortAddress(this.token!.address)}`);
       onTx({
         proving: () => op.state(i, 'proving', 'proving'),
+        downloading: () => op.state(i, 'proving', 'downloading the proving key'),
         balanced: () => op.state(i, 'fees', 'adding fee'),
         submitted: (txId) => {
           op.state(i, 'sent', 'submitted');

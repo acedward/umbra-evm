@@ -7,6 +7,8 @@
 export type Kind = 'wallet' | 'proof' | 'relay' | 'chain' | 'umbra';
 
 export interface LogEntry {
+  /** The call is still running: `text` replaces its result for now (a download's progress, for example). */
+  progress(text: string): void;
   done(result: string, extra?: unknown): void;
   fail(message: string): void;
 }
@@ -43,7 +45,7 @@ function stamp(el: HTMLTimeElement): void {
   el.title = `${el.textContent}.${String(now.getMilliseconds()).padStart(3, '0')}`;
 }
 
-const NO_LOG: LogEntry = { done() {}, fail() {} };
+const NO_LOG: LogEntry = { progress() {}, done() {}, fail() {} };
 
 /** The call text: each word in its own box (kept whole on a line), with break points after its "/" and "_". */
 function setCallText(el: Element, text: string): void {
@@ -77,6 +79,9 @@ export function logCall(kind: Kind, what: string, request?: unknown): LogEntry {
   const started = performance.now();
   const res = e.querySelector('.res')!;
   return {
+    progress(text) {
+      res.textContent = text;
+    },
     done(result, extra) {
       res.textContent = `${result} · ${Math.round(performance.now() - started)} ms`;
       res.className = 'res ok';

@@ -1,7 +1,8 @@
 // midnight-js providers for the page's two contracts in the browser, the Passport account and the UmbraCft token:
 //
 //   zk config      the page host's `/zk/account/` or `/zk/cft/` (circuit files of the builds the page was built with;
-//                  each manifest's SHA-256 is pinned at build time, so files of another build are refused)
+//                  each manifest's SHA-256 is pinned at build time, so files of another build are refused); the files
+//                  of the most recently used circuit are kept until a reload (prover-keys.ts)
 //   proofs         the user's proof server (a setting)
 //   public data    the indexer through the page's host (same origin; the host adds the key)
 //   wallet, submit the relay (`/balance`, `/submit`): it adds the DUST fee, signs, binds and submits
@@ -11,7 +12,6 @@
 // fee), so they only fill the wallet provider's two key fields.
 
 import * as ledger from '@midnightntwrk/ledger-v9';
-import { FetchZkConfigProvider } from '@midnight-ntwrk/midnight-js-fetch-zk-config-provider';
 import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
 import { createLedger9MidnightProvider, createLedger9WalletProvider, type PrivateStateProvider } from '@midnight-ntwrk/midnight-js-types';
@@ -22,6 +22,7 @@ import { Contract } from '../vendor/passport/src/wallet/contract.js';
 import { makeWitnesses } from '../vendor/passport/src/wallet/witnesses.js';
 import { indexerHttpUrl, indexerWsUrl } from './chain.ts';
 import { logCall, logged } from './log.ts';
+import { hostZkConfigProvider, type OneCircuitZkConfigProvider } from './prover-keys.ts';
 import { relayClient } from './relay-provider.ts';
 import { relayToken, type Settings } from './settings.ts';
 
@@ -45,8 +46,10 @@ export interface TxEvents {
   balanced?(txHash: string): void;
   /** The relay submitted a transaction: its id. */
   submitted?(txId: string): void;
-  /** A proof request is about to be sent to the proof server. */
+  /** A proof request is about to be sent to the proof server, or its prover key has finished downloading. */
   proving?(label: string): void;
+  /** The proof's prover key is downloading from the page's host. */
+  downloading?(label: string): void;
 }
 
 let events: TxEvents = {};
@@ -54,27 +57,17 @@ export function onTx(next: TxEvents): void {
   events = next;
 }
 
-/** The circuit files, fetched from the page's host and logged (prover keys are large). */
-export function zkConfigProvider(kind: ZkKind): FetchZkConfigProvider<string> {
-  return new FetchZkConfigProvider<string>(zkBase(kind), {
-    expectedManifestHash: manifestSha256(kind),
-    // cross-fetch's browser fetch must be called on the window, not as the provider's method.
-    fetchFunc: ((url: string, init?: RequestInit) => {
-      const path = new URL(String(url), location.href).pathname.replace(/^\/zk\/(?:account|cft)\//, '');
-      if (!/^keys\/.*\.prover$/.test(path)) return globalThis.fetch(url, init);
-      const entry = logCall('proof', `page host · GET ${path}`);
-      return globalThis.fetch(url, init).then(
-        (res) => {
-          entry.done(`${res.status} · ${(Number(res.headers.get('content-length') ?? 0) / 2 ** 20).toFixed(0)} MiB`);
-          return res;
-        },
-        (e: unknown) => {
-          entry.fail(e instanceof Error ? e.message : String(e));
-          throw e;
-        },
-      );
-    }) as never,
-  } as never);
+/**
+ * The circuit files, fetched from the page's host; the most recently used circuit's are kept. A prover key (large)
+ * is logged while it downloads, and the proof's step says so.
+ */
+export function zkConfigProvider(kind: ZkKind): OneCircuitZkConfigProvider {
+  return hostZkConfigProvider(zkBase(kind), manifestSha256(kind), {
+    hooks: () => {
+      const label = proving;
+      return { started: () => events.downloading?.(label), ended: () => events.proving?.(label) };
+    },
+  });
 }
 
 export function compiledAccount() {
