@@ -270,9 +270,10 @@ Run these steps on the computer that runs the services.
     refuses `eth_estimateGas`: cancel. The network has no method that sends or signs.
 
 35. Same wallet, fresh browser data (story 3): clear this site's data (in Chrome: the icon left of the address →
-    Site settings → Delete data), and reload. Enter the Config values again (step 10) and Save. Press Connect wallet,
-    paste the token's contract address, and press Use token. Sign the token-key request. "Your token account" is the
-    same id as before, and the row shows 97500.
+    Site settings → Delete data), and reload. Enter the Config values again (step 10) and Save. The page connects to
+    MetaMask by itself, because MetaMask keeps the site connected: the button reads Connected and the top right shows
+    A's short address. If the button reads Connect wallet, press it. Paste the token's contract address and press Use
+    token. Sign the token-key request. "Your token account" is the same id as before, and the row shows 97500.
 
 ## Record the end values
 
@@ -301,7 +302,8 @@ Run these steps on the computer that runs the services.
     You see one line per service and container, then `stopped; logs are in <STACK_DIR>`. The relay saves its wallet
     state as it stops. In layout b, stop the `ssh` command with Ctrl-C.
 
-40. Check: `docker ps -a --filter name=<NAME>-` lists no container.
+40. Check: `docker ps -a --filter name=<NAME>-` lists no container. If you set `DOCKER_CONTEXT` in `<CONFIG>`, add
+    `--context <DOCKER_CONTEXT>` after `docker`.
 
 ## Results
 
