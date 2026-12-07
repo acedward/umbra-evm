@@ -71,7 +71,11 @@ Environment variables:
 | `RELAY_SAVE_INTERVAL_MS` | `60000` | How often the wallet state is saved |
 
 Until the wallet is synced, the relay logs each wallet's sync position once a minute (`sync progress`). A first sync
-on a public network streams every shielded and DUST ledger event from the network's start, which can take hours.
+on a public network streams every shielded and DUST ledger event from the network's start, which can take hours. The
+relay writes its state file once the wallet is synced, then every `RELAY_SAVE_INTERVAL_MS` and when it stops, so a
+relay stopped during its first sync starts that sync again. The wallet SDK retries a failed indexer subscription, but
+it does not notice a connection that stops answering until TCP gives up (15 minutes or more with Linux's defaults). On
+a host whose IPv6 addresses change while the relay runs, start Node with `--dns-result-order=ipv4first`.
 
 The logs are JSON lines on stdout. They never contain the mnemonic, a key, the token, the project id or an indexer
 URL. An endpoint is logged by its scheme, host and port only. `/status` counts the indexer requests (HTTP requests,
