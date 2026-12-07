@@ -5,7 +5,7 @@ private tokens (CFT contracts and the token types a Passport account holds) as E
 
 This is a mock:
 
-- It reads no chain. The amounts come from the client service through the mock-only route `POST /mock/amounts`.
+- It reads no chain. The amounts come from the page through the mock-only route `POST /mock/amounts`.
 - It keeps everything in memory. Viewing keys are never written to disk, logged, or returned.
 - It has no spend or signing methods.
 
@@ -70,7 +70,7 @@ and a full commit, are two different kinds.
 
 ### `POST /mock/amounts` (mock-only)
 
-The client service posts what an account holds. The account is the (kind, contract address, viewing key) of a
+The page posts what an account holds. The account is the (kind, contract address, viewing key) of a
 registration; the real module computes the same amounts from the chain with the viewing key.
 
 ```json

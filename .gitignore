@@ -9,3 +9,5 @@ dist/
 secrets*
 *.key
 contracts/managed/
+# the page's link to a Passport build's compiled contract (page/scripts/vendor-passport.mjs --link)
+.passport-managed

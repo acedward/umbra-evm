@@ -2,6 +2,46 @@
   "name": "umbra-evm-page",
   "version": "0.1.0",
   "private": true,
-  "description": "The dApp page: connects MetaMask, builds and proves transactions in the browser, and sends them to the relay",
-  "type": "module"
+  "description": "The dApp page: connects MetaMask, builds every Passport transaction in the browser, has the user's proof server prove it and the relay pay its fee; and the page's host",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json && tsc -p host/tsconfig.json",
+    "host": "node --disable-warning=ExperimentalWarning host/src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-transform-types --import ./test/node-hooks.mjs --test --test-concurrency=1 host/test/*.test.ts test/unit/*.test.ts",
+    "test:unit": "node --disable-warning=ExperimentalWarning --experimental-transform-types --import ./test/node-hooks.mjs --test --test-concurrency=1 test/unit/*.test.ts",
+    "test:e2e": "node --disable-warning=ExperimentalWarning --experimental-transform-types --import ./test/node-hooks.mjs --test --test-concurrency=1 test/e2e/*.test.ts",
+    "passport:link": "node scripts/vendor-passport.mjs --link",
+    "vendor:check": "node scripts/vendor-passport.mjs --check"
+  },
+  "dependencies": {
+    "@fontsource/bricolage-grotesque": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/instrument-sans": "5.3.1",
+    "@midnight-ntwrk/compact-js": "3.0.2",
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/midnight-js-contracts": "5.0.1",
+    "@midnight-ntwrk/midnight-js-fetch-zk-config-provider": "5.0.1",
+    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.1",
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.1",
+    "@midnight-ntwrk/midnight-js-types": "5.0.1",
+    "@midnight-ntwrk/midnight-js-utils": "5.0.1",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.2.0",
+    "@noble/hashes": "2.2.0",
+    "buffer": "6.0.3",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.0",
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vite-plugin-top-level-await": "1.6.0",
+    "vite-plugin-wasm": "3.6.0"
+  }
 }

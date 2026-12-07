@@ -1,4 +1,4 @@
-// In-memory state: API keys, registrations (with their viewing keys) and the amounts the client service posts.
+// In-memory state: API keys, registrations (with their viewing keys) and the amounts the page posts.
 // Nothing is written to disk; a restart forgets everything.
 
 import { createHash, randomBytes } from 'node:crypto';
