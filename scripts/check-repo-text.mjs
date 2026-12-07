@@ -18,7 +18,7 @@ const SELF = 'scripts/check-repo-text.mjs';
 const PATTERNS = [
   { name: 'plan step', re: /\bP\d+(?:\.\d+)?\b/ },
   { name: 'question number', re: /\bQ\d+\b/ },
-  { name: 'spec decision', re: /\bdecision \d+\b/i },
+  { name: 'spec decision', re: /\bdecisions?[- ]\d+\b/i },
   { name: 'sub-plan', re: /\bsub-?plans?\b/i },
   { name: 'questions file', re: /\bquestions? files?\b/i },
   { name: 'coordinator', re: /\bcoordinators?\b/i },

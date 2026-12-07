@@ -175,7 +175,7 @@ async function serveRpc(
   return methods.length > 0 ? ` ${methods.join(',')}` : '';
 }
 
-/** The decision-4 tuple: `[kind, contract address, viewing key, api key, evm address]`. */
+/** A registration: `[kind, contract address, viewing key, api key, evm address]`. */
 function parseRegistration(body: unknown) {
   if (!Array.isArray(body) || body.length !== 5) {
     throw new InputError('a registration is a JSON array of five strings: kind, contract address, viewing key, api key, evm address');

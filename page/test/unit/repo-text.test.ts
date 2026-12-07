@@ -39,24 +39,26 @@ test('this repository passes: its tracked text holds no planning reference', () 
   assert.match(r.out, /^repository text: \d+ tracked files, no planning references\n$/);
 });
 
-test('a planted planning reference fails the check, with its file and line; npm integrity hashes and listed upstream text pass', () => {
+test('planted planning references fail the check, each with its file and line; npm integrity hashes and listed upstream text pass', () => {
   const step = `P${7}.${3}`;
   const question = `Q${11}`;
   const role = `${'coordi'}nator`;
+  const decision = `${'decis'}ion-${4}`;
   const plain = {
     'package-lock.json': '{ "integrity": "sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==" }\n',
     'page/vendor/passport/src/wallet/recovery.ts': `// the interim incumbent; [CRYPTO-MEMO ${'Q'}5] fixes the final requirements.\n`,
     'src/a.ts': 'export const a = 1; // P-256 and p256 are curves\n',
   };
   const clean = repoWith(plain);
-  const planted = repoWith({ ...plain, 'src/b.ts': `const b = 2;\n// Added in ${step}, see ${question} in the ${role}'s notes.\n` });
+  const planted = repoWith({ ...plain, 'src/b.ts': `const b = 2;\n// Added in ${step}, see ${question} in the ${role}'s notes.\n/** The ${decision} tuple. */\n` });
   try {
     const ok = check(clean);
     assert.equal(ok.status, 0, ok.out);
     const bad = check(planted);
     assert.equal(bad.status, 1, bad.out);
     assert.match(bad.out, new RegExp(`^src/b\\.ts:2: \\[plan step, question number, ${role}\\] // Added in ${step.replace('.', '\\.')}`, 'm'));
-    assert.equal(bad.out.split('\n').filter((l) => /^\S+:\d+: /.test(l)).length, 1, 'only the planted line');
+    assert.match(bad.out, /^src\/b\.ts:3: \[spec decision\] \/\*\* The /m);
+    assert.equal(bad.out.split('\n').filter((l) => /^\S+:\d+: /.test(l)).length, 2, 'only the planted lines');
   } finally {
     rmSync(clean, { recursive: true, force: true });
     rmSync(planted, { recursive: true, force: true });
