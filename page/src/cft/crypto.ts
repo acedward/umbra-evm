@@ -170,7 +170,7 @@ export function discreteLog(target: Point, candidates: Iterable<bigint> = [], bo
   return null;
 }
 
-/** The part of a CftToken's ledger an account's amounts come from (the compiled contract's `ledger()` has it). */
+/** The part of an UmbraCft token's ledger an account's amounts come from (the compiled contract's `ledger()` has it). */
 export interface CftLedgerView {
   CFT__encryptionKeys: Iterable<[Uint8Array, Affine]>;
   CFT__balances: { member(key: Uint8Array): boolean; lookup(key: Uint8Array): Ciphertext };

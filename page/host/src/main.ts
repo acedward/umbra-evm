@@ -1,6 +1,6 @@
 // Starts the page's host. Settings (environment):
 //   PASSPORT_DIR                        the Passport build (circuit files under contract/contracts/managed/account)
-//   CFT_DIR                             the CftToken build (circuit files under contract/managed); without it the
+//   CFT_DIR                             the UmbraCft build (circuit files under contract/managed); without it the
 //                                       page cannot deploy or use a confidential token
 //   PAGE_HOST_PORT                      default 8080
 //   PAGE_HOST_ADDRESS                   a loopback address, default 127.0.0.1

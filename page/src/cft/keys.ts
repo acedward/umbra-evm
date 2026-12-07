@@ -24,7 +24,7 @@ export const ACCOUNT_SK_TAG = 'umbra-evm:cft:account-sk:v1';
 export const ENCRYPTION_EK_TAG = 'umbra-evm:cft:encryption-ek:v1';
 
 export interface CftSecrets {
-  /** wit_ConfidentialTokenSK (and wit_MinterSK for a token this account mints). */
+  /** wit_ConfidentialTokenSK. */
   sk: Uint8Array;
   /** wit_ConfidentialTokenEK. */
   ek: Uint8Array;

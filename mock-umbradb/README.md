@@ -41,12 +41,12 @@ Returns `201 {"apiKey": "<64 hex characters>"}`.
 The body is the five values of a registration, in this order, as a JSON array:
 
 ```json
-["cft-1e801e1", "<contract address>", "<viewing key>", "<api key>", "<evm address>"]
+["cft-5442686", "<contract address>", "<viewing key>", "<api key>", "<evm address>"]
 ```
 
 | Value | Format |
 |---|---|
-| kind | `cft-<version>` (the cft-client wrapper over OpenZeppelin's ConfidentialFungibleToken) or `passport-<version>` (the Passport account); the version is described below |
+| kind | `cft-<version>` (a confidential token on OpenZeppelin's ConfidentialFungibleToken, such as this repository's UmbraCft) or `passport-<version>` (the Passport account); the version is described below |
 | contract address | Midnight contract address: 32 bytes of hex, `0x` optional |
 | viewing key | hex, up to 256 characters, `0x` optional |
 | api key | a key from `POST /api-keys` |
@@ -60,7 +60,7 @@ The version names the contract build, so that the real module can pick the decod
 - A release version: an optional `v`, one to three numbers without leading zeros, then SemVer's optional pre-release
   (`-alpha.5`) and build (`+build.7`) parts. Examples: `cft-0.4.0-alpha.5`, `cft-v0.4.0-alpha.5` (OpenZeppelin's tag),
   `passport-v1.2.3`, `passport-v15` (Passport tags its versions `v1` to `v15`).
-- A commit: 7 to 40 lower-case hex characters. Examples: `cft-1e801e1`, `passport-c20d05d`, or the full 40 characters.
+- A commit: 7 to 40 lower-case hex characters. Examples: `cft-5442686`, `passport-c20d05d`, or the full 40 characters.
   Upper-case hex is refused, because git and GitHub write commits in lower case and one build should have one
   spelling.
 

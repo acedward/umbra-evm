@@ -20,7 +20,7 @@ export interface HostConfig {
   distDir: string;
   /** `<passport build>/contract/contracts/managed/account`: keys, zkir, compiler. */
   circuitDir: string;
-  /** `<CftToken build>/contract/managed`: keys, zkir, compiler; unset when the host serves no token build. */
+  /** `<UmbraCft build>/contract/managed`: keys, zkir, compiler; unset when the host serves no token build. */
   cftCircuitDir: string | undefined;
   /** The upstream GraphQL endpoint, without a key. */
   indexerHttp: URL;

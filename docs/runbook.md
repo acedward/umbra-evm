@@ -4,7 +4,7 @@ This runbook starts the page and the services it needs, then walks through four 
 
 1. Create a Passport account.
 2. Deposit a shielded token into it, then send part of it.
-3. Deploy a confidential token, then mint, claim and send it.
+3. Use a standard confidential token, UmbraCFT-A: register, then mint, claim and send it.
 4. See the balances in MetaMask.
 
 At the end you fill in the results table.
@@ -19,7 +19,7 @@ MetaMask never sends a transaction, and your address needs no ETH: the relay pay
 | `eth_requestAccounts` | Connect wallet | The page asks to connect to your account |
 | `personal_sign`, twice | Create account | "Midnight Passport account privacy key (v1)", the same text both times |
 | `eth_signTypedData_v4`, twice | Send of a token held in the Passport account | A "Midnight Passport" request that names the recipient, the amount, the coin and the change; then one that records the change |
-| `personal_sign`, once | The first Deploy token or Use token | "Midnight confidential token keys", with the network and your address |
+| `personal_sign`, once | The first Use token | "Midnight confidential token keys", with the network and your address |
 | `wallet_addEthereumChain` | Add network | The network "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency UMBRA |
 | `wallet_switchEthereumChain` and `wallet_watchAsset` | Watch tokens | A switch to that network, then one request per token to add it |
 
@@ -36,7 +36,7 @@ On the computer that runs the services:
 
 - Docker, Node 24 or later, `git` and `curl`.
 - A Passport build with its proving keys (`passport-port/README.md`; the compile takes more than an hour) and a
-  CftToken build with its proving keys ("The CftToken build" in `docs/page.md`). You can also copy both folders from
+  UmbraCft build with its proving keys ("The UmbraCft build" in `docs/page.md`). You can also copy both folders from
   a computer that has them.
 - A Midnight Preprod node's WebSocket URL. The relay submits every transaction through it.
 - The relay's wallet: a Preprod wallet with DUST for the fees, and with at least 5 units of a shielded token for the
@@ -236,28 +236,33 @@ Run these steps on the computer that runs the services.
 
 ## Story 3: a confidential token
 
-22. In the Confidential token card, enter a name, a symbol of 2 to 11 characters, and decimals 0. Press Deploy token.
-    MetaMask asks for "Midnight confidential token keys": sign it. The page ends with "… deployed at …. Register
-    next." The card shows the token's contract address: copy it.
+The page deploys no token. Its Confidential token card lists the network's standard tokens, which anyone may mint;
+this story uses UmbraCFT-A. The page shows and takes amounts in UmbraCFT-A, with its 6 decimals: 0.1 UmbraCFT-A is
+100,000 base units.
 
-23. Press Register. The page ends with "Registered with …".
+22. In the Confidential token card, find UmbraCFT-A in the list (6 decimals, contract address
+    `4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b`) and press its Use token. MetaMask asks for
+    "Midnight confidential token keys": sign it. The page ends with "Using UmbraCFT-A. Register next." The card shows
+    the token, its contract address and "Your token account".
 
-24. Enter 100000 in the Mint amount, leave "to a token account id" empty, and press Mint. The page ends with "Minted
-    100000 …", and the token's row shows the amount as incoming, with a Claim button.
+23. Press Register. The page ends with "Registered with UmbraCFT-A".
 
-25. Press Claim. The page ends with "Incoming amount claimed." The row shows 100000, and its Send button is enabled.
+24. Enter 0.1 in the Mint amount, leave "to a token account id" empty, and press Mint. The page ends with "Minted 0.1
+    UmbraCFT-A", and the token's row shows "+ 0.1 incoming", with a Claim button.
+
+25. Press Claim. The page ends with "Incoming amount claimed." The row shows 0.1, and its Send button is enabled.
 
 26. In MetaMask, switch to account B. If MetaMask says that B is not connected to this site, connect it. The page
-    reloads, and its top right shows B's short address. In the Confidential token card, paste the contract address
-    into "token contract address" and press Use token. Sign B's "Midnight confidential token keys". Press Register.
-    Copy "Your token account" from the card: it is B's token account id.
+    reloads, and its top right shows B's short address. In the Confidential token card, press UmbraCFT-A's Use token.
+    Sign B's "Midnight confidential token keys". Press Register. Copy "Your token account" from the card: it is B's
+    token account id.
 
 27. In MetaMask, switch back to account A. The page reloads with A's short address, account and token.
 
-28. In the token's row, press Send. Enter 2500 and B's token account id, and press Send. The page ends with "Amount
-    sent: it waits as the recipient's incoming amount." A's row shows 97500.
+28. In the token's row, press Send. Enter 0.0025 (2,500 base units) and B's token account id, and press Send. The page
+    ends with "Amount sent: it waits as the recipient's incoming amount." A's row shows 0.0975.
 
-29. Switch to account B and press Refresh. B's row shows 2500 incoming. Switch back to account A.
+29. Switch to account B and press Refresh. B's row shows "+ 0.0025 incoming". Switch back to account A.
 
 ## Story 4: the balances in MetaMask
 
@@ -268,11 +273,11 @@ Run these steps on the computer that runs the services.
     RPC URL. Approve. The page ends with "Network added."
 
 32. Press Watch tokens. MetaMask asks to switch to the network: approve. Then it asks to add each token: the
-    confidential token's symbol, and the symbol of the Passport account's token. Approve each. The page ends with
-    "Tokens watched."
+    confidential token's symbol, UmbraCFT-A, and the symbol of the Passport account's token. Approve each. The page
+    ends with "Tokens watched."
 
-33. In MetaMask, on that network, the token list shows 97500 for the confidential token and 3 for the Passport token:
-    the same as the page's Balance column. MetaMask reads balances every 30 seconds.
+33. In MetaMask, on that network, the token list shows 0.0975 UmbraCFT-A and 3 for the Passport token: the same as
+    the page's Balance column. MetaMask reads balances every 30 seconds.
 
 34. Optional: in MetaMask, start a Send of one of these tokens. MetaMask cannot estimate the fee, because the network
     refuses `eth_estimateGas`: cancel. The network has no method that sends or signs.
@@ -280,8 +285,8 @@ Run these steps on the computer that runs the services.
 35. Same wallet, fresh browser data (story 3): clear this site's data (in Chrome: the icon left of the address →
     Site settings → Delete data), and reload. Fill the Config again (step 10) and Save. The page connects to
     MetaMask by itself, because MetaMask keeps the site connected: the button reads Connected and the top right shows
-    A's short address. If the button reads Connect wallet, press it. Paste the token's contract address and press Use
-    token. Sign the token-key request. "Your token account" is the same id as before, and the row shows 97500.
+    A's short address. If the button reads Connect wallet, press it. Press UmbraCFT-A's Use token. Sign the token-key
+    request. "Your token account" is the same id as before, and the row shows 0.0975.
 
 ## Record the end values
 
@@ -319,7 +324,7 @@ Run these steps on the computer that runs the services.
 |---|---|---|---|
 | SC-001: one Passport account is created on Preprod from MetaMask, every transaction accepted, every fee paid by the relay | Step 14 ends with 15 transactions accepted; step 15 lists them | 15 tx ids; time of step 14; relay DUST in steps 11 and 15 | |
 | SC-002: one shielded deposit and one MetaMask-approved withdrawal are accepted, and the relay wallet's balance changes by the amounts sent | Step 18's `walletAfter` is 5 lower; after step 20 the relay holds 3 fewer than in step 11 | deposit tx id; send and change tx ids; token type; relay balance in steps 11, 18 and 21 | |
-| SC-003: one token deployed, and one register, mint, claim and send accepted, with keys from the same MetaMask address | Steps 22 to 29: A reads 97500, B reads 2500 incoming; step 35 finds the same account id | deploy (2) and A's register, mint, claim and send tx ids; B's register tx id; contract address | |
+| SC-003: on a standard token, one register, mint, sweep (Claim) and transfer (Send) accepted on Preprod, with keys from the same MetaMask address; the page deploys no contract other than the Passport account | Steps 22 to 29: A reads 0.0975 UmbraCFT-A (97,500 base units), B 0.0025 incoming (2,500); step 35 finds the same account id | A's register, mint, claim and send tx ids; B's register tx id; UmbraCFT-A's contract address | |
 | SC-004: MetaMask on the custom network shows the same amounts as the page | Step 33 | MetaMask's two amounts; the page's two amounts | |
 | SC-005: the MetaMask addresses hold no ETH and send no Ethereum transaction | The ETH table below: balance and nonce unchanged on every network | the ETH table | |
 

@@ -59,8 +59,8 @@ export function hex32(byte: string): string {
 }
 
 // Fixed values for story 4: one CFT account and one Passport account of the same MetaMask address.
-// The kinds name the pinned builds: cft-client at 1e801e1 and Passport pull request 188 at c20d05d.
-export const CFT_KIND = 'cft-1e801e1';
+// The kinds name the pinned builds: UmbraCft at 5442686 and Passport pull request 188 at c20d05d.
+export const CFT_KIND = 'cft-5442686';
 export const PASSPORT_KIND = 'passport-c20d05d';
 export const ALICE = '0xa11ce00000000000000000000000000000000001';
 export const BOB = '0xb0b0000000000000000000000000000000000002';

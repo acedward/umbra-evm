@@ -4,7 +4,7 @@
 //
 // Settings (environment):
 //   PASSPORT_DIR     the Passport build (circuit files, and the compiled contract for the Node side)
-//   CFT_DIR          the CftToken build (its circuit files are served under /zk/cft/ when set)
+//   CFT_DIR          the UmbraCft build (its circuit files are served under /zk/cft/ when set)
 //   PAGE_HOST_DIST   the built page (default page/dist)
 //   CHROMIUM_PATH    a Chromium or headless-shell binary (default: Playwright's headless shell, else /usr/bin/chromium)
 //   E2E_SECRETS_ENV_FILE  a KEY=value file whose mnemonics and project ids must never appear in what the page sends

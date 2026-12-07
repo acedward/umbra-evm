@@ -1,8 +1,8 @@
 # umbra-evm
 
-A web page where a MetaMask user opens a Midnight Passport account, holds shielded tokens in it, and deploys and uses
-a confidential fungible token, on Midnight Preprod. MetaMask only signs: a relay pays every fee, and the balances are
-read back in MetaMask through an Ethereum JSON-RPC.
+A web page where a MetaMask user opens a Midnight Passport account, holds shielded tokens in it, and uses the
+network's standard confidential fungible tokens, on Midnight Preprod. MetaMask only signs: a relay pays every fee,
+and the balances are read back in MetaMask through an Ethereum JSON-RPC.
 
 | Part | Folder | What it does |
 |---|---|---|

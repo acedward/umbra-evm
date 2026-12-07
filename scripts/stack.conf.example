@@ -14,9 +14,9 @@ STACK_DIR=/absolute/path/to/stack-run
 SECRETS_FILE=/absolute/path/to/secrets.env
 RELAY_MNEMONIC_VAR=RELAY_MNEMONIC
 
-# The Passport build and the CftToken build, each compiled with its proving keys.
+# The Passport build and the UmbraCft build (umbra-cft/), each compiled with its proving keys.
 PASSPORT_DIR=/absolute/path/to/passport
-CFT_DIR=/absolute/path/to/cft-client
+CFT_DIR=/absolute/path/to/umbra-cft
 
 # The built page (the folder `PAGE_DIST=<folder> npm run build` wrote).
 PAGE_DIST=/absolute/path/to/page-dist

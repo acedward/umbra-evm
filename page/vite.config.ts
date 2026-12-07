@@ -1,6 +1,6 @@
 // The page's build. The compiled Passport contract comes from the build `.passport-managed` links to
-// (`npm run passport:link -- <passport build>`), the compiled CftToken from the build `.cft-managed` links to
-// (`npm run cft:link -- <CftToken build>`); each integrity manifest's SHA-256 is pinned into the page, so the zk-config
+// (`npm run passport:link -- <passport build>`), the compiled UmbraCft from the build `.cft-managed` links to
+// (`npm run cft:link -- <UmbraCft build>`); each integrity manifest's SHA-256 is pinned into the page, so the zk-config
 // provider refuses circuit files of any other build. The bundle goes to `dist/`, or to `PAGE_DIST` when set (the
 // page's host reads it from `PAGE_HOST_DIST`).
 

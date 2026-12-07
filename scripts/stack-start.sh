@@ -31,7 +31,7 @@ node -e 'process.exit(require("fs").statSync(process.argv[1]).mode & 0o077 ? 1 :
   die "SECRETS_FILE can be read by other users; run: chmod 600 $SECRETS_FILE"
 [ -f "$PAGE_DIST/index.html" ] || die "PAGE_DIST: no built page at $PAGE_DIST (build it: see docs/runbook.md)"
 [ -d "$PASSPORT_DIR/contract/contracts/managed/account" ] || die "PASSPORT_DIR: no compiled account contract under $PASSPORT_DIR"
-[ -d "$CFT_DIR/contract/managed" ] || die "CFT_DIR: no compiled CftToken under $CFT_DIR"
+[ -d "$CFT_DIR/contract/managed" ] || die "CFT_DIR: no compiled UmbraCft under $CFT_DIR"
 for pkg in relay mock-umbradb page; do
   [ -d "$REPO/$pkg/node_modules" ] || die "$pkg has no node_modules: run npm ci in $REPO/$pkg"
 done

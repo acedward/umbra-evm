@@ -11,7 +11,7 @@ import './styles.css';
 import { bytesToHex } from '../vendor/passport/src/wallet/hex.js';
 import { CftSession } from './cft.ts';
 import { formatAmount, parseAmount } from './cft/amounts.ts';
-import { fieldsProblem } from './cft/mip0018.ts';
+import { standardTokens } from './cft/standard-tokens.ts';
 import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
 import { CREATION_TXS, holdsAccount, PageError, Session, short, tokenName, tokenSymbol, type DeploymentRecord, type Holding } from './passport.ts';
@@ -28,7 +28,7 @@ import {
   type Settings,
 } from './settings.ts';
 import { $, block, copyButton, drawBalances, drawReceive, setBusy, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
-import { CFT_KIND, PASSPORT_KIND, UmbraDb } from './umbradb.ts';
+import { CFT_KIND, PASSPORT_KIND, tokenFieldsProblem, UmbraDb } from './umbradb.ts';
 
 let settings: Settings = loadSettings();
 let session: Session | undefined;
@@ -264,7 +264,7 @@ async function readBalances(op: RunningOp, i: number, changed: string[] = []): P
     } else if (s.record) unsent.push('inbox not readable');
     const t = c.token;
     if (t && c.registered) {
-      const problem = fieldsProblem(t);
+      const problem = tokenFieldsProblem(t);
       if (c.spendable === null || c.pending === null) unsent.push(`${t.symbol} amount unreadable`);
       else if (problem) unsent.push(`${t.symbol}: ${problem}`);
       else {
@@ -514,15 +514,42 @@ function drawCft(): void {
   if (!c) return;
   $('cftCard').hidden = false;
   const t = c.token;
-  $('cftNone').hidden = t !== undefined;
   $('cftSome').hidden = t === undefined;
+  drawStandardTokens(t?.address);
   if (!t) return;
   $('cftTok').textContent = `${t.name} · ${t.symbol} · ${t.decimals} decimals`;
   $('cftAddrShown').textContent = t.address;
   $('cftAcct').textContent = c.accountId ?? 'shown after the token-key request';
-  $('cftMinter').textContent = c.isMinter ? 'you' : t.minter;
   $('bRegister').hidden = c.registered;
-  $('fMint').hidden = !(c.isMinter && c.registered);
+  // Anyone may mint a standard token: every registered account sees Mint.
+  $('fMint').hidden = !c.registered;
+}
+
+/** The network's standard tokens, each with Use token; the one in use is marked instead. */
+function drawStandardTokens(inUse: string | undefined): void {
+  const list = $('cftStandard');
+  const tokens = standardTokens(settings.networkId);
+  $('cftNoStandard').hidden = tokens.length > 0;
+  $('cftNoStandard').textContent = `The network "${settings.networkId}" has no standard tokens: use a token by its contract address.`;
+  list.replaceChildren(...tokens.map((tok) => {
+    const li = document.createElement('li');
+    li.dataset.address = tok.address;
+    const name = document.createElement('b');
+    name.textContent = tok.name;
+    const detail = document.createElement('span');
+    detail.className = 'hint';
+    detail.textContent = `${tok.symbol} · ${tok.decimals} decimals`;
+    const address = document.createElement('code');
+    address.textContent = tok.address;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'act';
+    button.textContent = tok.address === inUse ? 'In use' : 'Use token';
+    block(button, tok.address === inUse);
+    button.onclick = () => useToken(tok.address);
+    li.append(name, detail, address, button);
+    return li;
+  }));
 }
 
 function cftFail(message: string): void {
@@ -530,43 +557,26 @@ function cftFail(message: string): void {
   $('cftErr').hidden = false;
 }
 
-$('fDeploy').addEventListener('submit', (e) => {
-  e.preventDefault();
-  $('cftErr').hidden = true;
-  const decimals = input('cftDecimals').value.trim() || '0';
-  if (!/^\d{1,2}$/.test(decimals)) return cftFail('Decimals are a whole number from 0 to 18.');
-  const fields = { name: input('cftName').value.trim(), symbol: input('cftSymbol').value.trim(), decimals: Number(decimals) };
-  const problem = fieldsProblem(fields);
-  if (problem) return cftFail(problem);
-  void run(async (ctx) => {
-    const op = startOp(`Deploy ${fields.symbol}`, [
-      { title: 'Sign the token-key request', note: 'once per wallet and network' },
-      { title: 'Deploy the token', note: 'you are its only minter' },
-      { title: 'Publish its name, symbol and decimals', note: 'publishMetadata: a MIP-0018 event' },
-    ]);
-    ctx.current = op;
-    await connect();
-    const t = await cft!.deploy(fields, op);
-    await showAccount([t.address]);
-    op.finish(`${t.symbol} deployed at ${short(t.address)}. Register next. Show the steps`);
-  }, 'cftErr');
-});
-
-$('fUseToken').addEventListener('submit', (e) => {
-  e.preventDefault();
+/** Use token: a standard token's address or the one typed in the address field. */
+function useToken(address: string): void {
   void run(async (ctx) => {
     const op = startOp('Use a confidential token', [
-      { title: 'Read the token', note: 'name, symbol, decimals and minter from the chain' },
+      { title: 'Read the token', note: 'name, symbol and decimals from the chain; the contract must be of this build' },
       { title: 'Sign the token-key request', note: 'once per wallet and network' },
       { title: 'Read balances' },
       { title: 'Send the amounts to UmbraDB' },
     ]);
     ctx.current = op;
     await connect();
-    const t = await cft!.use(input('cftAddr').value, op);
+    const t = await cft!.use(address, op);
     await readBalances(op, 2, [t.address]);
     op.finish(`Using ${t.symbol}${cft!.registered ? '' : '. Register next'}. Show the steps`);
   }, 'cftErr');
+}
+
+$('fUseToken').addEventListener('submit', (e) => {
+  e.preventDefault();
+  useToken(input('cftAddr').value);
 });
 
 $('bRegister').onclick = () => run(async (ctx) => {

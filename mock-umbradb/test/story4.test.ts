@@ -61,7 +61,7 @@ describe('story 4: balances in MetaMask through the JSON-RPC', () => {
     assert.equal(registered.status, 201);
     assert.deepEqual(registered.json, {
       created: true,
-      registration: { kind: CFT_KIND, version: '1e801e1', contractAddress: CFT_CONTRACT, evmAddress: ALICE },
+      registration: { kind: CFT_KIND, version: '5442686', contractAddress: CFT_CONTRACT, evmAddress: ALICE },
     });
     const posted = await post(mock, '/mock/amounts', CFT_AMOUNTS);
     assert.equal(posted.status, 200);

@@ -62,7 +62,8 @@ test('a new Passport account, which holds nothing yet, registers and posts an em
   assert.deepEqual(await umbra.listTokens(stub.address), []);
 });
 
-test('registers a confidential token account as cft-1e801e1 with one amount and no token type', async () => {
+test('registers a confidential token account as cft-5442686 with one amount and no token type', async () => {
+  assert.equal(CFT_KIND, 'cft-5442686', 'the commit that adds the UmbraCft contract');
   const stub = StubWallet.random();
   const umbra = new UmbraDb(mock.url, memoryStore());
   const token = 'cf'.repeat(32);

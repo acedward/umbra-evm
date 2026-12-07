@@ -151,7 +151,7 @@ describe('registration kind: cft-<version> or passport-<version>', () => {
 
   it('accepts a release version or a commit, and answers the version it keeps with the registration', async () => {
     const accepted: Array<[string, string]> = [
-      ['cft-1e801e1', '1e801e1'], // a short commit: cft-client's pinned build
+      ['cft-5442686', '5442686'], // a short commit: the commit that adds UmbraCft
       ['passport-c20d05d', 'c20d05d'], // a short commit: Passport pull request 188
       ['passport-c20d05dc58ba50d862eddefd9f937e7fe394a120', 'c20d05dc58ba50d862eddefd9f937e7fe394a120'], // 40 hex
       ['cft-0.4.0-alpha.5', '0.4.0-alpha.5'], // a release version with a pre-release
@@ -174,8 +174,8 @@ describe('registration kind: cft-<version> or passport-<version>', () => {
       ['passport-', 'no version'],
       ['cft-latest', 'a word, not a version'],
       ['erc20-1', 'another family'],
-      ['cft1e801e1', 'no dash'],
-      ['CFT-1e801e1', 'an upper-case family'],
+      ['cft5442686', 'no dash'],
+      ['CFT-5442686', 'an upper-case family'],
       ['cft-C20D05D', 'an upper-case commit: refused, since git writes commits in lower case'],
       ['cft-C20d05d', 'a mixed-case commit'],
       ['cft-c20d05', 'a commit of 6 characters'],
@@ -207,7 +207,7 @@ describe('registration kind: cft-<version> or passport-<version>', () => {
     assert.equal((await post(mock, '/registrations', ['cft-v0.4.0-alpha.5', CFT_CONTRACT, CFT_VIEWING_KEY, key, BOB])).status, 201);
     const token = tokenAddress(CFT_CONTRACT, null);
     const balance = async () => BigInt((await rpc(mock, key, 'eth_call', [{ to: token, data: balanceOfData(BOB) }, 'latest'])).result);
-    assert.equal((await post(mock, '/mock/amounts', { ...CFT_AMOUNTS, kind: 'cft-1e801e1' })).status, 200);
+    assert.equal((await post(mock, '/mock/amounts', { ...CFT_AMOUNTS, kind: 'cft-5442686' })).status, 200);
     assert.equal(await balance(), 0n, 'amounts posted under another version');
     assert.equal((await post(mock, '/mock/amounts', { ...CFT_AMOUNTS, kind: 'cft-v0.4.0-alpha.5' })).status, 200);
     assert.equal(await balance(), 97500n);

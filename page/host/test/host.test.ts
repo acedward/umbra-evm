@@ -179,7 +179,7 @@ test('serves only the circuit files the zk-config provider asks for', async () =
   assert.ok(host.counts.zkFiles >= 4);
 });
 
-test('serves the CftToken build\'s circuit files under /zk/cft/, and none without CFT_DIR', async () => {
+test('serves the UmbraCft build\'s circuit files under /zk/cft/, and none without CFT_DIR', async () => {
   const prover = await get('/zk/cft/keys/transfer.prover');
   assert.equal(prover.status, 200);
   assert.equal(prover.body.length, 2048);

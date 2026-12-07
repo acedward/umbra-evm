@@ -1,4 +1,4 @@
-// The page's host: serves the built page and the circuit files of the Passport account and of the CftToken contract,
+// The page's host: serves the built page and the circuit files of the Passport account and of the UmbraCft token contract,
 // and forwards the page's indexer reads to the upstream indexer, adding the host's Blockfrost project id. Loopback
 // only, no runtime dependency.
 //
@@ -6,7 +6,7 @@
 //   GET  /zk/account/keys/<id>.prover   circuit files for midnight-js's FetchZkConfigProvider; also
 //        /zk/account/keys/<id>.verifier, /zk/account/zkir/<id>.bzkir and the integrity manifest
 //        /zk/account/compiler/contract-manifest.json, /zk/account/compiler/contract-info.json
-//   GET  /zk/cft/…                      the same files of the CftToken build (CFT_DIR); 404 without one
+//   GET  /zk/cft/…                      the same files of the UmbraCft build (CFT_DIR); 404 without one
 //   POST /indexer (GET with a query)    -> the upstream GraphQL endpoint (?project_id=<key> added)
 //   GET  /indexer/ws (Upgrade)          -> the upstream subscription endpoint (?project_id=<key> added), byte for byte
 //   GET  /host/status                   request counts; never the key

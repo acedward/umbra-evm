@@ -2,13 +2,13 @@
 
 export class InputError extends Error {}
 
-/** `cft`: the cft-client wrapper over OpenZeppelin's ConfidentialFungibleToken. `passport`: the Passport account. */
+/** `cft`: a confidential token on OpenZeppelin's ConfidentialFungibleToken (UmbraCft). `passport`: the Passport account. */
 export type KindFamily = 'cft' | 'passport';
 
 /**
  * A registration's kind, `<family>-<version>`, kept as written. The version names the contract build, so the real
  * module can pick its decoder: a release version (`0.4.0-alpha.5`, `v1.2.3`, Passport's `v15`) or a commit (7 to 40
- * lower-case hex characters, e.g. `passport-c20d05d`, `cft-1e801e1`). The mock does not check that the build exists.
+ * lower-case hex characters, e.g. `passport-c20d05d`, `cft-5442686`). The mock does not check that the build exists.
  */
 export type Kind = `${KindFamily}-${string}`;
 

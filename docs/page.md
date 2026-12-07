@@ -8,28 +8,27 @@ to Blockfrost's Midnight indexer with the host's own project id. The project id 
 
 - Node 24 or later. The host's TypeScript runs directly.
 - A Passport build compiled with its proving keys: see `passport-port/README.md`. Its folder is `PASSPORT_DIR` below.
-- A CftToken build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
+- An UmbraCft build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
 - A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see `relay/README.md`.
 - The user's proof server: see `docs/proof-server.md`.
 - For the EVM wallet card, an UmbraDB JSON-RPC; `mock-umbradb/` is a stand-in.
 
-## The CftToken build
+## The UmbraCft build
 
-The confidential token is `CftToken` from [cft-client](https://github.com/SundaeSwap-finance/cft-client) at commit
-`1e801e1f500ffeb70d41a5da53ac3de256825da8`: OpenZeppelin's `ConfidentialFungibleToken` (0.4.0-alpha.5) with one
-minter and a `publishMetadata` circuit for MIP-0018 metadata. The page drives the compiled contract and contains none
-of cft-client's code. Compile it with Compact 0.36.1 (`compact update 0.36.1`), the version the page's packages
+The confidential token is UmbraCft, in this repository's `umbra-cft/` (see its README): OpenZeppelin's
+`ConfidentialFungibleToken` (0.4.0-alpha.5) with an open mint and MIP-0018 metadata. The page uses tokens of this
+build and deploys none. Compile it with Compact 0.36.1 (`compact update 0.36.1`), the version the page's packages
 run:
 
 ```sh
-git clone https://github.com/SundaeSwap-finance/cft-client.git <CFT_DIR>
-cd <CFT_DIR>
-git checkout 1e801e1f500ffeb70d41a5da53ac3de256825da8
+cd umbra-cft
 npm ci
-compact compile +0.36.1 contract/CftToken.compact contract/managed
+npm run compile
 ```
 
-The proving keys take about 365 MB; `publishMetadata`'s is the largest (180 MB).
+`<CFT_DIR>` is then the `umbra-cft` folder. The proving keys take about 365 MB; `publishMetadata`'s is the largest
+(180 MB). The page proves `register`, `mint`, `sweep` and `transfer`; midnight-js checks every circuit's verifier key
+against the deployed token, so the build keeps all six.
 
 ## Build
 
@@ -42,7 +41,8 @@ PAGE_DIST=<output folder> npm run build
 ```
 
 `passport:link` points `page/.passport-managed` at the Passport build's compiled contract, and `cft:link` points
-`page/.cft-managed` at the CftToken build's `contract/managed` after checking its compiler version and circuits. The
+`page/.cft-managed` at the UmbraCft build's `contract/managed` after checking that it is UmbraCft, its compiler
+version and its circuits. The
 build pins the SHA-256 of each contract's integrity manifest into the page, so the page refuses circuit files from any
 other build. The bundle goes to `page/dist/`, or to `PAGE_DIST` when set.
 
@@ -55,7 +55,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | Variable | Default | Meaning |
 |---|---|---|
 | `PASSPORT_DIR` | none | The Passport build; the host serves `contract/contracts/managed/account/` under `/zk/account/` |
-| `CFT_DIR` | none | The CftToken build; the host serves `contract/managed/` under `/zk/cft/`. Without it the page cannot deploy or use a confidential token |
+| `CFT_DIR` | none | The UmbraCft build; the host serves `contract/managed/` under `/zk/cft/`. Without it the page cannot use a confidential token |
 | `PAGE_HOST_DIST` | `page/dist` | The built page |
 | `PAGE_HOST_PORT` | `8080` | The port |
 | `PAGE_HOST_ADDRESS` | `127.0.0.1` | A loopback address (127.x.x.x or ::1) |
@@ -80,24 +80,29 @@ PAGE_HOST_INDEXER_HTTP=http://127.0.0.1:8088/api/v4/graphql PAGE_HOST_INDEXER_WS
 
 ## The confidential token
 
-The page holds one confidential token at a time for each MetaMask address and network. Its first token action asks
-MetaMask for one signature, the token-key request; the page derives the token account's two secrets from it, so the
-same wallet gets the same account in any browser. Every token transaction is built in the page, proved by the user's
-proof server and paid by the relay; MetaMask signs nothing else.
+The page uses one confidential token at a time for each MetaMask address and network: one of the network's standard
+tokens, which the Confidential token card lists (on Preprod UmbraCFT-A, 6 decimals, and UmbraCFT-B, 18 decimals;
+their addresses are in `umbra-cft/README.md`), or another token of the UmbraCft build by its contract address. The
+page deploys no token. Its first token action asks MetaMask for one signature, the token-key request; the page
+derives the token account's two secrets from it, so the same wallet gets the same account in any browser. Every token
+transaction is built in the page, proved by the user's proof server and paid by the relay; MetaMask signs nothing
+else.
 
 | Action | What happens on chain |
 |---|---|
-| Deploy token | The contract, with the user's token account as its only minter, then `publishMetadata` with the name, symbol and decimals as a MIP-0018 event |
-| Use token | Nothing: the page reads the token's name, symbol, decimals and minter |
+| Use token | Nothing: the page checks that the contract is of the UmbraCft build (every circuit's verifier key) and reads its name, symbol and decimals |
 | Register | `register`: the account id and its encryption key; an account must be registered to hold the token |
-| Mint (minter only) | `mint` to a registered account id (the user's own when left empty) |
+| Mint | `mint` to a registered account id (the user's own when left empty); any registered account may mint any amount |
 | Claim | `sweep`: the incoming amount becomes spendable |
 | Send | `transfer` to a registered account id; it arrives as the recipient's incoming amount |
 
-Amounts on chain are encrypted. The page reads them with the account's key; it finds amounts up to 2^32 base units,
-and cannot spend a balance above that. With UmbraDB set, the page registers the account as kind `cft-1e801e1` with
-its viewing key (the ElGamal secret scalar, 32 bytes little-endian): it reads the amounts and cannot spend them. The
-amount it posts is the spendable plus the incoming amount.
+The page shows and takes amounts in the token's unit: 100,000 base units of UmbraCFT-A are 0.1. Amounts on chain are
+encrypted. The page reads them with the account's key: it finds an amount up to 2^32 base units by search, and a
+larger one only when it equals the amount last read in this browser or a sum of the account's credit memos. With 18
+decimals (UmbraCFT-B), 2^32 base units are about 0.0000000043. The page cannot spend a balance it cannot read. With
+UmbraDB set, the page registers the account as kind `cft-5442686` (the commit that adds `umbra-cft/`) with its viewing
+key (the ElGamal secret scalar, 32 bytes little-endian): it reads the amounts and cannot spend them. The amount it
+posts is the spendable plus the incoming amount, in base units, with the token's decimals.
 
 ## Config
 
@@ -115,12 +120,13 @@ Create account otherwise.
 ## Tests
 
 ```sh
-PASSPORT_DIR=<PASSPORT_DIR> CFT_CLIENT_DIR=<CFT_DIR> npm test                                  # host and page modules, in Node
+PASSPORT_DIR=<PASSPORT_DIR> CFT_CLIENT_DIR=<cft-client checkout> npm test                      # host and page modules, in Node
 PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> npm run test:e2e   # the built page in Chromium
 ```
 
-With `CFT_CLIENT_DIR` set to the cft-client checkout, the Node tests also compare the page's token reading and its
-metadata payload with cft-client's own code; without it those tests are skipped.
+With `CFT_CLIENT_DIR` set to a checkout of [cft-client](https://github.com/SundaeSwap-finance/cft-client), the Node
+tests also compare the page's token reading with cft-client's own reader of OpenZeppelin's token state; without it
+that test is skipped.
 
 The Node tests also run the repository-text check, `node scripts/check-repo-text.mjs` from the repository root. It
 fails when a tracked file refers to a planning document instead of stating what the code does, and prints each such
@@ -129,8 +135,9 @@ line. Its header lists what it looks for.
 The browser tests use Playwright's headless Chromium, or the binary in `CHROMIUM_PATH`. MetaMask is an EIP-1193 stub
 with a software key. Three of the browser test files run only when asked, with the settings their headers list:
 `test/e2e/preprod-restore.test.ts` (`E2E_PREPROD=1`, read-only, on Preprod), `test/e2e/proving.test.ts`
-(`E2E_PROVING=1`; it creates accounts and moves tokens) and `test/e2e/cft.test.ts` (`E2E_PROVING=1` with `CFT_DIR`
-and `CFT_CLIENT_DIR`; it deploys a confidential token, registers two accounts, mints, claims and sends). The second
+(`E2E_PROVING=1`; it creates accounts and moves tokens) and `test/e2e/cft.test.ts` (`E2E_PROVING=1` with `CFT_DIR`;
+it uses the network's first standard token, or on a network without one an UmbraCft token it deploys from Node, then
+registers two accounts, mints, claims and sends). The second
 uses `test/deposit/deposit-shielded.ts`, a test
 script in which a funded Midnight wallet deposits a shielded token into a Passport account; with `PASSPORT_DIR` set,
 `npm run test:deposit:build -- <folder>` bundles it against the Passport build's own packages.

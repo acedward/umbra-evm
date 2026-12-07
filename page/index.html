@@ -122,25 +122,11 @@
       <!-- Confidential token -->
       <section class="card" id="cftCard" hidden>
         <h3>Confidential token</h3>
-        <div id="cftNone">
-          <p>Deploy a confidential token with you as its only minter, or use one by its contract address. Your EVM wallet signs one token-key request; the amounts on chain are encrypted, and only your keys read yours.</p>
-          <form class="rowf" id="fDeploy" style="margin-top:14px">
-            <label for="cftName" style="flex:1">name<input id="cftName" class="wide" style="width:100%" spellcheck="false" autocomplete="off" placeholder="Test Dollar"></label>
-            <label for="cftSymbol">symbol<input id="cftSymbol" spellcheck="false" autocomplete="off" placeholder="TUSD"></label>
-            <label for="cftDecimals">decimals<input id="cftDecimals" inputmode="numeric" autocomplete="off" value="0"></label>
-            <button class="act" id="bDeploy" type="submit">Deploy token</button>
-          </form>
-          <form class="rowf" id="fUseToken" style="margin-top:10px">
-            <label for="cftAddr" style="flex:1">token contract address<input id="cftAddr" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
-            <button class="act" id="bUseToken" type="submit">Use token</button>
-          </form>
-        </div>
         <div id="cftSome" hidden>
           <dl class="kv">
             <dt>Token</dt><dd id="cftTok"></dd>
             <dt>Contract address</dt><dd id="cftAddrShown"></dd>
             <dt>Your token account</dt><dd id="cftAcct"></dd>
-            <dt>Minter</dt><dd id="cftMinter"></dd>
           </dl>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
             <button class="act" id="bRegister" type="button">Register</button>
@@ -149,6 +135,15 @@
             <label for="mintAmt">amount<input id="mintAmt" inputmode="decimal" autocomplete="off"></label>
             <label for="mintTo" style="flex:1">to a token account id (empty: yours)<input id="mintTo" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
             <button class="act" id="bMint" type="submit">Mint</button>
+          </form>
+        </div>
+        <div id="cftChoose">
+          <p>Use one of the network's standard tokens, or another token of the same build by its contract address. Anyone may mint them. Your EVM wallet signs one token-key request; the amounts on chain are encrypted, and only your keys read yours.</p>
+          <ul class="std-tokens" id="cftStandard"></ul>
+          <p class="hint" id="cftNoStandard" hidden></p>
+          <form class="rowf" id="fUseToken" style="margin-top:10px">
+            <label for="cftAddr" style="flex:1">token contract address<input id="cftAddr" class="wide" style="width:100%" spellcheck="false" autocomplete="off"></label>
+            <button class="act" id="bUseToken" type="submit">Use token</button>
           </form>
         </div>
         <p class="err" id="cftErr" hidden style="margin-top:12px"></p>

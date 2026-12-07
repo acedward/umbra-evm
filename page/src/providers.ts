@@ -1,4 +1,4 @@
-// midnight-js providers for the page's two contracts in the browser, the Passport account and the CftToken:
+// midnight-js providers for the page's two contracts in the browser, the Passport account and the UmbraCft token:
 //
 //   zk config      the page host's `/zk/account/` or `/zk/cft/` (circuit files of the builds the page was built with;
 //                  each manifest's SHA-256 is pinned at build time, so files of another build are refused)

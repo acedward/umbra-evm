@@ -1,7 +1,7 @@
 // The mock UmbraDB: an API key, the registrations, the amounts the page reads from the chain, and the two EVM wallet
 // actions that show them in MetaMask (add the network, watch the tokens). The page registers its Passport account as
 // `passport-c20d05d` (the Passport source commit whose ledger layout the account has) and its confidential token
-// account as `cft-1e801e1` (the cft-client commit whose CftToken contract the page deploys).
+// account as `cft-5442686` (the commit that adds the UmbraCft contract, `umbra-cft/`, whose tokens the page uses).
 
 import {
   addEthereumChainParams,
@@ -15,8 +15,19 @@ import { logged } from './log.ts';
 import type { PageStore } from './storage.ts';
 
 export const PASSPORT_KIND = 'passport-c20d05d';
-export const CFT_KIND = 'cft-1e801e1';
+export const CFT_KIND = 'cft-5442686';
 export type RegistrationKind = typeof PASSPORT_KIND | typeof CFT_KIND;
+
+/**
+ * Why UmbraDB and MetaMask cannot show a token with these fields (`wallet_watchAsset` takes a symbol of 2 to 11
+ * characters and 0 to 36 decimals), or undefined when they can.
+ */
+export function tokenFieldsProblem(t: { name: string; symbol: string; decimals: number }): string | undefined {
+  if (t.name.length < 1 || t.name.length > 64) return 'its name is not 1 to 64 characters';
+  if (t.symbol.length < 2 || t.symbol.length > 11) return 'its symbol is not 2 to 11 characters';
+  if (!Number.isInteger(t.decimals) || t.decimals < 0 || t.decimals > 36) return 'its decimals are not 0 to 36';
+  return undefined;
+}
 
 export interface PrivateToken {
   address: string;
