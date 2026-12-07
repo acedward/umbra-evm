@@ -30,7 +30,7 @@ import { memoryPrivateStateProvider } from './memory-private-state.ts';
 
 (globalThis as { WebSocket?: unknown }).WebSocket = WebSocket;
 
-/** A client key pair the relay never sees the secret of (the page derives its own, FR-006). */
+/** A client key pair the relay never sees the secret of (the page derives its own). */
 export function clientKeys() {
   const seed = new Uint8Array(32);
   globalThis.crypto.getRandomValues(seed);

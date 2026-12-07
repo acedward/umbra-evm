@@ -1,4 +1,4 @@
-// The relay's HTTP interface (FR-010 to FR-015):
+// The relay's HTTP interface:
 //   POST /balance  {"tx": hex of a proved, unbound transaction, "ttl"?: ISO time}  → {"tx": hex of the finalized one, …}
 //   POST /submit   {"tx": hex of a finalized transaction}                          → {"txId": …}
 //   POST /relay    {"tx": hex of a proved, unbound transaction, "ttl"?: ISO time}  → {"txId": …, …}
@@ -14,7 +14,7 @@ import { indexerCounts } from './indexer-counter.ts';
 import { errorText, log } from './log.ts';
 import { RelayError, type RelayWallet } from './wallet.ts';
 
-/** Promise-chain mutex: the relay balances one transaction at a time (FR-012). */
+/** Promise-chain mutex: the relay balances one transaction at a time. */
 class SerialQueue {
   #tail: Promise<unknown> = Promise.resolve();
   #waiting = 0;

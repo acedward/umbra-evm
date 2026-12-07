@@ -71,7 +71,7 @@ function intSetting<F extends number | undefined>(env: Env, name: string, fallba
   return n;
 }
 
-/** Only loopback addresses: the relay is never reachable from another machine directly (FR-015). */
+/** Only loopback addresses: the relay is never reachable from another machine directly. */
 export function loopbackHost(value: string | undefined): '127.0.0.1' | '::1' {
   const v = (value ?? '127.0.0.1').trim();
   if (v === '127.0.0.1' || v === 'localhost') return '127.0.0.1';

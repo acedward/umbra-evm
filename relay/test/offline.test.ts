@@ -31,7 +31,7 @@ const BASE = {
   RELAY_STATE_DIR: '/nonexistent-relay-state',
 };
 
-describe('the relay listens on loopback only (FR-015)', () => {
+describe('the relay listens on loopback only', () => {
   it('accepts 127.0.0.1, ::1 and localhost', () => {
     assert.equal(loopbackHost(undefined), '127.0.0.1');
     assert.equal(loopbackHost('127.0.0.1'), '127.0.0.1');
@@ -55,7 +55,7 @@ describe('the relay listens on loopback only (FR-015)', () => {
   }
 });
 
-describe('the relay mnemonic (FR-014)', () => {
+describe('the relay mnemonic', () => {
   it('takes a BIP-39 phrase: seed = mnemonicToSeedSync(words, "")', () => {
     const words = generateMnemonic(english, 256);
     assert.deepEqual(seedFromSecret(words), mnemonicToSeedSync(words, ''));

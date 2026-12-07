@@ -44,13 +44,14 @@ test('planted planning references fail the check, each with its file and line; n
   const question = `Q${11}`;
   const role = `${'coordi'}nator`;
   const decision = `${'decis'}ion-${4}`;
+  const requirement = `${'FR'}-${15}`;
   const plain = {
     'package-lock.json': '{ "integrity": "sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==" }\n',
     'page/vendor/passport/src/wallet/recovery.ts': `// the interim incumbent; [CRYPTO-MEMO ${'Q'}5] fixes the final requirements.\n`,
     'src/a.ts': 'export const a = 1; // P-256 and p256 are curves\n',
   };
   const clean = repoWith(plain);
-  const planted = repoWith({ ...plain, 'src/b.ts': `const b = 2;\n// Added in ${step}, see ${question} in the ${role}'s notes.\n/** The ${decision} tuple. */\n` });
+  const planted = repoWith({ ...plain, 'src/b.ts': `const b = 2;\n// Added in ${step}, see ${question} in the ${role}'s notes.\n/** The ${decision} tuple. */\n// Loopback only (${requirement}).\n` });
   try {
     const ok = check(clean);
     assert.equal(ok.status, 0, ok.out);
@@ -58,7 +59,8 @@ test('planted planning references fail the check, each with its file and line; n
     assert.equal(bad.status, 1, bad.out);
     assert.match(bad.out, new RegExp(`^src/b\\.ts:2: \\[plan step, question number, ${role}\\] // Added in ${step.replace('.', '\\.')}`, 'm'));
     assert.match(bad.out, /^src\/b\.ts:3: \[spec decision\] \/\*\* The /m);
-    assert.equal(bad.out.split('\n').filter((l) => /^\S+:\d+: /.test(l)).length, 2, 'only the planted lines');
+    assert.match(bad.out, /^src\/b\.ts:4: \[spec requirement\] \/\/ Loopback only /m);
+    assert.equal(bad.out.split('\n').filter((l) => /^\S+:\d+: /.test(l)).length, 3, 'only the planted lines');
   } finally {
     rmSync(clean, { recursive: true, force: true });
     rmSync(planted, { recursive: true, force: true });

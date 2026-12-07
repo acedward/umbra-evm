@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fails when a tracked file cites a planning document instead of stating what the code does: a plan step (the letter
-// P and a number, as in a step list), a question number (the letter Q and a number), a numbered spec decision, a
-// sub-plan, a questions file or a coordinator. The page's test suite runs it.
+// P and a number, as in a step list), a question number (the letter Q and a number), a numbered spec decision, a spec
+// requirement number (FR and a number), a sub-plan, a questions file or a coordinator. The page's test suite runs it.
 //
 //   node scripts/check-repo-text.mjs [repository root]
 //
@@ -19,6 +19,7 @@ const PATTERNS = [
   { name: 'plan step', re: /\bP\d+(?:\.\d+)?\b/ },
   { name: 'question number', re: /\bQ\d+\b/ },
   { name: 'spec decision', re: /\bdecisions?[- ]\d+\b/i },
+  { name: 'spec requirement', re: /\bFR-\d+\b/ },
   { name: 'sub-plan', re: /\bsub-?plans?\b/i },
   { name: 'questions file', re: /\bquestions? files?\b/i },
   { name: 'coordinator', re: /\bcoordinators?\b/i },
@@ -66,7 +67,7 @@ for (const file of files) {
   hits.push(...hitsIn(file, bytes.toString('utf8')));
 }
 if (hits.length) {
-  process.stdout.write(`${hits.join('\n')}\n${hits.length} lines cite a plan step, a question, a spec decision, a sub-plan, a questions file or a coordinator; state what the code does instead.\n`);
+  process.stdout.write(`${hits.join('\n')}\n${hits.length} lines cite a plan step, a question, a spec decision or requirement, a sub-plan, a questions file or a coordinator; state what the code does instead.\n`);
   process.exit(1);
 }
 process.stdout.write(`repository text: ${read} tracked files, no planning references\n`);
