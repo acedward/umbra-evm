@@ -108,18 +108,49 @@ export function startOp(title: string, labels: Step[]): RunningOp {
 
 const TICK = '<span class="tick" role="img" aria-label="Shielded"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
 
-/** The balances table: one row per token type the account holds. */
-export function drawBalances(holdings: Holding[], opts: { busy: boolean; watched: boolean; inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[] }): void {
+/** The confidential token's row, as the page shows it. */
+export interface TokenRow {
+  symbol: string;
+  detail: string;
+  /** The spendable amount, as shown. */
+  amount: string;
+  /** The incoming amount line under it, if any. */
+  incoming?: string;
+  changed: boolean;
+  /** Whether Send is shown (a registered account), and whether it can send now. */
+  sendShown: boolean;
+  canSend: boolean;
+  canClaim: boolean;
+  onSend(): void;
+  onClaim(): void;
+}
+
+function actionButton(text: string, disabled: boolean, onclick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = 'act';
+  b.type = 'button';
+  b.textContent = text;
+  b.disabled = disabled;
+  b.onclick = onclick;
+  return b;
+}
+
+function messageRow(text: string): void {
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td colspan="5"><small></small></td>';
+  tr.querySelector('small')!.textContent = text;
+  $('rows').appendChild(tr);
+}
+
+/**
+ * The balances table: one row per token type the Passport account holds (`holdings`, undefined without an account),
+ * then the confidential token's row.
+ */
+export function drawBalances(holdings: Holding[] | undefined, opts: { busy: boolean; watched: boolean; inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; token?: TokenRow }): void {
   $('rows').innerHTML = '';
-  if (!opts.inboxReadable) {
-    $('rows').innerHTML = '<tr><td colspan="5"><small>This account\'s inbox key was not made from your wallet, so this page cannot read what it holds.</small></td></tr>';
-    return;
-  }
-  if (holdings.length === 0) {
-    $('rows').innerHTML = '<tr><td colspan="5"><small>No coins yet. Press Receive to see where to send them.</small></td></tr>';
-    return;
-  }
-  for (const h of holdings) {
+  if (holdings && !opts.inboxReadable) messageRow('This account\'s inbox key was not made from your wallet, so this page cannot read what it holds.');
+  else if (holdings && holdings.length === 0) messageRow('No coins yet. Press Receive to see where to send them.');
+  for (const h of opts.inboxReadable ? holdings ?? [] : []) {
     const tr = document.createElement('tr');
     tr.innerHTML = '<td><b></b><small></small></td><td>Passport account</td><td class="shd"></td><td class="amt"></td><td class="do"></td>';
     const [nameCell, , shieldCell, amountCell, actionCell] = Array.from(tr.children) as HTMLElement[];
@@ -132,15 +163,24 @@ export function drawBalances(holdings: Holding[], opts: { busy: boolean; watched
     shieldCell!.innerHTML = TICK;
     amountCell!.textContent = h.balance.toString();
     if (opts.changed?.includes(h.colorHex)) amountCell!.classList.add('flash');
-    const send = document.createElement('button');
-    send.className = 'act';
-    send.type = 'button';
-    send.textContent = 'Send';
-    send.disabled = opts.busy || h.balance === 0n;
-    send.onclick = () => opts.onSend(h);
-    actionCell!.appendChild(send);
+    actionCell!.appendChild(actionButton('Send', opts.busy || h.balance === 0n, () => opts.onSend(h)));
     $('rows').appendChild(tr);
   }
+  const t = opts.token;
+  if (!t) return;
+  const tr = document.createElement('tr');
+  tr.className = 'cft';
+  tr.innerHTML = '<td><b></b><small></small></td><td>Confidential token account</td><td class="shd"></td><td class="amt"><span class="v"></span><small></small></td><td class="do"></td>';
+  const [nameCell, , shieldCell, amountCell, actionCell] = Array.from(tr.children) as HTMLElement[];
+  nameCell!.querySelector('b')!.textContent = t.symbol;
+  nameCell!.querySelector('small')!.textContent = t.detail;
+  shieldCell!.innerHTML = TICK;
+  amountCell!.querySelector('.v')!.textContent = t.amount;
+  amountCell!.querySelector('small')!.textContent = t.incoming ?? '';
+  if (t.changed) amountCell!.classList.add('flash');
+  if (t.canClaim) actionCell!.appendChild(actionButton('Claim', opts.busy, t.onClaim));
+  if (t.sendShown) actionCell!.appendChild(actionButton('Send', opts.busy || !t.canSend, t.onSend));
+  $('rows').appendChild(tr);
 }
 
 export interface ReceiveItem {

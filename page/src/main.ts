@@ -9,15 +9,20 @@ import '@fontsource/instrument-sans/600.css';
 import './styles.css';
 
 import { bytesToHex } from '../vendor/passport/src/wallet/hex.js';
+import { CftSession } from './cft.ts';
+import { formatAmount, parseAmount } from './cft/amounts.ts';
+import { fieldsProblem } from './cft/mip0018.ts';
 import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
 import { CREATION_TXS, PageError, Session, short, tokenName, tokenSymbol, type DeploymentRecord, type Holding } from './passport.ts';
 import { loadSettings, proofServerCommand, relayToken, saveSettings, setRelayToken, type Settings } from './settings.ts';
-import { $, copyButton, drawBalances, drawReceive, startOp, type RunningOp } from './ui.ts';
-import { UmbraDb } from './umbradb.ts';
+import { $, copyButton, drawBalances, drawReceive, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
+import { CFT_KIND, PASSPORT_KIND, UmbraDb } from './umbradb.ts';
 
 let settings: Settings = loadSettings();
 let session: Session | undefined;
+/** The confidential token of the connected address, opened with the session. */
+let cft: CftSession | undefined;
 let busy = false;
 let watched = false;
 let networkAdded = false;
@@ -61,14 +66,14 @@ $('opDockerCopy').replaceWith(Object.assign(copyButton(() => $('opDockerLine').t
 
 function lock(on: boolean): void {
   busy = on;
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#start button, #balances button, #sendCard button, #evmCard button, #connect')) b.disabled = on;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#start button, #balances button, #sendCard button, #cftCard button, #evmCard button, #connect')) b.disabled = on;
   if (!on && session) $<HTMLButtonElement>('connect').disabled = true;
 }
 
 /** Runs one operation; its error goes on the operation card (or `fallback` when there is none). */
 async function run(work: (op: { current?: RunningOp }) => Promise<void>, fallback = 'startErr'): Promise<void> {
   if (busy) return;
-  for (const id of ['startErr', 'actErr']) $(id).hidden = true;
+  for (const id of ['startErr', 'actErr', 'cftErr']) $(id).hidden = true;
   lock(true);
   const ctx: { current?: RunningOp } = {};
   try {
@@ -98,12 +103,14 @@ async function connect(): Promise<Session> {
   if (session) return session;
   const provider = wallet();
   session = await Session.open(provider, settings);
+  cft = await CftSession.open(session.store, session.wallet, settings);
   provider.on?.('accountsChanged', () => location.reload());
   $('who').textContent = short(session.evm);
   $('who').hidden = false;
   $('connect').textContent = 'Connected';
-  if (session.account) await showAccount();
-  else await showEarlierAttempt();
+  drawCft();
+  if (!session.account) await showEarlierAttempt();
+  if (session.account || cft.token) await showAccount();
   return session;
 }
 
@@ -120,24 +127,26 @@ function earlierText(d: DeploymentRecord): string {
   return `An earlier attempt stopped after ${d.submitted.length} of ${CREATION_TXS} transactions${where}${why}. Create account deploys a new account; the earlier one is left as it is.`;
 }
 
+/** The balances card, with or without a Passport account (a confidential token alone shows it too). */
 async function showAccount(changed: string[] = []): Promise<void> {
   const s = session!;
-  $('start').hidden = true;
+  $('start').hidden = s.record !== undefined;
   $('balances').hidden = false;
   $('evmCard').hidden = false;
-  $('acct').textContent = s.record!.address;
+  $('acct').textContent = s.record?.address ?? 'none yet';
   $('evm').textContent = s.evm;
   const umbra = umbraDb();
   $('rpc').textContent = umbra ? umbra.rpcUrl(await umbra.apiKey()) : 'set UmbraDB in Config';
   drawTable(changed);
-  const pending = await s.pendingChange();
+  drawCft();
+  const pending = s.record ? await s.pendingChange() : undefined;
   $('changeNotice').hidden = !pending;
   if (pending) $('changeText').textContent = `A change coin of ${pending.value} ${tokenSymbol(pending.colorHex)} is not recorded in your account's inbox yet. Until it is, it cannot be spent.`;
 }
 
 function drawTable(changed: string[] = []): void {
   if (!session) return;
-  drawBalances(session.holdings, { busy, watched, inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed });
+  drawBalances(session.record ? session.holdings : undefined, { busy, watched, inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, token: tokenRow(changed) });
   $('netStatus').textContent = !networkAdded
     ? 'Add the UmbraDB network to your wallet, then watch your private tokens there.'
     : watched ? 'Your wallet has the network and shows these tokens.' : 'The network is in your wallet. Watch the tokens to see their balances there.';
@@ -147,21 +156,83 @@ function umbraDb(): UmbraDb | undefined {
   return settings.umbraUrl && session ? new UmbraDb(settings.umbraUrl, session.store) : undefined;
 }
 
-/** Reads the holdings from the chain and, with UmbraDB set, posts them there (step `i`, and `i + 1` for UmbraDB). */
+/** The confidential token's amounts as text: "975" or "975 + 25 incoming". */
+function tokenAmounts(c: CftSession): string {
+  const t = c.token!;
+  if (!c.registered) return 'not registered';
+  const spendable = c.spendable === null ? 'unreadable' : formatAmount(c.spendable, t.decimals);
+  const incoming = c.pending === null ? ' + an unreadable incoming amount' : c.pending > 0n ? ` + ${formatAmount(c.pending, t.decimals)} incoming` : '';
+  return `${spendable} ${t.symbol}${incoming}`;
+}
+
+function tokenRow(changed: string[]): TokenRow | undefined {
+  const c = cft;
+  const t = c?.token;
+  if (!c || !t) return undefined;
+  return {
+    symbol: t.symbol,
+    detail: `${t.name} · ${short(t.address)}${c.registered ? '' : ' · not registered'}${watched && c.registered ? ' · in wallet' : ''}`,
+    amount: !c.registered ? '—' : c.spendable === null ? 'unreadable' : formatAmount(c.spendable, t.decimals),
+    incoming: !c.registered ? undefined : c.pending === null ? 'incoming unreadable' : c.pending > 0n ? `+ ${formatAmount(c.pending, t.decimals)} incoming` : undefined,
+    changed: changed.includes(t.address),
+    sendShown: c.registered,
+    canSend: (c.spendable ?? 0n) > 0n,
+    canClaim: c.registered && (c.pending ?? 0n) > 0n,
+    onSend: openTokenSend,
+    onClaim: () => void claim(),
+  };
+}
+
+/**
+ * Reads the balances from the chain (the Passport account's, the confidential token account's) and, with UmbraDB set,
+ * posts them there: step `i`, and `i + 1` for UmbraDB.
+ */
 async function readBalances(op: RunningOp, i: number, changed: string[] = []): Promise<void> {
   const s = session!;
+  const c = cft!;
   op.state(i, 'reading', 'reading');
-  const holdings = await s.readHoldings();
-  op.note(i, `${holdings.length} token ${holdings.length === 1 ? 'type' : 'types'}, ${holdings.reduce((n, h) => n + h.coins.filter((c) => !c.spent).length, 0)} unspent coins`);
+  const read: string[] = [];
+  let holdings: Holding[] = [];
+  if (s.account) {
+    holdings = await s.readHoldings();
+    read.push(`${holdings.length} token ${holdings.length === 1 ? 'type' : 'types'}, ${holdings.reduce((n, h) => n + h.coins.filter((x) => !x.spent).length, 0)} unspent coins`);
+  }
+  if (c.token && c.secrets) {
+    await c.read();
+    read.push(tokenAmounts(c));
+  }
+  op.note(i, read.join(' · ') || 'nothing to read yet');
   op.done(i, 'read');
   const umbra = umbraDb();
-  if (!umbra || !s.record?.inboxReadable) op.skip(i + 1, umbra ? 'inbox not readable' : 'no UmbraDB set');
-  else {
+  const sent: string[] = [];
+  const unsent: string[] = [];
+  if (umbra) {
     op.state(i + 1, 'reading', 'sending');
-    await umbra.register(s.record.address, bytesToHex(s.enc!.secretKey), s.evm);
-    await umbra.postAmounts(s.record.address, bytesToHex(s.enc!.secretKey), holdings.map((h: Holding) => ({
-      tokenType: h.colorHex, amount: h.balance.toString(), name: tokenName(h.colorHex), symbol: tokenSymbol(h.colorHex), decimals: 0,
-    })));
+    if (s.record?.inboxReadable) {
+      await umbra.register(PASSPORT_KIND, s.record.address, bytesToHex(s.enc!.secretKey), s.evm);
+      await umbra.postAmounts(PASSPORT_KIND, s.record.address, bytesToHex(s.enc!.secretKey), holdings.map((h: Holding) => ({
+        tokenType: h.colorHex, amount: h.balance.toString(), name: tokenName(h.colorHex), symbol: tokenSymbol(h.colorHex), decimals: 0,
+      })));
+      sent.push('Passport account');
+    } else if (s.record) unsent.push('inbox not readable');
+    const t = c.token;
+    if (t && c.registered) {
+      const problem = fieldsProblem(t);
+      if (c.spendable === null || c.pending === null) unsent.push(`${t.symbol} amount unreadable`);
+      else if (problem) unsent.push(`${t.symbol}: ${problem}`);
+      else {
+        await umbra.register(CFT_KIND, t.address, c.viewingKey(), s.evm);
+        await umbra.postAmounts(CFT_KIND, t.address, c.viewingKey(), [{
+          tokenType: null, amount: (c.spendable + c.pending).toString(), name: t.name, symbol: t.symbol, decimals: t.decimals,
+        }]);
+        sent.push(t.symbol);
+      }
+    }
+  }
+  if (!umbra) op.skip(i + 1, 'no UmbraDB set');
+  else if (sent.length === 0) op.skip(i + 1, unsent.join(' · ') || 'nothing to send yet');
+  else {
+    op.note(i + 1, [...sent, ...unsent].join(' · '));
     op.done(i + 1, 'sent');
   }
   await showAccount(changed);
@@ -230,34 +301,53 @@ $('bRefresh').onclick = () => run(async (ctx) => {
   op.finish('Balances read. Show the steps');
 }, 'actErr');
 
-// Send: the form for the token whose Send was pressed.
-let sending: Holding | undefined;
-function openSend(h: Holding): void {
-  sending = h;
+// Send: the form for the row whose Send was pressed (a Passport token type, or the confidential token).
+let sending: { holding: Holding } | { token: true } | undefined;
+
+function showSendCard(title: string, hint: string, toLabel: string, decimals: number): void {
   $('actErr').hidden = true;
   $('receiveCard').hidden = true;
-  const largest = h.coins.filter((c) => !c.spent && c.mtIndex !== undefined).reduce((m, c) => (BigInt(c.value) > m ? BigInt(c.value) : m), 0n);
-  $('sendTitle').textContent = `Send ${tokenSymbol(h.colorHex)}`;
-  $('sendHint').textContent = `You can send up to ${largest} ${tokenSymbol(h.colorHex)} in one payment (one coin pays). Your EVM wallet approves the payment, and a second request keeps the change; the relay pays the fee.`;
+  $('sendTitle').textContent = title;
+  $('sendHint').textContent = hint;
+  $('sendToLabel').textContent = toLabel;
+  input('sendAmt').inputMode = decimals > 0 ? 'decimal' : 'numeric';
   input('sendTo').value = '';
   input('sendAmt').value = '';
   $('sendCard').hidden = false;
   $('sendCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   input('sendAmt').focus();
 }
+
+function openSend(h: Holding): void {
+  sending = { holding: h };
+  const largest = h.coins.filter((c) => !c.spent && c.mtIndex !== undefined).reduce((m, c) => (BigInt(c.value) > m ? BigInt(c.value) : m), 0n);
+  showSendCard(`Send ${tokenSymbol(h.colorHex)}`,
+    `You can send up to ${largest} ${tokenSymbol(h.colorHex)} in one payment (one coin pays). Your EVM wallet approves the payment, and a second request keeps the change; the relay pays the fee.`,
+    'to a Midnight shielded address', 0);
+}
+
+function openTokenSend(): void {
+  const c = cft!;
+  const t = c.token!;
+  sending = { token: true };
+  showSendCard(`Send ${t.symbol}`,
+    `You can send up to ${formatAmount(c.spendable ?? 0n, t.decimals)} ${t.symbol}. The recipient's token account must be registered with ${t.symbol}; the amount arrives as their incoming amount, which they claim. Your wallet signs nothing; the relay pays the fee.`,
+    'to a token account id', t.decimals);
+}
 $('sendCancel').onclick = () => {
   $('sendCard').hidden = true;
 };
 $('fSend').addEventListener('submit', (e) => {
   e.preventDefault();
-  const h = sending;
-  if (!h || !session) return;
+  if (!sending || !session) return;
   const text = input('sendAmt').value.trim();
   const to = input('sendTo').value.trim();
   const fail = (m: string) => {
     $('actErr').textContent = m;
     $('actErr').hidden = false;
   };
+  if ('token' in sending) return sendToken(text, to, fail);
+  const h = sending.holding;
   if (!/^[1-9][0-9]*$/.test(text)) return fail('Enter a whole amount above zero.');
   if (!to) return fail('Enter the Midnight shielded address that receives the payment.');
   const amount = BigInt(text);
@@ -279,6 +369,42 @@ $('fSend').addEventListener('submit', (e) => {
   }, 'actErr');
 });
 
+function sendToken(text: string, to: string, fail: (m: string) => void): void {
+  const t = cft!.token!;
+  const amount = parseAmount(text, t.decimals);
+  if (amount === undefined) return fail(t.decimals ? `Enter an amount above zero with at most ${t.decimals} decimals.` : 'Enter a whole amount above zero.');
+  if (!to) return fail('Enter the token account id that receives the amount.');
+  $('sendCard').hidden = true;
+  void run(async (ctx) => {
+    const op = startOp(`Send ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
+      { title: 'Send from your token account', note: 'transfer' },
+      { title: 'Read balances' },
+      { title: 'Send the amounts to UmbraDB' },
+    ]);
+    ctx.current = op;
+    await cft!.transfer(to, amount, op);
+    await readBalances(op, 1, [t.address]);
+    op.finish('Amount sent: it waits as the recipient\'s incoming amount. Show the steps');
+  }, 'actErr');
+}
+
+/** Claim: the incoming amount becomes spendable (`sweep`). */
+function claim(): Promise<void> {
+  return run(async (ctx) => {
+    const c = cft!;
+    const t = c.token!;
+    const op = startOp(`Claim ${formatAmount(c.pending ?? 0n, t.decimals)} ${t.symbol}`, [
+      { title: 'Claim the incoming amount', note: 'sweep' },
+      { title: 'Read balances' },
+      { title: 'Send the amounts to UmbraDB' },
+    ]);
+    ctx.current = op;
+    await c.sweep(op);
+    await readBalances(op, 1, [t.address]);
+    op.finish('Incoming amount claimed. Show the steps');
+  }, 'actErr');
+}
+
 $('bChange').onclick = () => run(async (ctx) => {
   const op = startOp('Record the change coin', [
     { title: 'Wallet approves keeping the change' },
@@ -294,11 +420,26 @@ $('bChange').onclick = () => run(async (ctx) => {
 
 $('bReceive').onclick = () => {
   const s = session!;
-  drawReceive([
-    { color: 'var(--sky)', title: 'Passport account address', value: s.record!.address, hint: 'For shielded tokens. The sender deposits into your Passport account (deposit_shielded).' },
-    { color: 'var(--sun)', title: 'Account encryption key', value: s.enc ? bytesToHex(s.enc.publicKey) : '', hint: 'The sender seals the deposit\'s inbox entry to this key, so only this page (and the viewing key you give UmbraDB) can read it.' },
-    { color: 'var(--lime)', title: 'EVM wallet', value: s.evm, hint: 'Controls your account and shows your balances. It does not receive Midnight tokens.' },
-  ]);
+  const items: ReceiveItem[] = [];
+  const text: string[] = [];
+  if (s.record) {
+    text.push('For shielded tokens, give the sender your Passport account address and the account\'s encryption key.');
+    items.push(
+      { color: 'var(--sky)', title: 'Passport account address', value: s.record.address, hint: 'For shielded tokens. The sender deposits into your Passport account (deposit_shielded).' },
+      { color: 'var(--sun)', title: 'Account encryption key', value: s.enc ? bytesToHex(s.enc.publicKey) : '', hint: 'The sender seals the deposit\'s inbox entry to this key, so only this page (and the viewing key you give UmbraDB) can read it.' },
+    );
+  }
+  const t = cft?.token;
+  if (t && cft!.accountId) {
+    text.push(`For ${t.symbol}, give the sender your token account id.`);
+    items.push({
+      color: 'var(--pink)', title: 'Confidential token account', value: cft!.accountId,
+      hint: `For ${t.symbol} and every confidential token you register with. What is sent arrives as your incoming amount; Claim makes it spendable.`,
+    });
+  }
+  items.push({ color: 'var(--lime)', title: 'EVM wallet', value: s.evm, hint: 'Controls your accounts and shows your balances. It does not receive Midnight tokens.' });
+  $('receiveText').textContent = text.join(' ');
+  drawReceive(items);
   $('sendCard').hidden = true;
   $('receiveCard').hidden = false;
   $('receiveCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -306,6 +447,101 @@ $('bReceive').onclick = () => {
 $('receiveClose').onclick = () => {
   $('receiveCard').hidden = true;
 };
+
+// ── Confidential token ─────────────────────────────────────────────────────
+
+function drawCft(): void {
+  const c = cft;
+  if (!c) return;
+  $('cftCard').hidden = false;
+  const t = c.token;
+  $('cftNone').hidden = t !== undefined;
+  $('cftSome').hidden = t === undefined;
+  if (!t) return;
+  $('cftTok').textContent = `${t.name} · ${t.symbol} · ${t.decimals} decimals`;
+  $('cftAddrShown').textContent = t.address;
+  $('cftAcct').textContent = c.accountId ?? 'shown after the token-key request';
+  $('cftMinter').textContent = c.isMinter ? 'you' : t.minter;
+  $('bRegister').hidden = c.registered;
+  $('fMint').hidden = !(c.isMinter && c.registered);
+}
+
+function cftFail(message: string): void {
+  $('cftErr').textContent = message;
+  $('cftErr').hidden = false;
+}
+
+$('fDeploy').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('cftErr').hidden = true;
+  const decimals = input('cftDecimals').value.trim() || '0';
+  if (!/^\d{1,2}$/.test(decimals)) return cftFail('Decimals are a whole number from 0 to 18.');
+  const fields = { name: input('cftName').value.trim(), symbol: input('cftSymbol').value.trim(), decimals: Number(decimals) };
+  const problem = fieldsProblem(fields);
+  if (problem) return cftFail(problem);
+  void run(async (ctx) => {
+    const op = startOp(`Deploy ${fields.symbol}`, [
+      { title: 'Sign the token-key request', note: 'once per wallet and network' },
+      { title: 'Deploy the token', note: 'you are its only minter' },
+      { title: 'Publish its name, symbol and decimals', note: 'publishMetadata: a MIP-0018 event' },
+    ]);
+    ctx.current = op;
+    await connect();
+    const t = await cft!.deploy(fields, op);
+    await showAccount([t.address]);
+    op.finish(`${t.symbol} deployed at ${short(t.address)}. Register next. Show the steps`);
+  }, 'cftErr');
+});
+
+$('fUseToken').addEventListener('submit', (e) => {
+  e.preventDefault();
+  void run(async (ctx) => {
+    const op = startOp('Use a confidential token', [
+      { title: 'Read the token', note: 'name, symbol, decimals and minter from the chain' },
+      { title: 'Sign the token-key request', note: 'once per wallet and network' },
+      { title: 'Read balances' },
+      { title: 'Send the amounts to UmbraDB' },
+    ]);
+    ctx.current = op;
+    await connect();
+    const t = await cft!.use(input('cftAddr').value, op);
+    await readBalances(op, 2, [t.address]);
+    op.finish(`Using ${t.symbol}${cft!.registered ? '' : '. Register next'}. Show the steps`);
+  }, 'cftErr');
+});
+
+$('bRegister').onclick = () => run(async (ctx) => {
+  const t = cft!.token!;
+  const op = startOp(`Register with ${t.symbol}`, [
+    { title: 'Register your token account', note: 'register: your account id and encryption key' },
+    { title: 'Read balances' },
+    { title: 'Send the amounts to UmbraDB' },
+  ]);
+  ctx.current = op;
+  await cft!.register(op);
+  await readBalances(op, 1, [t.address]);
+  op.finish(`Registered with ${t.symbol}. Show the steps`);
+}, 'cftErr');
+
+$('fMint').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('cftErr').hidden = true;
+  const t = cft!.token!;
+  const amount = parseAmount(input('mintAmt').value, t.decimals);
+  if (amount === undefined) return cftFail(t.decimals ? `Enter an amount above zero with at most ${t.decimals} decimals.` : 'Enter a whole amount above zero.');
+  const to = input('mintTo').value;
+  void run(async (ctx) => {
+    const op = startOp(`Mint ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
+      { title: 'Mint', note: 'mint: it arrives as the recipient\'s incoming amount' },
+      { title: 'Read balances' },
+      { title: 'Send the amounts to UmbraDB' },
+    ]);
+    ctx.current = op;
+    await cft!.mint(amount, to, op);
+    await readBalances(op, 1, [t.address]);
+    op.finish(`Minted ${formatAmount(amount, t.decimals)} ${t.symbol}. Show the steps`);
+  }, 'cftErr');
+});
 
 $('bNetwork').onclick = () => run(async (ctx) => {
   const umbra = umbraDb();

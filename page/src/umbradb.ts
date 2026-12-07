@@ -1,6 +1,7 @@
-// The mock UmbraDB: an API key, the account's registration, the amounts the page reads from the chain, and the two
-// EVM wallet actions that show them in MetaMask (add the network, watch the tokens). The page registers its Passport
-// account as `passport-c20d05d`: the Passport source commit whose ledger layout the account has.
+// The mock UmbraDB: an API key, the registrations, the amounts the page reads from the chain, and the two EVM wallet
+// actions that show them in MetaMask (add the network, watch the tokens). The page registers its Passport account as
+// `passport-c20d05d` (the Passport source commit whose ledger layout the account has) and its confidential token
+// account as `cft-1e801e1` (the cft-client commit whose CftToken contract the page deploys).
 
 import {
   addEthereumChainParams,
@@ -14,6 +15,8 @@ import { logged } from './log.ts';
 import type { PageStore } from './storage.ts';
 
 export const PASSPORT_KIND = 'passport-c20d05d';
+export const CFT_KIND = 'cft-1e801e1';
+export type RegistrationKind = typeof PASSPORT_KIND | typeof CFT_KIND;
 
 export interface PrivateToken {
   address: string;
@@ -27,7 +30,8 @@ export interface PrivateToken {
 }
 
 export interface AmountEntry {
-  tokenType: string;
+  /** The Passport token type; null for a CFT account, which holds one token. */
+  tokenType: string | null;
   amount: string;
   name: string;
   symbol: string;
@@ -69,20 +73,20 @@ export class UmbraDb {
   }
 
   /** The registration `[kind, contract address, viewing key, api key, evm address]`, once per account. */
-  async register(contractAddress: string, viewingKeyHex: string, evmAddress: string): Promise<void> {
+  async register(kind: RegistrationKind, contractAddress: string, viewingKeyHex: string, evmAddress: string): Promise<void> {
     const apiKey = await this.apiKey();
     const r = (await this.record())!;
-    const id = `${PASSPORT_KIND}:${contractAddress}`;
+    const id = `${kind}:${contractAddress}`;
     if (r.registered.includes(id)) return;
-    await post(this.base, '/registrations', [PASSPORT_KIND, contractAddress, viewingKeyHex, apiKey, evmAddress],
-      [PASSPORT_KIND, contractAddress, '(viewing key)', '(api key)', evmAddress], 'registration');
+    await post(this.base, '/registrations', [kind, contractAddress, viewingKeyHex, apiKey, evmAddress],
+      [kind, contractAddress, '(viewing key)', '(api key)', evmAddress], 'registration');
     await this.store.setRecord('umbradb', { ...r, registered: [...r.registered, id] } satisfies UmbraRecord);
   }
 
-  /** The mock-only amounts route: what the page read from the chain, one entry per token type. */
-  async postAmounts(contractAddress: string, viewingKeyHex: string, tokens: AmountEntry[]): Promise<void> {
-    await post(this.base, '/mock/amounts', { kind: PASSPORT_KIND, contractAddress, viewingKey: viewingKeyHex, tokens },
-      { kind: PASSPORT_KIND, contractAddress, viewingKey: '(viewing key)', tokens }, 'amounts');
+  /** The mock-only amounts route: what the page read from the chain, one entry per token type (one for a CFT). */
+  async postAmounts(kind: RegistrationKind, contractAddress: string, viewingKeyHex: string, tokens: AmountEntry[]): Promise<void> {
+    await post(this.base, '/mock/amounts', { kind, contractAddress, viewingKey: viewingKeyHex, tokens },
+      { kind, contractAddress, viewingKey: '(viewing key)', tokens }, 'amounts');
   }
 
   rpcUrl(apiKey: string): string {

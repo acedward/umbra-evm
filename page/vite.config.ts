@@ -1,7 +1,8 @@
 // The page's build. The compiled Passport contract comes from the build `.passport-managed` links to
-// (`npm run passport:link -- <passport build>`); its integrity manifest's SHA-256 is pinned into the page, so the
-// zk-config provider refuses circuit files of any other build. The bundle goes to `dist/`, or to `PAGE_DIST` when set
-// (the page's host reads it from `PAGE_HOST_DIST`).
+// (`npm run passport:link -- <passport build>`), the compiled CftToken from the build `.cft-managed` links to
+// (`npm run cft:link -- <CftToken build>`); each integrity manifest's SHA-256 is pinned into the page, so the zk-config
+// provider refuses circuit files of any other build. The bundle goes to `dist/`, or to `PAGE_DIST` when set (the
+// page's host reads it from `PAGE_HOST_DIST`).
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -13,17 +14,22 @@ import wasm from 'vite-plugin-wasm';
 const here = dirname(fileURLToPath(import.meta.url));
 const managed = resolve(here, '.passport-managed');
 const manifest = readFileSync(resolve(managed, 'account', 'compiler', 'contract-manifest.json'));
+const cftManaged = resolve(here, '.cft-managed');
+const cftManifest = readFileSync(resolve(cftManaged, 'compiler', 'contract-manifest.json'));
+const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 export default defineConfig({
   root: here,
   // The build targets browsers with top-level await (esnext), which vite-plugin-wasm's output uses.
   plugins: [wasm()],
   define: {
-    __PASSPORT_MANIFEST_SHA256__: JSON.stringify(createHash('sha256').update(manifest).digest('hex')),
+    __PASSPORT_MANIFEST_SHA256__: JSON.stringify(sha256(manifest)),
+    __CFT_MANIFEST_SHA256__: JSON.stringify(sha256(cftManifest)),
   },
   resolve: {
     alias: {
       'passport-managed': managed,
+      'cft-managed': cftManaged,
       // midnight-js's indexer provider imports `{ WebSocket }` from isomorphic-ws, whose browser build has only a
       // default export.
       'isomorphic-ws': resolve(here, 'src', 'ws-shim.ts'),

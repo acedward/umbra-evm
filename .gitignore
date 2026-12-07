@@ -13,5 +13,5 @@ contracts/managed/
 .passport-managed
 # the deposit script's link to a Passport build's contract tree (page/test/deposit/build.mjs)
 .passport
-# the page's link to a CftToken build's compiled contract
+# the page's link to a CftToken build's compiled contract (page/scripts/link-cft.mjs)
 .cft-managed

@@ -1,7 +1,7 @@
-// midnight-js providers for the account contract in the browser:
+// midnight-js providers for the page's two contracts in the browser, the Passport account and the CftToken:
 //
-//   zk config      the page host's `/zk/account/` (circuit files of the Passport build the page was built with; the
-//                  manifest's SHA-256 is pinned at build time, so files of another build are refused)
+//   zk config      the page host's `/zk/account/` or `/zk/cft/` (circuit files of the builds the page was built with;
+//                  each manifest's SHA-256 is pinned at build time, so files of another build are refused)
 //   proofs         the user's proof server (a setting)
 //   public data    the indexer through the page's host (same origin; the host adds the key)
 //   wallet, submit the relay (`/balance`, `/submit`): it adds the DUST fee, signs, binds and submits
@@ -25,7 +25,13 @@ import { logCall, logged } from './log.ts';
 import { relayClient } from './relay-provider.ts';
 import { relayToken, type Settings } from './settings.ts';
 
-export const ZK_BASE = (): string => `${location.origin}/zk/account`;
+/** The two contracts whose circuit files the page's host serves. */
+export type ZkKind = 'account' | 'cft';
+
+/** The SHA-256 of the build's circuit manifest, pinned when the page was built. */
+const manifestSha256 = (kind: ZkKind): string => (kind === 'cft' ? __CFT_MANIFEST_SHA256__ : __PASSPORT_MANIFEST_SHA256__);
+
+export const zkBase = (kind: ZkKind): string => `${location.origin}/zk/${kind}`;
 
 /** What the running operation is proving, for the log. */
 let proving = 'transaction';
@@ -49,12 +55,12 @@ export function onTx(next: TxEvents): void {
 }
 
 /** The circuit files, fetched from the page's host and logged (prover keys are large). */
-export function zkConfigProvider(): FetchZkConfigProvider<string> {
-  return new FetchZkConfigProvider<string>(ZK_BASE(), {
-    expectedManifestHash: __PASSPORT_MANIFEST_SHA256__,
+export function zkConfigProvider(kind: ZkKind): FetchZkConfigProvider<string> {
+  return new FetchZkConfigProvider<string>(zkBase(kind), {
+    expectedManifestHash: manifestSha256(kind),
     // cross-fetch's browser fetch must be called on the window, not as the provider's method.
     fetchFunc: ((url: string, init?: RequestInit) => {
-      const path = new URL(String(url), location.href).pathname.replace(/^\/zk\/account\//, '');
+      const path = new URL(String(url), location.href).pathname.replace(/^\/zk\/(?:account|cft)\//, '');
       if (!/^keys\/.*\.prover$/.test(path)) return globalThis.fetch(url, init);
       const entry = logCall('proof', `page host · GET ${path}`);
       return globalThis.fetch(url, init).then(
@@ -74,7 +80,7 @@ export function zkConfigProvider(): FetchZkConfigProvider<string> {
 export function compiledAccount() {
   return CompiledContract.make('account', Contract).pipe(
     CompiledContract.withWitnesses(makeWitnesses() as never),
-    CompiledContract.withCompiledFileAssets(ZK_BASE()),
+    CompiledContract.withCompiledFileAssets(zkBase('account')),
   );
 }
 
@@ -84,8 +90,9 @@ export interface PageProviders {
   coinPublicKey: string;
 }
 
-export function pageProviders(settings: Settings, privateStateProvider: PrivateStateProvider): PageProviders {
-  const zk = zkConfigProvider();
+/** The providers for one contract: `kind` picks its circuit files. */
+export function pageProviders(settings: Settings, privateStateProvider: PrivateStateProvider, kind: ZkKind = 'account'): PageProviders {
+  const zk = zkConfigProvider(kind);
   const seed = new Uint8Array(32);
   globalThis.crypto.getRandomValues(seed);
   const keys = ledger.ZswapSecretKeys.fromSeed(seed);

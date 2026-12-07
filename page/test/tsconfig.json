@@ -7,6 +7,9 @@
     "paths": {
       "passport-managed/*": [
         "../.passport-managed/*"
+      ],
+      "cft-managed/*": [
+        "../.cft-managed/*"
       ]
     }
   },

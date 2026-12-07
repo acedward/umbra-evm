@@ -2,7 +2,7 @@
   "name": "umbra-evm-page",
   "version": "0.1.0",
   "private": true,
-  "description": "The dApp page: connects MetaMask, builds every Passport transaction in the browser, has the user's proof server prove it and the relay pay its fee; and the page's host",
+  "description": "The dApp page: connects MetaMask, builds every Passport and confidential-token transaction in the browser, has the user's proof server prove it and the relay pay its fee; and the page's host",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -17,6 +17,7 @@
     "test:deposit:check": "node test/deposit/build.mjs --check",
     "test:deposit:build": "node test/deposit/build.mjs",
     "passport:link": "node scripts/vendor-passport.mjs --link",
+    "cft:link": "node scripts/link-cft.mjs",
     "vendor:check": "node scripts/vendor-passport.mjs --check"
   },
   "dependencies": {

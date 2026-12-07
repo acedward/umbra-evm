@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { startMock, type RunningMock } from '../../../mock-umbradb/src/http.ts';
 import { CHAIN_ID_HEX } from '../../../mock-umbradb/src/network.ts';
 import type { PageStore } from '../../src/storage.ts';
-import { PASSPORT_KIND, UmbraDb } from '../../src/umbradb.ts';
+import { CFT_KIND, PASSPORT_KIND, UmbraDb } from '../../src/umbradb.ts';
 import { StubWallet } from '../evm-stub.ts';
 
 const CONTRACT = 'ab'.repeat(32);
@@ -35,9 +35,9 @@ test('issues one API key, registers the account once as passport-c20d05d, and po
   const key = await umbra.apiKey();
   assert.match(key, /^[0-9a-f]{64}$/);
   assert.equal(await umbra.apiKey(), key);
-  await umbra.register(CONTRACT, VIEWING_KEY, stub.address);
-  await umbra.register(CONTRACT, VIEWING_KEY, stub.address);
-  await umbra.postAmounts(CONTRACT, VIEWING_KEY, [{ tokenType: COLOR, amount: '5', name: 'Shielded 1a2b3c4d', symbol: 'S1A2B3C', decimals: 0 }]);
+  await umbra.register(PASSPORT_KIND, CONTRACT, VIEWING_KEY, stub.address);
+  await umbra.register(PASSPORT_KIND, CONTRACT, VIEWING_KEY, stub.address);
+  await umbra.postAmounts(PASSPORT_KIND, CONTRACT, VIEWING_KEY, [{ tokenType: COLOR, amount: '5', name: 'Shielded 1a2b3c4d', symbol: 'S1A2B3C', decimals: 0 }]);
   const tokens = await umbra.listTokens(stub.address);
   assert.equal(tokens.length, 1);
   assert.equal(tokens[0]!.kind, PASSPORT_KIND);
@@ -53,11 +53,27 @@ test('issues one API key, registers the account once as passport-c20d05d, and po
   assert.equal(BigInt(((await res.json()) as { result: string }).result), 5n);
 });
 
+test('registers a confidential token account as cft-1e801e1 with one amount and no token type', async () => {
+  const stub = StubWallet.random();
+  const umbra = new UmbraDb(mock.url, memoryStore());
+  const token = 'cf'.repeat(32);
+  await umbra.register(CFT_KIND, token, VIEWING_KEY, stub.address);
+  await umbra.postAmounts(CFT_KIND, token, VIEWING_KEY, [{ tokenType: null, amount: '100000', name: 'Test Dollar', symbol: 'TUSD', decimals: 2 }]);
+  const tokens = await umbra.listTokens(stub.address);
+  assert.deepEqual(tokens.map((t) => [t.kind, t.contractAddress, t.tokenType, t.symbol, t.decimals]), [[CFT_KIND, token, null, 'TUSD', 2]]);
+  const res = await fetch(umbra.rpcUrl(await umbra.apiKey()), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: tokens[0]!.address, data: `0x70a08231${'0'.repeat(24)}${stub.address.slice(2)}` }, 'latest'] }),
+  });
+  assert.equal(BigInt(((await res.json()) as { result: string }).result), 100_000n);
+});
+
 test('Add network and Watch tokens ask the wallet for exactly the three wallet actions, with the mock\'s parameters', async () => {
   const stub = StubWallet.random();
   const umbra = new UmbraDb(mock.url, memoryStore());
-  await umbra.register(CONTRACT, VIEWING_KEY, stub.address);
-  await umbra.postAmounts(CONTRACT, VIEWING_KEY, [
+  await umbra.register(PASSPORT_KIND, CONTRACT, VIEWING_KEY, stub.address);
+  await umbra.postAmounts(PASSPORT_KIND, CONTRACT, VIEWING_KEY, [
     { tokenType: COLOR, amount: '5', name: 'Shielded 1a2b3c4d', symbol: 'S1A2B3C', decimals: 0 },
     { tokenType: 'ee'.repeat(32), amount: '7', name: 'Shielded eeeeeeee', symbol: 'SEEEEEE', decimals: 0 },
   ]);

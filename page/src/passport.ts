@@ -133,7 +133,7 @@ export const tokenSymbol = (colorHex: string): string => `S${colorHex.slice(0, 6
 export const tokenName = (colorHex: string): string => `Shielded ${colorHex.slice(0, 8)}`;
 const siteOf = (colorHex: string): SiteAmount => ({ decimals: 0, symbol: tokenSymbol(colorHex) });
 
-function explain(e: unknown): Error {
+export function explain(e: unknown): Error {
   if (e instanceof PageError) return e;
   if (e instanceof WalletRejected) return new PageError('You rejected the request in your wallet. Nothing was proved or submitted.');
   const message = e instanceof Error ? e.message : String(e);
@@ -142,6 +142,20 @@ function explain(e: unknown): Error {
   }
   if (/refused before proving/.test(message)) return new PageError(`The signature came from another address than your connected one: ${message.replace(/^signer: /, '')}. Nothing was proved or submitted.`);
   return e instanceof Error ? e : new Error(message);
+}
+
+/** Stops before any signature when the relay or (for a proving operation) the proof server is not reachable. */
+export async function preflight(settings: Settings, needsProofs: boolean): Promise<void> {
+  if (!settings.relayUrl) throw new PageError('Set the relay in Config first.');
+  // The relay's wallet can be unsynced for a moment, for example just after it submits: wait up to a minute.
+  for (let waited = 0; (await relayStatus(settings)).synced !== true; waited += 2000) {
+    if (waited >= 60_000) throw new PageError('The relay\'s wallet is not synced yet. Try again in a minute.');
+    await new Promise((ok) => setTimeout(ok, 2000));
+  }
+  if (needsProofs && !(await proofServerAnswers(settings.proofServer))) {
+    const line = proofServerCommand(settings.proofServer);
+    throw new PageError(`Your proof server does not answer at ${settings.proofServer}. Start it with Docker, then try again:`, line);
+  }
 }
 
 /** A Midnight shielded address (`mn_shield-addr_<network>1…`) of `networkId`: its coin and encryption public keys, hex. */
@@ -237,18 +251,8 @@ export class Session {
     return CustodyAccount.connect(this.pp.providers, compiledAccount(), address, emptyCoinStore(this.enc?.secretKey));
   }
 
-  /** Stops before any signature when the relay or the proof server is not reachable. */
-  private async preflight(needsProofs: boolean): Promise<void> {
-    if (!this.settings.relayUrl) throw new PageError('Set the relay in Config first.');
-    // The relay's wallet can be unsynced for a moment, for example just after it submits: wait up to a minute.
-    for (let waited = 0; (await relayStatus(this.settings)).synced !== true; waited += 2000) {
-      if (waited >= 60_000) throw new PageError('The relay\'s wallet is not synced yet. Try again in a minute.');
-      await new Promise((ok) => setTimeout(ok, 2000));
-    }
-    if (needsProofs && !(await proofServerAnswers(this.settings.proofServer))) {
-      const line = proofServerCommand(this.settings.proofServer);
-      throw new PageError(`Your proof server does not answer at ${this.settings.proofServer}. Start it with Docker, then try again:`, line);
-    }
+  private preflight(needsProofs: boolean): Promise<void> {
+    return preflight(this.settings, needsProofs);
   }
 
   /** The two privacy-key signatures: the device (blind checked deterministic) and the account's X25519 key pair. */

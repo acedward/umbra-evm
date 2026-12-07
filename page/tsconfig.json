@@ -12,7 +12,8 @@
     "preserveSymlinks": true,
     "types": [],
     "paths": {
-      "passport-managed/*": ["./.passport-managed/*"]
+      "passport-managed/*": ["./.passport-managed/*"],
+      "cft-managed/*": ["./.cft-managed/*"]
     }
   },
   "include": ["src", "vendor/passport/src"]
