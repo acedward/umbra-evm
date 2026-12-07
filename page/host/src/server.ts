@@ -1,10 +1,12 @@
-// The page's host: serves the built page and the Passport circuit files, and forwards the page's indexer reads to the
-// upstream indexer, adding the host's Blockfrost project id. Loopback only, no runtime dependency.
+// The page's host: serves the built page and the circuit files of the Passport account and of the CftToken contract,
+// and forwards the page's indexer reads to the upstream indexer, adding the host's Blockfrost project id. Loopback
+// only, no runtime dependency.
 //
 //   GET  /, /assets/…                   the built page (dist/)
 //   GET  /zk/account/keys/<id>.prover   circuit files for midnight-js's FetchZkConfigProvider; also
 //        /zk/account/keys/<id>.verifier, /zk/account/zkir/<id>.bzkir and the integrity manifest
 //        /zk/account/compiler/contract-manifest.json, /zk/account/compiler/contract-info.json
+//   GET  /zk/cft/…                      the same files of the CftToken build (CFT_DIR); 404 without one
 //   POST /indexer (GET with a query)    -> the upstream GraphQL endpoint (?project_id=<key> added)
 //   GET  /indexer/ws (Upgrade)          -> the upstream subscription endpoint (?project_id=<key> added), byte for byte
 //   GET  /host/status                   request counts; never the key
@@ -41,7 +43,7 @@ export interface PageHost {
 
 const MAX_BODY = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 60_000;
-const CIRCUIT_FILE = /^\/zk\/account\/(keys\/[A-Za-z0-9_]+\.(?:prover|verifier)|zkir\/[A-Za-z0-9_]+\.bzkir|compiler\/contract-(?:manifest|info)\.json)$/;
+const CIRCUIT_FILE = /^\/zk\/(account|cft)\/(keys\/[A-Za-z0-9_]+\.(?:prover|verifier)|zkir\/[A-Za-z0-9_]+\.bzkir|compiler\/contract-(?:manifest|info)\.json)$/;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -118,8 +120,9 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(res, 405, 'method not allowed');
     if (url.pathname.startsWith('/zk/')) {
       const m = CIRCUIT_FILE.exec(url.pathname);
-      if (!m) return refuse(res, 404, 'not found');
-      const sent = sendFile(req, res, join(config.circuitDir, m[1]!), 'application/octet-stream', 'public, max-age=3600');
+      const dir = m?.[1] === 'cft' ? config.cftCircuitDir : config.circuitDir;
+      if (!m || !dir) return refuse(res, 404, 'not found');
+      const sent = sendFile(req, res, join(dir, m[2]!), 'application/octet-stream', 'public, max-age=3600');
       if (sent >= 0) {
         counts.zkFiles++;
         counts.zkBytes += sent;

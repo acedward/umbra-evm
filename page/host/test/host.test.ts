@@ -17,6 +17,8 @@ const root = mkdtempSync(join(tmpdir(), 'page-host-test-'));
 const dist = join(root, 'dist');
 const passport = join(root, 'passport');
 const circuits = join(passport, 'contract', 'contracts', 'managed', 'account');
+const cft = join(root, 'cft');
+const cftCircuits = join(cft, 'contract', 'managed');
 
 interface Seen { method: string; url: string; headers: IncomingMessage['headers']; body: string }
 const seenHttp: Seen[] = [];
@@ -67,6 +69,7 @@ function startUpstream(): Promise<void> {
 function config(): HostConfig {
   return loadConfig({
     PASSPORT_DIR: passport,
+    CFT_DIR: cft,
     PAGE_HOST_PORT: '0',
     PAGE_HOST_DIST: dist,
     PAGE_HOST_INDEXER_HTTP: `http://127.0.0.1:${upstreamPort}/api/v0`,
@@ -86,6 +89,12 @@ before(async () => {
   writeFileSync(join(circuits, 'zkir', 'withdraw_shielded_with_evm_k256.bzkir'), Buffer.alloc(32, 9));
   writeFileSync(join(circuits, 'compiler', 'contract-manifest.json'), '{}');
   writeFileSync(join(circuits, 'contract', 'index.js'), 'secret source');
+  for (const d of ['keys', 'zkir', 'compiler', 'contract']) mkdirSync(join(cftCircuits, d), { recursive: true });
+  writeFileSync(join(cftCircuits, 'keys', 'transfer.prover'), Buffer.alloc(2048, 5));
+  writeFileSync(join(cftCircuits, 'keys', 'transfer.verifier'), Buffer.alloc(16, 6));
+  writeFileSync(join(cftCircuits, 'zkir', 'transfer.bzkir'), Buffer.alloc(32, 4));
+  writeFileSync(join(cftCircuits, 'compiler', 'contract-manifest.json'), '{"cft":true}');
+  writeFileSync(join(cftCircuits, 'contract', 'index.js'), 'token source');
   await startUpstream();
   host = createPageHost(config(), (l) => logLines.push(l));
   await listen(host, config());
@@ -166,6 +175,31 @@ test('serves only the circuit files the zk-config provider asks for', async () =
   assert.equal((await get('/zk/account/keys/x.txt')).status, 404);
   assert.equal((await get('/zk/account/keys/../contract/index.js')).status, 404);
   assert.ok(host.counts.zkFiles >= 4);
+});
+
+test('serves the CftToken build\'s circuit files under /zk/cft/, and none without CFT_DIR', async () => {
+  const prover = await get('/zk/cft/keys/transfer.prover');
+  assert.equal(prover.status, 200);
+  assert.equal(prover.body.length, 2048);
+  assert.equal((await get('/zk/cft/keys/transfer.verifier')).status, 200);
+  assert.equal((await get('/zk/cft/zkir/transfer.bzkir')).status, 200);
+  assert.equal((await get('/zk/cft/compiler/contract-manifest.json')).body.toString(), '{"cft":true}');
+  assert.equal((await get('/zk/cft/contract/index.js')).status, 404);
+  assert.equal((await get('/zk/cft/keys/withdraw_shielded_with_evm_k256.prover')).status, 404, 'no Passport file under /zk/cft/');
+  assert.equal((await get('/zk/account/keys/transfer.prover')).status, 404, 'no token file under /zk/account/');
+  assert.equal((await get('/zk/other/keys/transfer.prover')).status, 404);
+
+  const without = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist });
+  assert.equal(without.cftCircuitDir, undefined);
+  const bare = createPageHost(without, () => {});
+  await listen(bare, without);
+  try {
+    const res = await fetch(`${bare.origin()}/zk/cft/keys/transfer.prover`);
+    assert.equal(res.status, 404);
+    assert.equal((await fetch(`${bare.origin()}/zk/account/compiler/contract-manifest.json`)).status, 200);
+  } finally {
+    await bare.close();
+  }
 });
 
 test('forwards indexer POSTs with the key added upstream only', async () => {

@@ -19,6 +19,8 @@ export interface HostConfig {
   distDir: string;
   /** `<passport build>/contract/contracts/managed/account`: keys, zkir, compiler. */
   circuitDir: string;
+  /** `<CftToken build>/contract/managed`: keys, zkir, compiler; unset when the host serves no token build. */
+  cftCircuitDir: string | undefined;
   /** The upstream GraphQL endpoint, without a key. */
   indexerHttp: URL;
   /** The upstream GraphQL subscription endpoint, without a key. */
@@ -76,6 +78,8 @@ export function loadConfig(env: Env = process.env): HostConfig {
   const passportDir = env.PASSPORT_DIR?.trim();
   if (!passportDir) throw new ConfigError('PASSPORT_DIR is required: the Passport build whose circuit files the page uses');
   const circuitDir = join(resolve(passportDir), 'contract', 'contracts', 'managed', 'account');
+  const cftDir = env.CFT_DIR?.trim();
+  const cftCircuitDir = cftDir ? join(resolve(cftDir), 'contract', 'managed') : undefined;
 
   const indexerHttp = upstreamUrl('PAGE_HOST_INDEXER_HTTP', env.PAGE_HOST_INDEXER_HTTP?.trim() || DEFAULT_INDEXER_HTTP, ['http:', 'https:']);
   const wsDefault = new URL(indexerHttp);
@@ -102,6 +106,7 @@ export function loadConfig(env: Env = process.env): HostConfig {
     port: Number(portText),
     distDir: resolve(env.PAGE_HOST_DIST?.trim() || join(PAGE_DIR, 'dist')),
     circuitDir,
+    cftCircuitDir,
     indexerHttp,
     indexerWs,
     projectId,

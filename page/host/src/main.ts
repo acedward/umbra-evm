@@ -1,5 +1,7 @@
 // Starts the page's host. Settings (environment):
 //   PASSPORT_DIR                        the Passport build (circuit files under contract/contracts/managed/account)
+//   CFT_DIR                             the CftToken build (circuit files under contract/managed); without it the
+//                                       page cannot deploy or use a confidential token
 //   PAGE_HOST_PORT                      default 8080
 //   PAGE_HOST_ADDRESS                   a loopback address, default 127.0.0.1
 //   PAGE_HOST_DIST                      the built page, default page/dist
@@ -24,7 +26,7 @@ try {
 }
 const host = createPageHost(config);
 await listen(host, config);
-console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'})`);
+console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'})`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => void host.close().then(() => process.exit(0)));
 }
