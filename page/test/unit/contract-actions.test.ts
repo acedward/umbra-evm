@@ -1,5 +1,6 @@
 // The page's replay of a contract's actions against a stand-in indexer: a subscription that sends nothing is opened
-// again, and the replay gives up after its attempts.
+// again, the replay gives up after its attempts, and a replay from a later height asks the indexer for the first
+// block on (the stand-in, like Blockfrost's Preprod indexer, sends nothing for a later height offset).
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -15,8 +16,10 @@ const CALL = { __typename: 'ContractCall', entryPoint: 'activate', transaction: 
 
 let server: Server;
 let connections = 0;
-/** Whether subscription number `n` (from 1) replays the actions or stays silent. */
-let replays: (n: number) => boolean = () => true;
+/** The height offset of each subscription, in order. */
+let heights: unknown[] = [];
+/** Whether subscription number `n` (from 1), at height offset `height`, replays the actions or stays silent. */
+let replays: (n: number, height: unknown) => boolean = () => true;
 
 /** Text frames a client sent (masked, lengths up to 65535), as far as `buf` holds whole frames. */
 function clientTexts(buf: Buffer): string[] {
@@ -60,9 +63,10 @@ before(async () => {
     socket.on('data', (buf: Buffer) => {
       if ((buf[0]! & 0x0f) === 8) return socket.end();
       for (const text of clientTexts(buf)) {
-        const msg = JSON.parse(text) as { type: string; id?: string };
+        const msg = JSON.parse(text) as { type: string; id?: string; payload?: { variables?: { height?: unknown } } };
         if (msg.type === 'connection_init') socket.write(serverText(JSON.stringify({ type: 'connection_ack' })));
-        if (msg.type === 'subscribe' && replays(n)) {
+        if (msg.type === 'subscribe') heights.push(msg.payload?.variables?.height);
+        if (msg.type === 'subscribe' && replays(n, msg.payload?.variables?.height)) {
           for (const a of [DEPLOY, CALL]) socket.write(serverText(JSON.stringify({ id: msg.id, type: 'next', payload: { data: { contractActions: a } } })));
         }
       }
@@ -89,4 +93,15 @@ test('the replay gives up after its attempts when every subscription stays silen
   replays = () => false;
   await assert.rejects(contractActions(ADDRESS, 0, 300, 3), /stopped sending, 3 times \(0 actions before the last stop\)/);
   assert.equal(connections, 3);
+});
+
+test('a replay from a later height asks for the first block on and keeps the actions from that height', async () => {
+  replays = (_n, height) => height === 0;
+  for (const [fromHeight, want] of [[11, [['ContractCall', 12]]], [12, [['ContractCall', 12]]], [10, [['ContractDeploy', 10], ['ContractCall', 12]]]] as const) {
+    connections = 0;
+    heights = [];
+    const actions = await contractActions(ADDRESS, fromHeight, 300, 3);
+    assert.deepEqual(actions.map((a) => [a.kind, a.height]), want, `from height ${fromHeight}`);
+    assert.deepEqual(heights, [0], 'one subscription, at height offset 0');
+  }
 });

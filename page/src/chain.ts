@@ -107,7 +107,8 @@ export async function latestContractAction(address: string): Promise<ContractAct
 
 /**
  * Every action of the contract from `fromHeight` (its deployment's block, when known) to its latest one: the
- * `contractActions` subscription replays them in order; it is closed once the latest action has arrived. A
+ * `contractActions` subscription replays them in order from the first block, and the actions below `fromHeight` are
+ * dropped; it is closed once the latest action has arrived. A
  * subscription that sends nothing for `idleMs` is closed and opened again, up to `attempts` times in all: a public
  * indexer's subscription can stay silent while a new one replays the same actions in seconds.
  */
@@ -176,14 +177,15 @@ function replayActions(address: string, fromHeight: number, frontierTx: string, 
           type: 'subscribe',
           payload: {
             query: `subscription($address: HexEncoded!, $height: Int!) { contractActions(address: $address, offset: { height: $height }) { ${ACTION_FIELDS} } }`,
-            variables: { address, height: fromHeight },
+            // Replayed from the first block: Blockfrost's Preprod indexer sends nothing for a later height offset.
+            variables: { address, height: 0 },
           },
         }));
       } else if (msg.type === 'next') {
         if (msg.payload?.errors?.length) return finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload.errors)}`));
         if (!drain) watch();
         const a = toAction(msg.payload!.data!.contractActions);
-        actions.push(a);
+        if (a.height >= fromHeight) actions.push(a);
         // The stream stays open for new actions; stop once the latest one is in, after a short wait for actions of
         // the same transaction.
         if (a.txHash === frontierTx && !drain) {
