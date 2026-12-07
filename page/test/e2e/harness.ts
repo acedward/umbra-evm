@@ -4,6 +4,7 @@
 //
 // Settings (environment):
 //   PASSPORT_DIR     the Passport build (circuit files, and the compiled contract for the Node side)
+//   CFT_DIR          the CftToken build (its circuit files are served under /zk/cft/ when set)
 //   PAGE_HOST_DIST   the built page (default page/dist)
 //   CHROMIUM_PATH    a Chromium or headless-shell binary (default: Playwright's headless shell, else /usr/bin/chromium)
 //   E2E_SECRETS_ENV_FILE  a KEY=value file whose mnemonics and project ids must never appear in what the page sends
@@ -51,6 +52,7 @@ export async function startHost(env: Record<string, string> = {}): Promise<Runni
   if (!passportDir) throw new Error('set PASSPORT_DIR to the Passport build');
   const config = loadConfig({
     PASSPORT_DIR: passportDir,
+    ...(process.env.CFT_DIR ? { CFT_DIR: process.env.CFT_DIR } : {}),
     PAGE_HOST_DIST: process.env.PAGE_HOST_DIST || join(PAGE_DIR, 'dist'),
     PAGE_HOST_PORT: '0',
     ...env,
@@ -200,11 +202,11 @@ export async function openPage(url: string, stub: StubWallet, settings?: Partial
 export async function opOutcome(page: Page, timeout = 300_000): Promise<{ state: string; error: string; docker: string }> {
   await page.waitForFunction(() => {
     const state = document.getElementById('opState')?.textContent;
-    return state === 'done' || state === 'stopped' || !document.getElementById('startErr')!.hidden || !document.getElementById('actErr')!.hidden;
+    return state === 'done' || state === 'stopped' || ['startErr', 'actErr', 'cftErr'].some((id) => !document.getElementById(id)!.hidden);
   }, undefined, { timeout });
   return page.evaluate(() => ({
     state: document.getElementById('opState')!.textContent ?? '',
-    error: [document.getElementById('opErr'), document.getElementById('startErr'), document.getElementById('actErr')]
+    error: [document.getElementById('opErr'), document.getElementById('startErr'), document.getElementById('actErr'), document.getElementById('cftErr')]
       .filter((e) => e && !e.hidden)
       .map((e) => e!.textContent)
       .join(' | '),

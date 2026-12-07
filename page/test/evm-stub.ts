@@ -4,6 +4,7 @@
 //   normal        signs everything with its key
 //   hedged        `personal_sign` with fresh randomness: two signatures of one message differ (an MPC or hedged wallet)
 //   other-signer  `eth_signTypedData_v4` signed by another key
+//   other-personal  `personal_sign` signed by another key
 //   reject-typed  `eth_signTypedData_v4` refused by the user (EIP-1193 code 4001)
 //
 // The Node tests pass it to the page's modules as the provider; the browser tests reach it through an exposed function
@@ -12,7 +13,7 @@
 import { SoftwareEvmWallet } from '../vendor/passport/src/wallet/signer-evm-k256.js';
 import { bytesToHex, hexToBytes } from '../vendor/passport/src/wallet/hex.js';
 
-export type StubMode = 'normal' | 'hedged' | 'other-signer' | 'reject-typed';
+export type StubMode = 'normal' | 'hedged' | 'other-signer' | 'other-personal' | 'reject-typed';
 
 export interface StubCall {
   method: string;
@@ -53,7 +54,7 @@ export class StubWallet {
         return '0x1';
       case 'personal_sign': {
         const message = hexToBytes(String(p[0]).replace(/^0x/, ''));
-        const signer = this.mode === 'hedged' ? this.hedged : this.wallet;
+        const signer = this.mode === 'hedged' ? this.hedged : this.mode === 'other-personal' ? this.other : this.wallet;
         return `0x${bytesToHex(await signer.personalSign(message))}`;
       }
       case 'eth_signTypedData_v4': {
