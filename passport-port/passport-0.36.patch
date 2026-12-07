@@ -1,0 +1,1227 @@
+diff --git a/contract/package-lock.json b/contract/package-lock.json
+index 49c7edf..efa053e 100644
+--- a/contract/package-lock.json
++++ b/contract/package-lock.json
+@@ -8,22 +8,23 @@
+       "name": "midnight-account-custody",
+       "version": "0.1.0",
+       "dependencies": {
+-        "@midnight-ntwrk/compact-js": "3.0.0-rc.3",
+-        "@midnight-ntwrk/compact-runtime": "0.20.0",
+-        "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-dust-wallet": "5.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-facade": "5.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-hd": "3.1.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-shielded": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.0-rc.0",
++        "@midnight-ntwrk/compact-js": "3.0.2",
++        "@midnight-ntwrk/compact-runtime": "0.21.0",
++        "@midnight-ntwrk/midnight-js-contracts": "5.0.1",
++        "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.1",
++        "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.1",
++        "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.1",
++        "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.1",
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnight-ntwrk/midnight-js-utils": "5.0.1",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-dust-wallet": "5.1.0",
++        "@midnightntwrk/wallet-sdk-facade": "5.0.1",
++        "@midnightntwrk/wallet-sdk-hd": "4.0.0",
++        "@midnightntwrk/wallet-sdk-shielded": "4.0.1",
++        "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.1",
+         "@noble/curves": "2.2.0",
+         "@noble/hashes": "2.2.0",
+         "rxjs": "^7.8.2",
+@@ -540,16 +541,17 @@
+       }
+     },
+     "node_modules/@midnight-ntwrk/compact-js": {
+-      "version": "3.0.0-rc.3",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/compact-js/-/compact-js-3.0.0-rc.3.tgz",
+-      "integrity": "sha512-+lJA4PyNT7/0JrjvBBehdP4GfCimXx07SXNPJ73tKyfhSaehCJZ5H2O9OIaG2t3wzW1y14Q+O6kbAkObJfdrWw==",
++      "version": "3.0.2",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/compact-js/-/compact-js-3.0.2.tgz",
++      "integrity": "sha512-QBngS83B/pg4qfh+AHMuQB8S7SFBvcTtCTPSvs9PsUngDT/LTv+BrVer9SR9F9k/bNd1IiXdrohdg0KHP4+kZg==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "@effect/platform": "^0.97.0",
+-        "@midnight-ntwrk/compact-runtime": "0.20.0",
++        "@midnight-ntwrk/compact-runtime": "0.21.0",
+         "@midnight-ntwrk/platform-js": "^3.0.0",
+-        "@midnightntwrk/ledger-v8": "8.1.2",
+-        "@midnightntwrk/ledger-v9": "^1.0.0-rc.5",
++        "@midnightntwrk/ledger-v8": "8.1.3",
++        "@midnightntwrk/ledger-v9": "^1.0.2",
++        "@midnightntwrk/onchain-runtime-v4": "^4.0.2",
+         "@noble/hashes": "^2.4.0",
+         "compact-runtime-ledger8": "npm:@midnight-ntwrk/compact-runtime@0.16.0",
+         "effect": "^3.22.1",
+@@ -583,9 +585,9 @@
+       }
+     },
+     "node_modules/@midnight-ntwrk/compact-runtime": {
+-      "version": "0.20.0",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/compact-runtime/-/compact-runtime-0.20.0.tgz",
+-      "integrity": "sha512-vtwZ6PiqPy6sUHmXJlrv/3SyjEsKVdQaRroWowTGgu55CJlJXONUplHyst/dRVKe9C6sApveIo2FgbXoBMiMeQ==",
++      "version": "0.21.0",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/compact-runtime/-/compact-runtime-0.21.0.tgz",
++      "integrity": "sha512-M0tAjLul3nUhdAz8ZLV7BrNGR59Rg2l05pMOBwywPKlyJGqxsVhwB6+mpXXb6hnsgIJlwNQoezqLmaqnFM4S0g==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "@midnightntwrk/onchain-runtime-v4": "^4.0.0-rc.3",
+@@ -595,21 +597,15 @@
+         "object-inspect": "^1.12.3"
+       }
+     },
+-    "node_modules/@midnight-ntwrk/ledger-v8": {
+-      "version": "8.1.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/ledger-v8/-/ledger-v8-8.1.2.tgz",
+-      "integrity": "sha512-H8r5J892bltVtplh1bq947SH/+/jWx07/PaIGSQG8Bd21bObN+sR5eMVTb/RRIRlf2g7MJB4jzgbikMnVZnHqA=="
+-    },
+     "node_modules/@midnight-ntwrk/midnight-js-contracts": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-contracts/-/midnight-js-contracts-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-dpLy8LEiJmxl+Io3xP+jL95sC4ZbzzmLX0TSBfw0RSOicTPSVkYvcPFrZHCqNvUsYnt+jwTye9AYfXNolljo/A==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-contracts/-/midnight-js-contracts-5.0.1.tgz",
++      "integrity": "sha512-CAr0UPoUw4FhksgYpWUfYFDuPqXQYF6eGEtlE7cbjYbLFswNN0oWfPhCfY5BE7deekj5rDUZ6RkbJ0x/FRLZvw==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2",
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnight-ntwrk/midnight-js-utils": "5.0.1",
+         "effect": "^3.22.1"
+       },
+       "engines": {
+@@ -617,15 +613,14 @@
+       }
+     },
+     "node_modules/@midnight-ntwrk/midnight-js-http-client-proof-provider": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-http-client-proof-provider/-/midnight-js-http-client-proof-provider-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-GRcHrlHrN4sf0Tv9BIdEgybGgnJ9l/QjTIbn+vZanZa0NlCfwI0Ros0DfugKHRJDHWE96GxzynpeBhWO5usmQA==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-http-client-proof-provider/-/midnight-js-http-client-proof-provider-5.0.1.tgz",
++      "integrity": "sha512-iEfgySP1cMmCPV+7ydXDPNc02NNBUBhTwMm+SAHlG7E+yHCJNsQq8tkrCfNqdOsXLmBS1PnY8SyjhjETJMg0HA==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2",
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnight-ntwrk/midnight-js-utils": "5.0.1",
+         "cross-fetch": "^4.1.0",
+         "fetch-retry": "^6.0.0"
+       },
+@@ -634,21 +629,20 @@
+       }
+     },
+     "node_modules/@midnight-ntwrk/midnight-js-indexer-public-data-provider": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-indexer-public-data-provider/-/midnight-js-indexer-public-data-provider-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-+dWenbbMwsguX3R7Md8BCFHFWdcfEVvFuZDIa862kMc5mbEcyj+h2NULZWb/xc5uI9/WVNfFq9J9Ao7YuEzjCQ==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-indexer-public-data-provider/-/midnight-js-indexer-public-data-provider-5.0.1.tgz",
++      "integrity": "sha512-zWA42o6Zqqunx6IsN2JTDuYYR2Gfd9WVuja5P/M2deudgcl6xXF+lTGLOVs8dYfih59wCARXQESJ9ql+yDkJhA==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "@apollo/client": "^4.2.12",
+         "@graphql-typed-document-node/core": "^3.2.0",
+-        "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2",
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnight-ntwrk/midnight-js-utils": "5.0.1",
+         "buffer": "^6.0.3",
+         "cross-fetch": "^4.1.0",
+         "graphql": "^17.0.1",
+-        "graphql-ws": "^6.0.8",
++        "graphql-ws": "^6.4.1",
+         "isomorphic-ws": "^5.0.0",
+         "rxjs": "^7.8.2",
+         "ws": "^8.20.0"
+@@ -657,26 +651,17 @@
+         "node": ">=22.12"
+       }
+     },
+-    "node_modules/@midnight-ntwrk/midnight-js-indexer-public-data-provider/node_modules/graphql": {
+-      "version": "17.0.2",
+-      "resolved": "https://registry.npmjs.org/graphql/-/graphql-17.0.2.tgz",
+-      "integrity": "sha512-FRWbddMxfkjiB7z+aQDWIR+E34xo9I8c9mtK2RPv8PmMzKRvrdsreHL/Ui/TmwHJfhHChEtsFPyMHKI+xuarQQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": "^22.0.0 || ^24.0.0 || ^25.0.0 || >=26.0.0"
+-      }
+-    },
+     "node_modules/@midnight-ntwrk/midnight-js-level-private-state-provider": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-level-private-state-provider/-/midnight-js-level-private-state-provider-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-DE08SVAIgSGrQael666qeYmRWeXoII0W0GGC5wW7LSvAbdMWcA4I+bCFgF5v52nUiiyU1P66bLlQf4iQwf4LFQ==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-level-private-state-provider/-/midnight-js-level-private-state-provider-5.0.1.tgz",
++      "integrity": "sha512-6dA4iYUaBBuRPn6Tw+0LMedHusn+liGsZIJ69ryw+1IDX8zBQt8tsUnHFTZD3yMOSE2YPOS/OAFXbVoF6MeT/Q==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2",
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnight-ntwrk/midnight-js-utils": "5.0.1",
+         "@noble/ciphers": "^2.4.0",
+-        "@noble/hashes": "^2.2.0",
++        "@noble/hashes": "^2.4.0",
+         "abstract-level": "^3.1.1",
+         "buffer": "^6.0.3",
+         "level": "^10.0.0",
+@@ -686,41 +671,45 @@
+         "node": ">=22.12"
+       }
+     },
+-    "node_modules/@midnight-ntwrk/midnight-js-network-id": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-network-id/-/midnight-js-network-id-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-zVpTuzY/cZ59UcmZdEkexM1VTv9046X5YYC0IEAy0cG9k6va7vcW1k6cPn9df4E7arsTOszKjrX19OQaCbjABg==",
+-      "license": "Apache-2.0",
++    "node_modules/@midnight-ntwrk/midnight-js-level-private-state-provider/node_modules/@noble/hashes": {
++      "version": "2.5.0",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-2.5.0.tgz",
++      "integrity": "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==",
++      "license": "MIT",
+       "engines": {
+-        "node": ">=22.12"
++        "node": ">= 20.19.0"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
+       }
+     },
+     "node_modules/@midnight-ntwrk/midnight-js-node-zk-config-provider": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-node-zk-config-provider/-/midnight-js-node-zk-config-provider-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-ObkNLSQJC9leKlUuRQKsmCA8xKESO6DveL/R075lw/8bSQzt3E7iUYekwzaXQmOCxTeh7QxkF9mRe9DJ+K6Gsw==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-node-zk-config-provider/-/midnight-js-node-zk-config-provider-5.0.1.tgz",
++      "integrity": "sha512-BAgo2Q2yB8oV/dwTk0yhNrpWNvyXRvoWb1cbDBq4L9Hb9517ei18g5o+/7LhwhaqeV1MyT5HBSf2kA6ZpOefWQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2"
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnight-ntwrk/midnight-js-utils": "5.0.1"
+       },
+       "engines": {
+         "node": ">=22.12"
+       }
+     },
+     "node_modules/@midnight-ntwrk/midnight-js-protocol": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-protocol/-/midnight-js-protocol-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-WRFeN4OCGAmXbh9Uwa5p333rthOorb7Y7ym2N8VsBZSQSDXY6jvtHT+7OeZyL49WLpLTmwTnCudNvsAb1lLqpA==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-protocol/-/midnight-js-protocol-5.0.1.tgz",
++      "integrity": "sha512-7G3Vk8TlCj/wMPfAoaGQRSdZmvSJ8uBI2f6TZoDlURX4NK8zfeP1jGDWVsqQPR8F5qSZf20eAVMhV3Kh1jzq9w==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/compact-js": "3.0.0-rc.3",
+-        "@midnight-ntwrk/compact-runtime": "0.20.0",
++        "@midnight-ntwrk/compact-js": "3.0.2",
++        "@midnight-ntwrk/compact-runtime": "0.21.0",
+         "@midnight-ntwrk/onchain-runtime-v3": "^3.0.0",
+         "@midnight-ntwrk/platform-js": "3.0.0",
+-        "@midnightntwrk/ledger-v8": "8.1.2",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/onchain-runtime-v4": "^4.0.0-rc.3",
++        "@midnightntwrk/ledger-v8": "8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/onchain-runtime-v4": "4.0.2",
+         "compact-runtime-ledger8": "npm:@midnight-ntwrk/compact-runtime@0.16.0",
+         "effect": "^3.22.1"
+       },
+@@ -729,14 +718,14 @@
+       }
+     },
+     "node_modules/@midnight-ntwrk/midnight-js-types": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-types/-/midnight-js-types-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-kO94f1ioKYmYg719LQaXYP56Iuv7cwoHb5nrFV8I7i1zy5r3Epk3cCER5nUk1bFGu+xOWyJFpZy28gqu6FeiOg==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-types/-/midnight-js-types-5.0.1.tgz",
++      "integrity": "sha512-w+OPX5GQ9HLO3eQIRL2S0wB8KmidP3w1RQnfSEbl59dQGvf1BCEleswoG0+XrCHkO4uGYPcqZabE5O+1aYVrUw==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
+         "effect": "^3.22.1",
+-        "pino": "^10.3.1",
++        "pino": "^10.4.0",
+         "rxjs": "^7.8.2"
+       },
+       "engines": {
+@@ -744,21 +733,32 @@
+       }
+     },
+     "node_modules/@midnight-ntwrk/midnight-js-utils": {
+-      "version": "5.0.0-rc.2",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-utils/-/midnight-js-utils-5.0.0-rc.2.tgz",
+-      "integrity": "sha512-n2MpPA5tjLiKXuMPgB0N26rrVab6p1E9KnboJQp9Sx/YRlZPAuma2EUHcZJB0e6FVGMAumYnNDqtURoArCovYQ==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/midnight-js-utils/-/midnight-js-utils-5.0.1.tgz",
++      "integrity": "sha512-nXvMmnvlZ9qVgwuvEslFXR5rg39xgW++l5MXw96VaXHZGpVvTh3tNUTxlVcmZzHsJa1hLvv7DQF4MoX80NbXuQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+-        "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-        "@midnightntwrk/wallet-sdk-address-format": "4.0.0-rc.0",
+-        "@noble/hashes": "^2.2.0"
++        "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++        "@midnight-ntwrk/midnight-js-types": "5.0.1",
++        "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
++        "@noble/hashes": "^2.4.0"
+       },
+       "engines": {
+         "node": ">=22.12"
+       }
+     },
++    "node_modules/@midnight-ntwrk/midnight-js-utils/node_modules/@noble/hashes": {
++      "version": "2.5.0",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-2.5.0.tgz",
++      "integrity": "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 20.19.0"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
++      }
++    },
+     "node_modules/@midnight-ntwrk/onchain-runtime-v3": {
+       "version": "3.1.1",
+       "resolved": "https://registry.npmjs.org/@midnight-ntwrk/onchain-runtime-v3/-/onchain-runtime-v3-3.1.1.tgz",
+@@ -775,104 +775,158 @@
+         "tslib": "^2.8.1"
+       }
+     },
+-    "node_modules/@midnight-ntwrk/zkir-v2": {
+-      "version": "2.1.1",
+-      "resolved": "https://registry.npmjs.org/@midnight-ntwrk/zkir-v2/-/zkir-v2-2.1.1.tgz",
+-      "integrity": "sha512-U3sh3kM8bj3BPqWov5o6ewLcq6SJ/tscJD5wATG6LVzqlKWUVudeb7QzUUHXmzeV8XMGgt97+lol/Gnc101Eqw=="
+-    },
+     "node_modules/@midnightntwrk/ledger-v8": {
+-      "version": "8.1.2",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/ledger-v8/-/ledger-v8-8.1.2.tgz",
+-      "integrity": "sha512-CKjmkAG+kIsg8F55YSRkq+0s9sNMB4o9t5XcAgWVCXwZ3JOkdva5Dx3T7PX+2wcSvUF6AXnuMqEdxrZikhXcCA=="
++      "version": "8.1.3",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/ledger-v8/-/ledger-v8-8.1.3.tgz",
++      "integrity": "sha512-IJL8WtiXSe9484qTwsC46piTQxMOk7ybCQwYSeCfLKGujsXCJu3Xw/n8npglZN6Jt9NOVQbScn6V+xb4SvGNmQ=="
+     },
+     "node_modules/@midnightntwrk/ledger-v9": {
+-      "version": "1.0.0-rc.5",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/ledger-v9/-/ledger-v9-1.0.0-rc.5.tgz",
+-      "integrity": "sha512-xd2RDJ7UiJha9c0YA92DYof/eGW6NKBFhQxoCggzyrdYm2KWuE/u4wlv/WRP2/Hvol1O8ymOVatKquGXYBgV9w=="
++      "version": "1.0.2",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/ledger-v9/-/ledger-v9-1.0.2.tgz",
++      "integrity": "sha512-rj4SBGSwFtNbVTi9GG+V7XV4FB5rm0pFiSAmQFamcubNHRChfSNzhCNbrDlOyoa3XLCrwldtcA9kU0Wd7D8JCg=="
+     },
+     "node_modules/@midnightntwrk/onchain-runtime-v4": {
+-      "version": "4.0.0-rc.3",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/onchain-runtime-v4/-/onchain-runtime-v4-4.0.0-rc.3.tgz",
+-      "integrity": "sha512-LAf4g3vgwtPqActbi5RAoZcfYduqnFqtsHN+i1s/Mcb5vi2yMbPmpSOJ0YCCIGb2S/qY7G5tQARHVD0PJyHSNA=="
++      "version": "4.0.2",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/onchain-runtime-v4/-/onchain-runtime-v4-4.0.2.tgz",
++      "integrity": "sha512-Y5IcEZjr3LvQbQSGaiZsaVjGtHSLWS5rF9HsYZnjKDmbPxmW3XzjvHrHOkKxVKLmNohb8NPUrFTx1USwsE7jWw=="
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-abstractions": {
+-      "version": "3.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-abstractions/-/wallet-sdk-abstractions-3.0.0-rc.0.tgz",
+-      "integrity": "sha512-BSnjnhoSpJW9H0BubmoZOvitX9pEJZoD7TD/1JN3/XZahLgcKO17zdpkbn6Bmb2y057dCfJodqT7RDuyQhpOlQ==",
++      "version": "3.0.0",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-abstractions/-/wallet-sdk-abstractions-3.0.0.tgz",
++      "integrity": "sha512-DuIfG3Ys8db/rEp5BsUnKBaS43pxL8numP+7h01G+rJtSLz0TkscOb3OitVzJWNGigZVCkYf76blvd0z+pwr4A==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "effect": "^3.19.19"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-address-format": {
+-      "version": "4.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-address-format/-/wallet-sdk-address-format-4.0.0-rc.0.tgz",
+-      "integrity": "sha512-2VEm/wSDgpZs+iUz4fGPHwE5gvcuH1Xs6FqYrKDgtO1DtP0lcVd3mUWwSVbMNiN+kZfaqwDx8hOj+w+9FRpqJg==",
++      "version": "4.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-address-format/-/wallet-sdk-address-format-4.0.1.tgz",
++      "integrity": "sha512-jhMkJwza18oHTJ/2/XjK7pctrTCLHyTT5th5OLgsUbNNidpfDZJbvw7IW+2q4xzaXy67iAZEwSYRnbSa47H2wQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@scure/base": "^2.0.0",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@scure/base": "^2.4.0",
+         "@subsquid/scale-codec": "^4.0.1"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-capabilities": {
+-      "version": "4.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-capabilities/-/wallet-sdk-capabilities-4.0.0-rc.0.tgz",
+-      "integrity": "sha512-bBAvPUcVz1GqgBg1HisPrIGwG9DV4QYLdyuJKgXbgydGB6hm5OLsdKw9U03gHLXeos+X4jKK14/jipGCVt1r4Q==",
++      "version": "4.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-capabilities/-/wallet-sdk-capabilities-4.0.1.tgz",
++      "integrity": "sha512-WNONqph4nLc/DhAbcnduPj/MupQNYCyvm7WY436zn9K8/JM+xs7BAwg9Rr5NiRqZ2NYLfgn9QukMDsxFQwWSAg==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/ledger-v8": "^8.1.0",
+-        "@midnight-ntwrk/zkir-v2": "^2.1.0",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-node-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-prover-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/ledger-v8": "^8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-node-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-prover-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
++        "@midnightntwrk/zkir-v2": "^2.2.0",
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
++    "node_modules/@midnightntwrk/wallet-sdk-capabilities/node_modules/@effect/platform": {
++      "version": "0.97.2",
++      "resolved": "https://registry.npmjs.org/@effect/platform/-/platform-0.97.2.tgz",
++      "integrity": "sha512-fof9J+pId374/b1WAt0P1H8QmvulzpHTjS6SUHiG20U/sFjkBUS5vGMy1/XfdTAVKX1IY+Z87dFhi/RFDfgBPQ==",
++      "license": "MIT",
++      "optional": true,
++      "peer": true,
++      "dependencies": {
++        "find-my-way-ts": "^0.1.6",
++        "msgpackr": "^1.11.10",
++        "multipasta": "^0.2.8"
++      },
++      "peerDependencies": {
++        "effect": "^3.22.2"
++      }
++    },
++    "node_modules/@midnightntwrk/wallet-sdk-capabilities/node_modules/@midnightntwrk/wallet-sdk-node-client": {
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-node-client/-/wallet-sdk-node-client-2.0.1.tgz",
++      "integrity": "sha512-7+HfXRZMClncOPDPY1OHs799sVOTZTJ1FSYwWmXUb58y5WPgi79G0EKR4A/lVapGeF97/NApHPrZ7oydSI3ZFw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
++        "@polkadot/api": "^16.5.4",
++        "@polkadot/types": "^16.5.4",
++        "@polkadot/util": "^14.0.1",
++        "@types/bn.js": "^5.2.0",
++        "bn.js": "^5.2.3",
++        "effect": "^3.19.19"
++      },
++      "peerDependencies": {
++        "@effect/platform": "^0.97.2",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-prover-client": "2.0.1",
++        "tar-stream": "^3.2.2",
++        "testcontainers": "^11.12.0"
++      },
++      "peerDependenciesMeta": {
++        "@effect/platform": {
++          "optional": true
++        },
++        "@midnightntwrk/ledger-v9": {
++          "optional": true
++        },
++        "@midnightntwrk/wallet-sdk-prover-client": {
++          "optional": true
++        },
++        "tar-stream": {
++          "optional": true
++        },
++        "testcontainers": {
++          "optional": true
++        }
++      }
++    },
+     "node_modules/@midnightntwrk/wallet-sdk-dust-wallet": {
+-      "version": "5.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-dust-wallet/-/wallet-sdk-dust-wallet-5.0.0-rc.0.tgz",
+-      "integrity": "sha512-g+Eensa0eOU+4ZFumcZTuO5exITi4fMbyfKzOgm0AU/vd9h5+b3LrD4/N1T1BpHhQVQSozp5dLqAKPvUWc/Q/w==",
++      "version": "5.1.0",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-dust-wallet/-/wallet-sdk-dust-wallet-5.1.0.tgz",
++      "integrity": "sha512-vw/BNbn+Vg3GzDfbRhOyYX3tYGLMmUmOfU5lI+dFAo96GhCoVXyscbpauvDvaXSNVxsqnDxb5Mo/U4RTCbsujQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/ledger-v8": "^8.1.0",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-address-format": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-capabilities": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-runtime": "1.1.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/ledger-v8": "^8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
++        "@midnightntwrk/wallet-sdk-capabilities": "4.0.1",
++        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-runtime": "2.0.1",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-facade": {
+-      "version": "5.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-facade/-/wallet-sdk-facade-5.0.0-rc.0.tgz",
+-      "integrity": "sha512-sXo56UehJHrobvNr2JWkPOhxpljyOrROGaeXLG4NyvRXli0YaZ0pIigOJoEbrrjLEQBa8HiYwUy04zphwuHCtQ==",
++      "version": "5.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-facade/-/wallet-sdk-facade-5.0.1.tgz",
++      "integrity": "sha512-k1dxQM5ihIAjE2IaQGxUXa6PvNiz3FnpXj/S0iTwfEqcht8jNRObSjqbKvCG0r9ek9yTVeJIPYtNHKqwLtS+dQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-address-format": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-capabilities": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-dust-wallet": "5.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-shielded": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.0-rc.0",
++        "@midnightntwrk/ledger-v8": "^8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
++        "@midnightntwrk/wallet-sdk-capabilities": "4.0.1",
++        "@midnightntwrk/wallet-sdk-dust-wallet": "5.1.0",
++        "@midnightntwrk/wallet-sdk-hd": "4.0.0",
++        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-shielded": "4.0.1",
++        "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.1",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-hd": {
+-      "version": "3.1.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-hd/-/wallet-sdk-hd-3.1.0-rc.0.tgz",
+-      "integrity": "sha512-752XTj3j1pwVu5QSzOd//m503vth2TzPR+bWy5gZ24jfG3H7gHlR6d6cVotcetYdcxFCoVy/gNL/YjA+0mExpg==",
++      "version": "4.0.0",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-hd/-/wallet-sdk-hd-4.0.0.tgz",
++      "integrity": "sha512-9Alf5oWM70AeGHHuq5sfjIZSZZrlZHxfBKP0K0F6wcdfrAzeXNuEZUc0Amw+TGEYmJnMUe+mDhCa1QBJ3eSnHQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "@scure/bip32": "^2.0.1",
+@@ -880,67 +934,32 @@
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-indexer-client": {
+-      "version": "2.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-indexer-client/-/wallet-sdk-indexer-client-2.0.0-rc.0.tgz",
+-      "integrity": "sha512-5BlXHsL1kHAZU2wazMFcTuP0PCdgGS8eShBLnM92oxXmiJjJalD7HGgIJh4u73nkpteWkLDXpZ3exIoORsBp1A==",
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-indexer-client/-/wallet-sdk-indexer-client-2.0.1.tgz",
++      "integrity": "sha512-EqW2XPcgdVdEE8NiTNhN5+6I6BGBLZSvccFPqkXKjV/9Z/srINXvwGGjY+iE+7Uj5+HHmUKEmlyL5b1wn1rEGQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "@graphql-typed-document-node/core": "^3.2.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
+         "effect": "^3.19.19",
++        "fflate": "^0.8.2",
+         "graphql": "^17.0.0",
+         "graphql-http": "^1.22.4",
+         "graphql-ws": "^6.0.7"
+       }
+     },
+-    "node_modules/@midnightntwrk/wallet-sdk-indexer-client/node_modules/graphql": {
+-      "version": "17.0.2",
+-      "resolved": "https://registry.npmjs.org/graphql/-/graphql-17.0.2.tgz",
+-      "integrity": "sha512-FRWbddMxfkjiB7z+aQDWIR+E34xo9I8c9mtK2RPv8PmMzKRvrdsreHL/Ui/TmwHJfhHChEtsFPyMHKI+xuarQQ==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": "^22.0.0 || ^24.0.0 || ^25.0.0 || >=26.0.0"
+-      }
+-    },
+-    "node_modules/@midnightntwrk/wallet-sdk-node-client": {
+-      "version": "2.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-node-client/-/wallet-sdk-node-client-2.0.0-rc.0.tgz",
+-      "integrity": "sha512-rakw67avoBd871W0qTn4FHtQMAfcuVb+uUXwiENRy0qOViO+bkYDiDgIjMSr+9lLEvC1QdGln39MTOvbtmC2Ig==",
+-      "license": "Apache-2.0",
+-      "dependencies": {
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
+-        "@polkadot/api": "^16.5.4",
+-        "@polkadot/types": "^16.5.4",
+-        "@polkadot/util": "^14.0.1",
+-        "@types/bn.js": "^5.2.0",
+-        "bn.js": "^5.2.3",
+-        "effect": "^3.19.19"
+-      },
+-      "peerDependencies": {
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-prover-client": "2.0.0-rc.0"
+-      },
+-      "peerDependenciesMeta": {
+-        "@midnightntwrk/ledger-v9": {
+-          "optional": true
+-        },
+-        "@midnightntwrk/wallet-sdk-prover-client": {
+-          "optional": true
+-        }
+-      }
+-    },
+     "node_modules/@midnightntwrk/wallet-sdk-prover-client": {
+-      "version": "2.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-prover-client/-/wallet-sdk-prover-client-2.0.0-rc.0.tgz",
+-      "integrity": "sha512-hWaJcPh+dUiOcp5vm0xhs42Cg6+j3uyovoHKQeYdO/IrVlwFDKuHxnpNoXaW0ocSZKSo6ZuqWvgUIPsh28b+ow==",
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-prover-client/-/wallet-sdk-prover-client-2.0.1.tgz",
++      "integrity": "sha512-ZRXZIIKH7UpXJIdV/T2mri5u/b6ZMXKCBgdJGhLEcr0Gy00BE7gyM0gnI+85XA3BMx90QVHGH9gLG5pnpAb5mA==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "@effect/platform": "^0.97.0",
+-        "@midnight-ntwrk/ledger-v8": "^8.1.0",
+-        "@midnight-ntwrk/zkir-v2": "^2.1.0",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/ledger-v8": "^8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
++        "@midnightntwrk/zkir-v2": "^2.2.0",
++        "@midnightntwrk/zkir-v3": "^3.2.1",
+         "effect": "^3.19.19",
+         "web-worker": "^1.5.0"
+       }
+@@ -960,63 +979,73 @@
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-runtime": {
+-      "version": "1.1.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-runtime/-/wallet-sdk-runtime-1.1.0-rc.0.tgz",
+-      "integrity": "sha512-n+uWp5ZjrzybhpsYMj36yX5dotmopLEw7zJ308qALCaGLryRGE4yBlqIw0llthHtjO5Bf2NiG7+dN0cM5AQf2g==",
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-runtime/-/wallet-sdk-runtime-2.0.1.tgz",
++      "integrity": "sha512-AFvJPfQ2ttB+Cq4a1Rnr3wKgMyfgWOJd4WX1ChYsB3o/BgJWVVtw9XuUr37DNt3azJQ+JPHYfUiEEx75vy/m6A==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-shielded": {
+-      "version": "4.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-shielded/-/wallet-sdk-shielded-4.0.0-rc.0.tgz",
+-      "integrity": "sha512-Teapycoh5NaXN0tS4GoVPXqzUAaftUm6H0Q0LXjQJyJv9FbsMQRcgyNwo9IKcbHmt4+ug3teU9EtS9pu8aW4aQ==",
++      "version": "4.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-shielded/-/wallet-sdk-shielded-4.0.1.tgz",
++      "integrity": "sha512-HuSYKP0i+7yPnMkMkpGpKdzCKou0ypUpJFJ6KzCX8dX+jplCl0d+ncaD9GPagzTskw5CFNnIgKM9lKaMQ3ncjA==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/ledger-v8": "^8.1.0",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-address-format": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-capabilities": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-runtime": "1.1.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/ledger-v8": "^8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
++        "@midnightntwrk/wallet-sdk-capabilities": "4.0.1",
++        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-runtime": "2.0.1",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-unshielded-wallet": {
+-      "version": "4.0.0-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-unshielded-wallet/-/wallet-sdk-unshielded-wallet-4.0.0-rc.0.tgz",
+-      "integrity": "sha512-FAK9VBmYCoW/uy0UWSRwk7tRALktkUvUDzTolDnYAt4YJLcgcqzmKHkW6SnzcDxm2KeDHor9fLdrOkZmx4jwGg==",
++      "version": "4.0.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-unshielded-wallet/-/wallet-sdk-unshielded-wallet-4.0.1.tgz",
++      "integrity": "sha512-cOk0S1xh+nToXabY5fwQthQDhT47Mdm7bLACmF/tcdPvNbqF6QEc43sMNfGpemjJULcJy76VslMwJdrD2YSGoQ==",
+       "license": "Apache-2.0",
+       "dependencies": {
+-        "@midnight-ntwrk/ledger-v8": "^8.1.0",
+-        "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-address-format": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-capabilities": "4.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-runtime": "1.1.0-rc.0",
+-        "@midnightntwrk/wallet-sdk-utilities": "1.2.2-rc.0",
++        "@midnightntwrk/ledger-v8": "^8.1.3",
++        "@midnightntwrk/ledger-v9": "1.0.2",
++        "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++        "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
++        "@midnightntwrk/wallet-sdk-capabilities": "4.0.1",
++        "@midnightntwrk/wallet-sdk-indexer-client": "2.0.1",
++        "@midnightntwrk/wallet-sdk-runtime": "2.0.1",
++        "@midnightntwrk/wallet-sdk-utilities": "1.3.1",
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
+     "node_modules/@midnightntwrk/wallet-sdk-utilities": {
+-      "version": "1.2.2-rc.0",
+-      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-utilities/-/wallet-sdk-utilities-1.2.2-rc.0.tgz",
+-      "integrity": "sha512-X9KlTDg44CleE+hB3N+bOm1V9whw7RmzURIwjd5IY0qNU0eb5nvHixJaMombLGRk0HRlLVsviLIDz3NN6U03mQ==",
++      "version": "1.3.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/wallet-sdk-utilities/-/wallet-sdk-utilities-1.3.1.tgz",
++      "integrity": "sha512-QgHnGlucCLFiYKAKNP1EX3G8yD/6IwwHsYL+QIrH7YBxQkWZmOaLbox7NC9ufAZpXTu/k0yky3NtV6J/kdnUlg==",
+       "license": "Apache-2.0",
+       "dependencies": {
+         "effect": "^3.19.19",
+         "rxjs": "^7.8.2"
+       }
+     },
++    "node_modules/@midnightntwrk/zkir-v2": {
++      "version": "2.2.0",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/zkir-v2/-/zkir-v2-2.2.0.tgz",
++      "integrity": "sha512-bF96JgzZtzf3HLLEeoHwuCjofNUZThAEnQTVZRLJKNHui9dyENwpjUup7/xryZCBR+z1EETYA4G/lSO6eFWEcg=="
++    },
++    "node_modules/@midnightntwrk/zkir-v3": {
++      "version": "3.2.1",
++      "resolved": "https://registry.npmjs.org/@midnightntwrk/zkir-v3/-/zkir-v3-3.2.1.tgz",
++      "integrity": "sha512-/u2xxjMG2Fs/j9E8lAPS2YLpDEguQuCmAdB5G/luX6oa9fHeIJjcOUteVRZ8s5sxY3TOHQUTxnVHv54NyiAwWg=="
++    },
+     "node_modules/@msgpackr-extract/msgpackr-extract-darwin-arm64": {
+       "version": "3.0.4",
+       "resolved": "https://registry.npmjs.org/@msgpackr-extract/msgpackr-extract-darwin-arm64/-/msgpackr-extract-darwin-arm64-3.0.4.tgz",
+@@ -1195,9 +1224,9 @@
+       }
+     },
+     "node_modules/@polkadot-api/substrate-bindings/node_modules/@noble/hashes": {
+-      "version": "1.8.0",
+-      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.0.tgz",
+-      "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==",
++      "version": "1.8.2",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.2.tgz",
++      "integrity": "sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==",
+       "license": "MIT",
+       "optional": true,
+       "engines": {
+@@ -1559,7 +1588,7 @@
+         "url": "https://paulmillr.com/funding/"
+       }
+     },
+-    "node_modules/@polkadot/util-crypto/node_modules/@noble/hashes": {
++    "node_modules/@polkadot/util-crypto/node_modules/@noble/curves/node_modules/@noble/hashes": {
+       "version": "1.8.0",
+       "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.0.tgz",
+       "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==",
+@@ -1571,6 +1600,18 @@
+         "url": "https://paulmillr.com/funding/"
+       }
+     },
++    "node_modules/@polkadot/util-crypto/node_modules/@noble/hashes": {
++      "version": "1.8.2",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.2.tgz",
++      "integrity": "sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==",
++      "license": "MIT",
++      "engines": {
++        "node": "^14.21.3 || >=16"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
++      }
++    },
+     "node_modules/@polkadot/util-crypto/node_modules/@scure/base": {
+       "version": "1.2.6",
+       "resolved": "https://registry.npmjs.org/@scure/base/-/base-1.2.6.tgz",
+@@ -1781,36 +1822,74 @@
+       }
+     },
+     "node_modules/@scure/base": {
+-      "version": "2.2.0",
+-      "resolved": "https://registry.npmjs.org/@scure/base/-/base-2.2.0.tgz",
+-      "integrity": "sha512-b8XEupJibegiXV+tDUseI8oLQc8ei3d/4Jkb2RpbHh3MfE054ov3uIz2dhFkB3FI8iwYkEh0gGCApkrYggkPNg==",
++      "version": "2.4.0",
++      "resolved": "https://registry.npmjs.org/@scure/base/-/base-2.4.0.tgz",
++      "integrity": "sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg==",
+       "license": "MIT",
+       "funding": {
+         "url": "https://paulmillr.com/funding/"
+       }
+     },
+     "node_modules/@scure/bip32": {
+-      "version": "2.2.0",
+-      "resolved": "https://registry.npmjs.org/@scure/bip32/-/bip32-2.2.0.tgz",
+-      "integrity": "sha512-zFr7t2F+a9+5tB7QbarF2HQNYrgjCNaoLAupZdKkrFMYMozJf5zqH2WJCQibMzm1qQ0QogrxVGO3qXfQDYMaQg==",
++      "version": "2.4.0",
++      "resolved": "https://registry.npmjs.org/@scure/bip32/-/bip32-2.4.0.tgz",
++      "integrity": "sha512-i3DS0CptAocyvqE4n3SUkpzeQK4vJMFwWLofTwRiiKo2aWojBOfyMCgfKw9HVpO6fSY5AK86sHS/Uzn8kK9Few==",
+       "license": "MIT",
+       "dependencies": {
+-        "@noble/curves": "2.2.0",
+-        "@noble/hashes": "2.2.0",
+-        "@scure/base": "2.2.0"
++        "@noble/curves": "2.4.0",
++        "@noble/hashes": "2.4.0",
++        "@scure/base": "2.4.0"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
++      }
++    },
++    "node_modules/@scure/bip32/node_modules/@noble/curves": {
++      "version": "2.4.0",
++      "resolved": "https://registry.npmjs.org/@noble/curves/-/curves-2.4.0.tgz",
++      "integrity": "sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==",
++      "license": "MIT",
++      "dependencies": {
++        "@noble/hashes": "2.4.0"
++      },
++      "engines": {
++        "node": ">= 20.19.0"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
++      }
++    },
++    "node_modules/@scure/bip32/node_modules/@noble/hashes": {
++      "version": "2.4.0",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-2.4.0.tgz",
++      "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 20.19.0"
+       },
+       "funding": {
+         "url": "https://paulmillr.com/funding/"
+       }
+     },
+     "node_modules/@scure/bip39": {
+-      "version": "2.2.0",
+-      "resolved": "https://registry.npmjs.org/@scure/bip39/-/bip39-2.2.0.tgz",
+-      "integrity": "sha512-T/Bj/YvYMNkIPq6EENO6/rcs2e7qTNuyoUXf0KBFDmp0ZDu0H2X4Lq6yC3i0c8PcWkov5EbW+yQZZbdMmk154A==",
++      "version": "2.4.0",
++      "resolved": "https://registry.npmjs.org/@scure/bip39/-/bip39-2.4.0.tgz",
++      "integrity": "sha512-82dxFbZUYboyOf0AXiydsQrFQ5Q4h9mX+O2UkE91ROYmsc0BKMGZLwDmy96Jpa2+vrtoxomjUhy1RPIgH/r2nA==",
+       "license": "MIT",
+       "dependencies": {
+-        "@noble/hashes": "2.2.0",
+-        "@scure/base": "2.2.0"
++        "@noble/hashes": "2.4.0"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
++      }
++    },
++    "node_modules/@scure/bip39/node_modules/@noble/hashes": {
++      "version": "2.4.0",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-2.4.0.tgz",
++      "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 20.19.0"
+       },
+       "funding": {
+         "url": "https://paulmillr.com/funding/"
+@@ -1844,7 +1923,7 @@
+         "url": "https://paulmillr.com/funding/"
+       }
+     },
+-    "node_modules/@scure/sr25519/node_modules/@noble/hashes": {
++    "node_modules/@scure/sr25519/node_modules/@noble/curves/node_modules/@noble/hashes": {
+       "version": "1.8.0",
+       "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.0.tgz",
+       "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==",
+@@ -1856,6 +1935,18 @@
+         "url": "https://paulmillr.com/funding/"
+       }
+     },
++    "node_modules/@scure/sr25519/node_modules/@noble/hashes": {
++      "version": "1.8.2",
++      "resolved": "https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.2.tgz",
++      "integrity": "sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==",
++      "license": "MIT",
++      "engines": {
++        "node": "^14.21.3 || >=16"
++      },
++      "funding": {
++        "url": "https://paulmillr.com/funding/"
++      }
++    },
+     "node_modules/@standard-schema/spec": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz",
+@@ -1879,9 +1970,9 @@
+       "license": "GPL-3.0-or-later"
+     },
+     "node_modules/@subsquid/util-internal-json": {
+-      "version": "1.2.4",
+-      "resolved": "https://registry.npmjs.org/@subsquid/util-internal-json/-/util-internal-json-1.2.4.tgz",
+-      "integrity": "sha512-YrEzKjTRPRI4FtJVQqn3mPlIYSWbKGazpOpccRYITmxH0jzKtUfwpIkeCRurVsB/293+oFO8YqyQ6LO14FbLwQ==",
++      "version": "1.2.5",
++      "resolved": "https://registry.npmjs.org/@subsquid/util-internal-json/-/util-internal-json-1.2.5.tgz",
++      "integrity": "sha512-tOh1+Uoyop5K4x8HVxn3cY/5gZ0TZJJdpJDnoxIMBd3yXMTy8rlyNxsS9mP7G5DV3G/A9gTYV34aE5+wd8ZmCw==",
+       "license": "GPL-3.0-or-later",
+       "dependencies": {
+         "@subsquid/util-internal-hex": "^1.2.3"
+@@ -2324,6 +2415,12 @@
+       "integrity": "sha512-BUFj1aMubgib37I3v4q78fYo63Po7t4HUPTpQ6/QE6yK6cIQrP+W43FYToeTEyg5m2Y7eFUtijUuAv/PDlWuag==",
+       "license": "MIT"
+     },
++    "node_modules/fflate": {
++      "version": "0.8.3",
++      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.8.3.tgz",
++      "integrity": "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==",
++      "license": "MIT"
++    },
+     "node_modules/find-my-way-ts": {
+       "version": "0.1.6",
+       "resolved": "https://registry.npmjs.org/find-my-way-ts/-/find-my-way-ts-0.1.6.tgz",
+@@ -2358,13 +2455,12 @@
+       }
+     },
+     "node_modules/graphql": {
+-      "version": "16.14.2",
+-      "resolved": "https://registry.npmjs.org/graphql/-/graphql-16.14.2.tgz",
+-      "integrity": "sha512-Chq1s4CY7jmh8gO2qvLIJyfCDIN+EHLFW/9iShnp1z8FjBQMoodWP1kDC36VAMXXIvAjj4ARa7ntfAV2BrjsbA==",
++      "version": "17.1.0",
++      "resolved": "https://registry.npmjs.org/graphql/-/graphql-17.1.0.tgz",
++      "integrity": "sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==",
+       "license": "MIT",
+-      "peer": true,
+       "engines": {
+-        "node": "^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0"
++        "node": "^22.0.0 || ^24.0.0 || >=26.0.0"
+       }
+     },
+     "node_modules/graphql-http": {
+@@ -2398,17 +2494,17 @@
+       }
+     },
+     "node_modules/graphql-ws": {
+-      "version": "6.0.8",
+-      "resolved": "https://registry.npmjs.org/graphql-ws/-/graphql-ws-6.0.8.tgz",
+-      "integrity": "sha512-m3EOaNsUBXwAnkBWbzPfe0Nq8pXUfxsWnolC54sru3FzHvhTZL0Ouf/BoQsaGAXqM+YPerXOJ47BUnmgmoupCw==",
++      "version": "6.4.3",
++      "resolved": "https://registry.npmjs.org/graphql-ws/-/graphql-ws-6.4.3.tgz",
++      "integrity": "sha512-wdnv6+iQF0U3rPeaoCALqyFHLE7zansTAqBnsrbwyzgj/Iu0kaglAsA8k3nGDHu9AmeGOQI3uH6C+ojz3DO9AA==",
+       "license": "MIT",
+       "engines": {
+         "node": ">=20"
+       },
+       "peerDependencies": {
+         "@fastify/websocket": "^10 || ^11",
+-        "crossws": "~0.3",
+-        "graphql": "^15.10.1 || ^16",
++        "crossws": "~0.3 || ~0.4",
++        "graphql": "^15.10.1 || ^16 || ^17",
+         "ws": "^8"
+       },
+       "peerDependenciesMeta": {
+@@ -2721,9 +2817,9 @@
+       }
+     },
+     "node_modules/pino": {
+-      "version": "10.3.1",
+-      "resolved": "https://registry.npmjs.org/pino/-/pino-10.3.1.tgz",
+-      "integrity": "sha512-r34yH/GlQpKZbU1BvFFqOjhISRo1MNx1tWYsYvmj6KIRHSPMT2+yHOEb1SG6NMvRoHRF0a07kCOox/9yakl1vg==",
++      "version": "10.4.0",
++      "resolved": "https://registry.npmjs.org/pino/-/pino-10.4.0.tgz",
++      "integrity": "sha512-bk1ZMTwG/Vymx+zPoa28MhNzucFvXJWp3csrSuxuHPSMeUettaCoQ5Jvg07mtC4JGNpcfTwz41oVCnNgBK9+vA==",
+       "license": "MIT",
+       "dependencies": {
+         "@pinojs/redact": "^0.4.0",
+@@ -2733,7 +2829,7 @@
+         "pino-std-serializers": "^7.0.0",
+         "process-warning": "^5.0.0",
+         "quick-format-unescaped": "^4.0.3",
+-        "real-require": "^0.2.0",
++        "real-require": "^1.0.0",
+         "safe-stable-stringify": "^2.3.1",
+         "sonic-boom": "^4.0.1",
+         "thread-stream": "^4.0.0"
+@@ -2758,9 +2854,9 @@
+       "license": "MIT"
+     },
+     "node_modules/process-warning": {
+-      "version": "5.1.0",
+-      "resolved": "https://registry.npmjs.org/process-warning/-/process-warning-5.1.0.tgz",
+-      "integrity": "sha512-jQSaVHsPgtyw60e1rQ/A+/ArPEj/S8pS/vFnyGa/gYFXrKk/6RuDkoqVDQ5NI5MmS01698ltlAk0NoDBNLujRw==",
++      "version": "5.1.1",
++      "resolved": "https://registry.npmjs.org/process-warning/-/process-warning-5.1.1.tgz",
++      "integrity": "sha512-oCkNVj4OKnKEcocVBcDfiIugN1/cE6rgfT3nCtzeqZPA8+rIxMaQ0xXzIkGP8Gj2qUaP1UR7uhJ1VD8lUCpzCg==",
+       "funding": [
+         {
+           "type": "github",
+@@ -2805,13 +2901,10 @@
+       "license": "MIT"
+     },
+     "node_modules/real-require": {
+-      "version": "0.2.0",
+-      "resolved": "https://registry.npmjs.org/real-require/-/real-require-0.2.0.tgz",
+-      "integrity": "sha512-57frrGM/OCTLqLOAh0mhVA9VBMHd+9U7Zb2THMGdBUoZVOtGbJzjxsYGDJ3A9AYYCP4hn6y1TVbaOfzWtm5GFg==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">= 12.13.0"
+-      }
++      "version": "1.0.0",
++      "resolved": "https://registry.npmjs.org/real-require/-/real-require-1.0.0.tgz",
++      "integrity": "sha512-P4nbQYQfePJxRSmY+v/KINxVucm4NF3p3s7pJveMTtom52FR4YGltUQLB8idDXwDDWW+eYrWDFbuzUnjoWHF7g==",
++      "license": "MIT"
+     },
+     "node_modules/rxjs": {
+       "version": "7.8.2",
+@@ -2879,9 +2972,9 @@
+       }
+     },
+     "node_modules/thread-stream": {
+-      "version": "4.2.0",
+-      "resolved": "https://registry.npmjs.org/thread-stream/-/thread-stream-4.2.0.tgz",
+-      "integrity": "sha512-e2zZ96wSChazBsbENf/Pcm/4swHt2cEKQ92rhUjkL9GCKiTDJIaTBenjE/m9DXi0QBmTMDkFDdOomUy20A1tDQ==",
++      "version": "4.2.1",
++      "resolved": "https://registry.npmjs.org/thread-stream/-/thread-stream-4.2.1.tgz",
++      "integrity": "sha512-Stg6edJXC/6/xqGwSXwFokrUhChJ18amEjpKH89WrQQ0oVFDF+pUUcTpiwWhFUrE89Vf16FBOlwhaw+lescxMQ==",
+       "license": "MIT",
+       "dependencies": {
+         "real-require": "^1.0.0"
+@@ -2890,12 +2983,6 @@
+         "node": ">=20"
+       }
+     },
+-    "node_modules/thread-stream/node_modules/real-require": {
+-      "version": "1.0.0",
+-      "resolved": "https://registry.npmjs.org/real-require/-/real-require-1.0.0.tgz",
+-      "integrity": "sha512-P4nbQYQfePJxRSmY+v/KINxVucm4NF3p3s7pJveMTtom52FR4YGltUQLB8idDXwDDWW+eYrWDFbuzUnjoWHF7g==",
+-      "license": "MIT"
+-    },
+     "node_modules/tr46": {
+       "version": "0.0.3",
+       "resolved": "https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz",
+diff --git a/contract/package.json b/contract/package.json
+index a1b7925..57b3465 100644
+--- a/contract/package.json
++++ b/contract/package.json
+@@ -5,8 +5,8 @@
+   "private": true,
+   "description": "Reference implementation of Midnight account custody with co-resident JubJub Schnorr, secp256k1 ECDSA and profiled P-256 WebAuthn authorisation arms.",
+   "scripts": {
+-    "compile:ecc": "compact compile +0.35.0 --feature-zkir-v3 --skip-zk contracts/account.compact contracts/managed/account",
+-    "compile": "compact compile +0.35.0 --feature-zkir-v3 contracts/account.compact contracts/managed/account && compact compile +0.35.0 --feature-zkir-v3 contracts/control.compact contracts/managed/control && compact compile +0.35.0 --feature-zkir-v3 contracts/faucet.compact contracts/managed/faucet && compact compile +0.35.0 --feature-zkir-v3 contracts/probe-block-time.compact contracts/managed/probe-block-time && compact compile +0.35.0 --feature-zkir-v3 contracts/probe-p256.compact contracts/managed/probe-p256 && compact compile +0.35.0 contracts/probe-grant-caller.compact contracts/managed/probe-grant-caller && compact compile +0.35.0 --feature-zkir-v3 contracts/probe-wallet-arms-base.compact contracts/managed/probe-wallet-arms-base && compact compile +0.35.0 --feature-zkir-v3 contracts/probe-k256-core.compact contracts/managed/probe-k256-core && compact compile +0.35.0 --feature-zkir-v3 --skip-zk contracts/probe-evm-k256-key-text.compact contracts/managed/probe-evm-k256-key-text",
++    "compile:ecc": "compact compile +0.36.1 --skip-zk contracts/account.compact contracts/managed/account",
++    "compile": "compact compile +0.36.1 contracts/account.compact contracts/managed/account && compact compile +0.36.1 contracts/control.compact contracts/managed/control && compact compile +0.36.1 contracts/faucet.compact contracts/managed/faucet && compact compile +0.36.1 contracts/probe-block-time.compact contracts/managed/probe-block-time && compact compile +0.36.1 contracts/probe-p256.compact contracts/managed/probe-p256 && compact compile +0.36.1 contracts/probe-grant-caller.compact contracts/managed/probe-grant-caller && compact compile +0.36.1 contracts/probe-wallet-arms-base.compact contracts/managed/probe-wallet-arms-base && compact compile +0.36.1 contracts/probe-k256-core.compact contracts/managed/probe-k256-core && compact compile +0.36.1 --skip-zk contracts/probe-evm-k256-key-text.compact contracts/managed/probe-evm-k256-key-text",
+     "build": "tsc",
+     "test:unit": "tsx src/tests/unit-offline.ts",
+     "test:ecc": "node --import tsx src/tests/ecc-validation.ts",
+@@ -15,7 +15,7 @@
+     "test:ecc-encodings": "node --import tsx src/tests/ecc-followups.ts encodings",
+     "test:ecc-recovery": "node --import tsx src/tests/ecc-followups.ts recovery",
+     "test:p256-offline": "tsx src/tests/p256-offline.ts",
+-    "compile:webauthn-variable": "node ../experiments/webauthn-variable-json/generate.mjs && compact compile +0.35.0 --feature-zkir-v3 contracts/probe-webauthn-variable.compact contracts/managed/probe-webauthn-variable",
++    "compile:webauthn-variable": "node ../experiments/webauthn-variable-json/generate.mjs && compact compile +0.36.1 contracts/probe-webauthn-variable.compact contracts/managed/probe-webauthn-variable",
+     "test:webauthn-variable": "tsx src/tests/webauthn-variable/offline.ts",
+     "check:webauthn-variable": "tsc -p tsconfig.webauthn-variable.json",
+     "measure:webauthn-variable": "tsx src/tests/webauthn-variable/measure.ts",
+@@ -71,22 +71,23 @@
+     "typescript": "^5.9.3"
+   },
+   "dependencies": {
+-    "@midnight-ntwrk/compact-js": "3.0.0-rc.3",
+-    "@midnight-ntwrk/compact-runtime": "0.20.0",
+-    "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.2",
+-    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.2",
+-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0-rc.2",
+-    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0-rc.2",
+-    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.2",
+-    "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+-    "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+-    "@midnightntwrk/wallet-sdk-abstractions": "3.0.0-rc.0",
+-    "@midnightntwrk/wallet-sdk-dust-wallet": "5.0.0-rc.0",
+-    "@midnightntwrk/wallet-sdk-facade": "5.0.0-rc.0",
+-    "@midnightntwrk/wallet-sdk-hd": "3.1.0-rc.0",
+-    "@midnightntwrk/wallet-sdk-shielded": "4.0.0-rc.0",
+-    "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.0-rc.0",
++    "@midnight-ntwrk/compact-js": "3.0.2",
++    "@midnight-ntwrk/compact-runtime": "0.21.0",
++    "@midnight-ntwrk/midnight-js-contracts": "5.0.1",
++    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.1",
++    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.1",
++    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.1",
++    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.1",
++    "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
++    "@midnight-ntwrk/midnight-js-types": "5.0.1",
++    "@midnight-ntwrk/midnight-js-utils": "5.0.1",
++    "@midnightntwrk/ledger-v9": "1.0.2",
++    "@midnightntwrk/wallet-sdk-abstractions": "3.0.0",
++    "@midnightntwrk/wallet-sdk-dust-wallet": "5.1.0",
++    "@midnightntwrk/wallet-sdk-facade": "5.0.1",
++    "@midnightntwrk/wallet-sdk-hd": "4.0.0",
++    "@midnightntwrk/wallet-sdk-shielded": "4.0.1",
++    "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.1",
+     "@noble/curves": "2.2.0",
+     "@noble/hashes": "2.2.0",
+     "rxjs": "^7.8.2",
+diff --git a/contract/src/wallet/account.ts b/contract/src/wallet/account.ts
+index ebb4f51..5c4c4cc 100644
+--- a/contract/src/wallet/account.ts
++++ b/contract/src/wallet/account.ts
+@@ -17,6 +17,7 @@
+ // counters advance on every successful gated call, and an unknown counter
+ // is recovered by rescanning ledger membership of candidate entries.
+ 
++import { ContractState } from '@midnight-ntwrk/compact-runtime';
+ import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
+ 
+ import { deployAccountInWaves } from './wave-deploy.js';
+@@ -279,9 +280,9 @@ export class CustodyAccount {
+   // ── Ledger reads ──────────────────────────────────────────────────────────
+ 
+   async ledgerState(): Promise<Ledger> {
+-    const state = await this.providers.publicDataProvider.queryContractState(this.address);
+-    if (!state) throw new Error(`no contract state found at ${this.address}`);
+-    return ledger(state.data);
++    const read = await this.providers.publicDataProvider.queryContractState(this.address);
++    if (!read) throw new Error(`no contract state found at ${this.address}`);
++    return ledger(read.contractState.deserialize({ v9: ContractState }).data);
+   }
+ 
+   /** The signing context for the next authorised call (MIP-0013 §5.1). */
+@@ -328,18 +329,18 @@ export class CustodyAccount {
+   // ── Wallet-local coin store (MIP-0012 §6.5) ───────────────────────────────
+ 
+   async coinStore(): Promise<CoinStorePrivateState> {
+-    const s = await this.providers.privateStateProvider.get(this.privateStateId);
++    const s = await this.providers.privateStateProvider.forContract(this.address).get(this.privateStateId);
+     return (s as CoinStorePrivateState) ?? emptyCoinStore();
+   }
+ 
+   async putCoin(coin: { nonce: Uint8Array; color: Uint8Array; value: bigint; mtIndex: bigint }): Promise<void> {
+     const s = await this.coinStore();
+-    await this.providers.privateStateProvider.set(this.privateStateId, withCoin(s, coin));
++    await this.providers.privateStateProvider.forContract(this.address).set(this.privateStateId, withCoin(s, coin));
+   }
+ 
+   async dropCoin(color: Uint8Array): Promise<void> {
+     const s = await this.coinStore();
+-    await this.providers.privateStateProvider.set(this.privateStateId, withoutCoin(s, color));
++    await this.providers.privateStateProvider.forContract(this.address).set(this.privateStateId, withoutCoin(s, color));
+   }
+ 
+   /** The stored qualified coin for a color — the witness value the spend
+diff --git a/contract/src/wallet/wave-deploy.ts b/contract/src/wallet/wave-deploy.ts
+index f692c5d..52c2ea0 100644
+--- a/contract/src/wallet/wave-deploy.ts
++++ b/contract/src/wallet/wave-deploy.ts
+@@ -52,7 +52,7 @@ import {
+   createUnprovenDeployTx,
+   submitTx,
+ } from '@midnight-ntwrk/midnight-js-contracts';
+-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
++import { LedgerTransaction } from '@midnight-ntwrk/midnight-js-types';
+ 
+ import { ARMS, type Arm } from './signer.js';
+ 
+@@ -292,14 +292,13 @@ async function withDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T>
+  *
+  * A maintenance update must carry the counter the chain expects, and that
+  * counter advances with every applied update, so each wave reads it rather
+- * than assuming the deploy-time value. The public data provider hands back a
+- * compact-runtime `ContractState`; the ledger's class reads the authority,
+- * and the two bridge by serialisation.
++ * than assuming the deploy-time value. The public data provider hands back
++ * the state's bytes; the ledger's class decodes them and reads the authority.
+  */
+ async function onChainAuthorityCounter(providers: any, address: string): Promise<bigint> {
+-  const state: any = await providers.publicDataProvider.queryContractState(address);
+-  if (!state) throw new Error(`no contract state found at ${address}`);
+-  const ledgerState: ContractState = ContractState.deserialize(state.serialize());
++  const read: any = await providers.publicDataProvider.queryContractState(address);
++  if (!read) throw new Error(`no contract state found at ${address}`);
++  const ledgerState: ContractState = read.contractState.deserialize({ v9: ContractState });
+   return ledgerState.maintenanceAuthority.counter as bigint;
+ }
+ 
+@@ -379,12 +378,9 @@ export async function deployAccountInWaves(
+     initialPrivateState: options.initialPrivateState,
+     args: options.args,
+   } as any);
+-  // The pipeline hands back a compact-runtime ContractState; the ledger's
+-  // deploy needs the ledger's class, and the two bridge by serialisation
+-  // (the same conversion midnight-js performs internally).
+-  const full: ContractState = ContractState.deserialize(
+-    deployData.public.initialContractState.serialize(),
+-  );
++  // The pipeline hands back the state's bytes; the ledger's deploy needs the
++  // ledger's class, so they are decoded with it.
++  const full: ContractState = deployData.public.initialContractState.deserialize({ v9: ContractState });
+ 
+   // The plan is computed from the compiled artefacts: every roster id's real
+   // verifier key length, not the measurement table.
+@@ -424,9 +420,9 @@ export async function deployAccountInWaves(
+   const deploy = new ContractDeploy(wave1);
+   const address = String(deploy.address);
+   const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
+-  const unprovenTx = Transaction.fromParts(
+-    getNetworkId(), undefined, undefined, Intent.new(ttl).addDeploy(deploy),
+-  );
++  const unprovenTx = LedgerTransaction.seal('v9', 'Unproven', Transaction.fromParts(
++    providers.config.networkId, undefined, undefined, Intent.new(ttl).addDeploy(deploy),
++  ));
+ 
+   console.log(
+     `  wave 1: deploying ${waveOne.circuits.length} operations ` +
+@@ -441,11 +437,10 @@ export async function deployAccountInWaves(
+   // The bookkeeping midnight-js's own deploy performs: the maintenance
+   // authority key (the later waves and future maintenance read it from here)
+   // and the private state.
+-  if (typeof providers.privateStateProvider.setContractAddress === 'function') {
+-    await providers.privateStateProvider.setContractAddress(address);
+-  }
+   await providers.privateStateProvider.setSigningKey(address, deployData.private.signingKey);
+-  await providers.privateStateProvider.set(options.privateStateId, deployData.private.initialPrivateState);
++  await providers.privateStateProvider
++    .forContract(address)
++    .set(options.privateStateId, deployData.private.initialPrivateState);
+ 
+   // The maintenance waves: each carries its batch of verifier keys in ONE
+   // hand-built maintenance update, signed with the stored authority key.
+@@ -488,9 +483,9 @@ export async function deployAccountInWaves(
+     const bare = new MaintenanceUpdate(address, updates, counter);
+     const signedUpdate = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
+     const waveTtl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
+-    const waveTx = Transaction.fromParts(
+-      getNetworkId(), undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
+-    );
++    const waveTx = LedgerTransaction.seal('v9', 'Unproven', Transaction.fromParts(
++      providers.config.networkId, undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
++    ));
+     const waveFinal: any = await withDustRetry(`wave-${wave.index} maintenance`, () =>
+       (submitTx as any)(providers, { unprovenTx: waveTx }));
+     if (waveFinal.status && String(waveFinal.status).toLowerCase().includes('fail')) {
