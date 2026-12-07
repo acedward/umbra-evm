@@ -508,14 +508,19 @@ export class RelayWallet {
     const deadline = Math.min(Date.now() + this.cfg.dustWaitMs, ttl.getTime() - 10_000);
     let waited = false;
     for (;;) {
+      let overhead = 0n;
       try {
         const estimate = await this.#withOverhead(0n, () => this.facade.estimateTransactionFee(handle, { ttl }));
         // The same estimate with the overhead of the fee to declare fails while the DUST cannot cover that fee.
-        const overhead = declaredFee(this.feePolicy, estimate, multiplierMilli) - estimate;
+        overhead = declaredFee(this.feePolicy, estimate, multiplierMilli) - estimate;
         await this.#withOverhead(overhead, () => this.facade.estimateTransactionFee(handle, { ttl }));
         if (waited) log('info', 'enough DUST for the fee now');
         return estimate;
       } catch (e) {
+        if (overhead < 0n && /fees out of range/i.test(errorText(e))) {
+          // The SDK adds the overhead to the fee of the user's part alone too, and the ledger refuses a negative fee.
+          throw new RelayError(422, `the fee to declare at multiplier ${multiplierMilli / 1000} is below what this transaction's own part pays: ${errorText(e)}`);
+        }
         if (!/insufficient funds|could not balance dust/i.test(errorText(e))) {
           throw new RelayError(422, `the fee cannot be estimated: ${errorText(e)}`);
         }

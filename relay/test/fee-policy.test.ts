@@ -4,12 +4,17 @@
 //
 // - With the default policy, a counter deploy (midnight-js through the page's providers) and a call declare
 //   max(20 DUST, 1.8 × estimate), read from the DUST spend the indexer holds, and are accepted. The accepted call
-//   submitted again is refused for another reason and answered at once, without a retry.
+//   submitted again gets the same id and nothing new. A balanced call submitted after its TTL is refused for another
+//   reason and answered at once, without a retry.
 // - A relay whose only step declares half the estimate (floor 0, multiplier and cap 0.5) shows the node's refusal for
 //   the fee, answered without a retry.
 // - A relay that starts at half the estimate (floor 0, multiplier 0.5, cap 10) gets its first submissions refused for
 //   the fee and balances again with the multiplier doubled until the node accepts; the caller (midnight-js through the
 //   page's providers, the two-step routes, /relay) gets the accepted transaction's id and result.
+//
+// Below a multiplier of 1 the relay declares less than the estimate, which the wallet SDK can balance only while the
+// user's part pays at least the difference on its own: a counter deploy does at 0.5, a counter call does not. The
+// cases at 0.5 therefore use counter deploys.
 //
 // One relay at a time uses the genesis wallet: the suites run one file at a time, and each block below stops its relay
 // before the next starts.
@@ -18,6 +23,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { GENESIS_SEED, localnet } from './helpers/env.ts';
 import { DEFAULT_FLOOR_SPECKS as FLOOR, declaredIn, erasedFee, expectedFee } from './helpers/fees.ts';
@@ -156,11 +162,30 @@ describe('the fee policy on the localnet', { skip }, () => {
       };
     });
 
-    it("another refusal (the accepted call submitted again) is answered at once with the node's code, no retry", async () => {
+    it('the accepted call submitted again gets the same id; nothing is balanced or retried', async () => {
       assert.ok(acceptedFinal, 'needs the accepted call');
       const before = (await relay.status(TOKEN)).relay;
       const from = relay.lines.length;
       const r = await post(relay, '/submit', { tx: acceptedFinal });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      assert.equal(r.json.txId, (results.defaultCall as { txId: string }).txId);
+      assert.equal(r.json.feeRetries, 0);
+      const messages = feeLines(relay, from).map((l) => l.msg);
+      assert.deepEqual(messages, ['submitted']);
+      const after = (await relay.status(TOKEN)).relay;
+      assert.deepEqual([after.feeRefusals, after.feeRetries], [before.feeRefusals, before.feeRetries]);
+      results.submittedAgain = { status: r.status, answer: r.json, logMessages: messages };
+    });
+
+    it("another refusal (a balanced call submitted after its TTL) is answered at once with the node's code, no retry", async () => {
+      assert.ok(counter, 'needs the deployed counter');
+      const inc = await client.provedIncrement(env!, relayOpts, counter);
+      const b = await post(relay, '/balance', { tx: hex(inc.bytes), ttl: new Date(Date.now() + 20_000).toISOString() });
+      assert.equal(b.status, 200, JSON.stringify(b.json));
+      await delay(Math.max(0, new Date(b.json.ttl).getTime() - Date.now()) + 15_000);
+      const before = (await relay.status(TOKEN)).relay;
+      const from = relay.lines.length;
+      const r = await post(relay, '/submit', { tx: b.json.tx });
       assert.equal(r.status, 502, JSON.stringify(r.json));
       const node = r.json.node as { code?: unknown; message?: unknown; data?: unknown };
       assert.ok(node && typeof node.code === 'number', `the answer carries the node's refusal: ${JSON.stringify(r.json)}`);
@@ -172,7 +197,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       assert.equal(messages.filter((m) => m === 'balanced').length, 0, 'nothing balanced');
       const after = (await relay.status(TOKEN)).relay;
       assert.deepEqual([after.feeRefusals, after.feeRetries], [before.feeRefusals, before.feeRetries]);
-      results.otherRefusal = { status: r.status, answer: r.json, logMessages: messages };
+      results.otherRefusal = { ttl: b.json.ttl, status: r.status, answer: r.json, logMessages: messages };
     });
   });
 
@@ -187,11 +212,10 @@ describe('the fee policy on the localnet', { skip }, () => {
     });
 
     it("the node refuses it for its fee (JSON-RPC 1010, custom error 138); the relay answers 502 without a retry", async () => {
-      assert.ok(counter, 'needs the deployed counter');
       assert.deepEqual((await relay.status(TOKEN)).feePolicy.steps, [0.5]);
-      const inc = await client.provedIncrement(env!, relayOpts, counter);
+      const deploy = await client.provedDeploy(env!, relayOpts);
       const from = relay.lines.length;
-      const r = await post(relay, '/relay', { tx: hex(inc.bytes) });
+      const r = await post(relay, '/relay', { tx: hex(deploy.bytes) });
       assert.equal(r.status, 502, JSON.stringify(r.json));
       assert.equal(r.json.node?.code, 1010, JSON.stringify(r.json));
       assert.equal(r.json.node?.data, `Custom error: 138`, JSON.stringify(r.json));
@@ -210,6 +234,18 @@ describe('the fee policy on the localnet', { skip }, () => {
       const s = (await relay.status(TOKEN)).relay;
       assert.deepEqual([s.feeRefusals, s.feeRetries, s.acceptedAfterFeeRetry], [1, 0, 0]);
       results.feeShort = { answer: r.json, balanced, refused: refused[0], estimatedFeeDust: dust(estimate) };
+    });
+
+    it("a counter call, whose own part pays less than half its estimate, cannot be balanced at 0.5: 422, nothing submitted", async () => {
+      assert.ok(counter, 'needs the deployed counter');
+      const before = (await relay.status(TOKEN)).relay;
+      const inc = await client.provedIncrement(env!, relayOpts, counter);
+      const r = await post(relay, '/relay', { tx: hex(inc.bytes) });
+      assert.equal(r.status, 422, JSON.stringify(r.json));
+      assert.match(r.json.error, /^the fee to declare at multiplier 0\.5 is below what this transaction's own part pays: /);
+      const after = (await relay.status(TOKEN)).relay;
+      assert.deepEqual([after.balanced, after.submitted, after.feeRefusals], [before.balanced, before.submitted, before.feeRefusals]);
+      results.callBelowOne = { status: r.status, answer: r.json };
     });
   });
 
@@ -270,10 +306,8 @@ describe('the fee policy on the localnet', { skip }, () => {
     });
 
     it('/balance then /submit: the answer names the accepted transaction and the refused ones', async () => {
-      assert.ok(counter, 'needs the deployed counter');
-      const before = await client.counterValue(env!, counter);
-      const inc = await client.provedIncrement(env!, relayOpts, counter);
-      const b = await post(relay, '/balance', { tx: hex(inc.bytes) });
+      const deploy = await client.provedDeploy(env!, relayOpts);
+      const b = await post(relay, '/balance', { tx: hex(deploy.bytes) });
       assert.equal(b.status, 200, JSON.stringify(b.json));
       assert.equal(b.json.feeMultiplier, 0.5);
       assert.equal(BigInt(b.json.declaredFeeSpecks), expectedFee(0n, 500, BigInt(b.json.estimatedFeeSpecks)));
@@ -292,7 +326,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       assert.equal(t.hash, s.json.txHash);
       assert.equal(declaredIn(t.raw), BigInt(s.json.declaredFeeSpecks));
       checkSteps(feeLines(relay, from), s.json.txHash);
-      assert.equal(await client.counterValue(env!, counter), before + 1n, 'the call ran once');
+      assert.equal(await client.counterValue(env!, deploy.address), 0n, 'the counter is deployed');
       results.fallbackTwoStep = {
         balanced: { txHash: b.json.txHash, identifiers: b.json.identifiers, estimatedFeeSpecks: b.json.estimatedFeeSpecks, declaredFeeSpecks: b.json.declaredFeeSpecks },
         answer: s.json,
@@ -303,9 +337,9 @@ describe('the fee policy on the localnet', { skip }, () => {
     });
 
     it('/relay: the same in one request', async () => {
-      const inc = await client.provedIncrement(env!, relayOpts, counter);
+      const deploy = await client.provedDeploy(env!, relayOpts);
       const from = relay.lines.length;
-      const r = await post(relay, '/relay', { tx: hex(inc.bytes) });
+      const r = await post(relay, '/relay', { tx: hex(deploy.bytes) });
       assert.equal(r.status, 200, JSON.stringify(r.json));
       assert.ok(r.json.feeRetries >= 1);
       const t = await includedTx(env!.indexerHttp, r.json.txId);
@@ -313,6 +347,7 @@ describe('the fee policy on the localnet', { skip }, () => {
       assert.equal(t.hash, r.json.txHash);
       assert.equal(declaredIn(t.raw), BigInt(r.json.declaredFeeSpecks));
       checkSteps(feeLines(relay, from), r.json.txHash);
+      assert.equal(await client.counterValue(env!, deploy.address), 0n, 'the counter is deployed');
       results.fallbackRelay = { answer: r.json, indexerFeeDust: dust(t.feeSpecks) };
     });
 

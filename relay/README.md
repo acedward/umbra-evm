@@ -74,7 +74,7 @@ Environment variables:
 | `RELAY_TX_TTL_MS` | `60000` | The longest TTL of a DUST spend |
 | `RELAY_DUST_WAIT_MS` | `30000` | How long a request waits for pending DUST before it gets 503 |
 | `RELAY_FEE_FLOOR_DUST` | `20` | The least fee a DUST spend declares, in DUST (0 or more, up to 15 decimals) |
-| `RELAY_FEE_MULTIPLIER` | `1.8` | `m` of the first balance: the fee declared is `max(floor, m × estimate)`. Above 0 and at most the cap, up to 3 decimals. A value below 1 makes the first submission short of the fee, which tests use to exercise the fallback. |
+| `RELAY_FEE_MULTIPLIER` | `1.8` | `m` of the first balance: the fee declared is `max(floor, m × estimate)`. Above 0 and at most the cap, up to 3 decimals. A value below 1 makes the first submission short of the fee, which tests use to exercise the fallback; see [Fees](#fees) for what it can balance. |
 | `RELAY_FEE_MULTIPLIER_CAP` | `10` | The largest `m` a fallback reaches; above 0 and at most 10 |
 | `RELAY_MAX_BODY_BYTES` | `8388608` | The largest request body |
 | `RELAY_SAVE_INTERVAL_MS` | `60000` | How often the wallet state is saved |
@@ -113,7 +113,10 @@ The wallet SDK declares its estimate times a margin in blocks (`feeBlocksMargin`
 (`additionalFeeOverhead`), both read from the facade's configuration at each fee computation. The relay keeps the
 margin at 0 and sets the overhead for each transaction to the fee it declares minus the estimate. It reads the
 declared fee back from the balanced (not yet proved) transaction; if the price changed between the estimate and the
-balance, it balances again at the new price, at most twice.
+balance, it balances again at the new price, at most twice. Below `m` = 1 with the floor under the estimate the
+overhead is negative, and the wallet SDK also adds it to the fee of the user's part alone: a transaction whose own
+part pays less than the difference cannot be balanced, and `/balance` or `/relay` answers 422. A counter deploy can be
+balanced at 0.5; a counter call cannot.
 
 The log shows each step: `balanced` (`estimatedFeeSpecks`, `declaredFeeSpecks`, `feeMultiplier`), `refused for its
 fee` (the multiplier, the declared fee, the node's answer, the retries left), `balanced again for the fee`, and

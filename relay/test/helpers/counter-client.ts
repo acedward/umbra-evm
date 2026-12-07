@@ -115,6 +115,15 @@ export async function provedIncrement(env: TestEnv, relay: RelayOptions, address
   return { bytes: proved.serialize() as Uint8Array, proveMs: Date.now() - t0 };
 }
 
+/** A proved, unbound counter deploy, built and proved by the client alone (no wallet), and the address it deploys to. */
+export async function provedDeploy(env: TestEnv, relay: RelayOptions) {
+  const { compiled } = await counterModule(env);
+  const { providers } = await counterProviders(env, relay);
+  const data: any = await createUnprovenDeployTx(providers, { compiledContract: compiled } as any);
+  const proved = await providers.proofProvider.proveTx(data.private.unprovenTx);
+  return { bytes: proved.serialize() as Uint8Array, address: String(data.public.contractAddress) };
+}
+
 /** The bytes of a valid but unproven transaction (a counter deploy before proving). */
 export async function unprovenDeployBytes(env: TestEnv, relay: RelayOptions): Promise<Uint8Array> {
   const { compiled } = await counterModule(env);
