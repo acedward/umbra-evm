@@ -15,7 +15,7 @@ import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type Page } from './playwright.ts';
 
 import { loadConfig } from '../../host/src/config.ts';
 import { createPageHost, listen, type PageHost } from '../../host/src/server.ts';

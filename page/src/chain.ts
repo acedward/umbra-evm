@@ -107,61 +107,96 @@ export async function latestContractAction(address: string): Promise<ContractAct
 
 /**
  * Every action of the contract from `fromHeight` (its deployment's block, when known) to its latest one: the
- * `contractActions` subscription replays them in order; it is closed once the latest action has arrived.
+ * `contractActions` subscription replays them in order; it is closed once the latest action has arrived. A
+ * subscription that sends nothing for `idleMs` is closed and opened again, up to `attempts` times in all: a public
+ * indexer's subscription can stay silent while a new one replays the same actions in seconds.
  */
-export async function contractActions(address: string, fromHeight = 0, timeoutMs = 60_000): Promise<ContractAction[]> {
+export async function contractActions(address: string, fromHeight = 0, idleMs = 20_000, attempts = 3): Promise<ContractAction[]> {
   const frontier = await latestContractAction(address);
   if (!frontier) return [];
-  return logged('chain', 'indexer · contract actions (subscription)', { address, fromHeight }, () =>
-    new Promise<ContractAction[]>((resolve, reject) => {
-      const actions: ContractAction[] = [];
-      const ws = new WebSocket(indexerWsUrl(), 'graphql-transport-ws');
-      let settled = false;
-      let drain: ReturnType<typeof setTimeout> | undefined;
-      const finish = (error?: Error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(deadline);
-        if (drain) clearTimeout(drain);
-        try {
-          ws.close();
-        } catch {
-          // Already closed.
+  return logged('chain', 'indexer · contract actions (subscription)', { address, fromHeight }, async () => {
+    let silent: SilentReplay | undefined;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        return await replayActions(address, fromHeight, frontier.txHash, idleMs);
+      } catch (e) {
+        if (!(e instanceof SilentReplay)) throw e;
+        silent = e;
+      }
+    }
+    throw new Error(`the indexer's action replay stopped sending, ${attempts} times (${silent!.received} actions before the last stop)`);
+  }, (v) => [`${v.length} actions`]);
+}
+
+class SilentReplay extends Error {
+  readonly received: number;
+  constructor(received: number) {
+    super('the action replay sent nothing for a while');
+    this.received = received;
+  }
+}
+
+/** One `contractActions` subscription, until the action of `frontierTx` is in; `SilentReplay` after `idleMs` of silence. */
+function replayActions(address: string, fromHeight: number, frontierTx: string, idleMs: number): Promise<ContractAction[]> {
+  return new Promise<ContractAction[]>((resolve, reject) => {
+    const actions: ContractAction[] = [];
+    const ws = new WebSocket(indexerWsUrl(), 'graphql-transport-ws');
+    let settled = false;
+    let drain: ReturnType<typeof setTimeout> | undefined;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(idle);
+      if (drain) clearTimeout(drain);
+      try {
+        ws.close();
+      } catch {
+        // Already closed.
+      }
+      if (error) reject(error);
+      else resolve(actions);
+    };
+    const watch = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => finish(new SilentReplay(actions.length)), idleMs);
+    };
+    watch();
+    ws.addEventListener('error', () => finish(new Error('indexer subscription: connection error')));
+    ws.addEventListener('close', (e) => {
+      if (!drain) finish(new Error(`indexer subscription closed (${e.code}) before the latest action arrived`));
+    });
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'connection_init' })));
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data)) as { type: string; payload?: { data?: { contractActions: Record<string, unknown> }; errors?: unknown[] } };
+      if (msg.type === 'connection_ack') {
+        watch();
+        ws.send(JSON.stringify({
+          id: '1',
+          type: 'subscribe',
+          payload: {
+            query: `subscription($address: HexEncoded!, $height: Int!) { contractActions(address: $address, offset: { height: $height }) { ${ACTION_FIELDS} } }`,
+            variables: { address, height: fromHeight },
+          },
+        }));
+      } else if (msg.type === 'next') {
+        if (msg.payload?.errors?.length) return finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload.errors)}`));
+        if (!drain) watch();
+        const a = toAction(msg.payload!.data!.contractActions);
+        actions.push(a);
+        // The stream stays open for new actions; stop once the latest one is in, after a short wait for actions of
+        // the same transaction.
+        if (a.txHash === frontierTx && !drain) {
+          clearTimeout(idle);
+          drain = setTimeout(() => finish(), 500);
         }
-        if (error) reject(error);
-        else resolve(actions);
-      };
-      const deadline = setTimeout(() => finish(new Error(`the action replay took over ${timeoutMs / 1000} s (${actions.length} received)`)), timeoutMs);
-      ws.addEventListener('error', () => finish(new Error('indexer subscription: connection error')));
-      ws.addEventListener('close', (e) => {
-        if (!drain) finish(new Error(`indexer subscription closed (${e.code}) before the latest action arrived`));
-      });
-      ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'connection_init' })));
-      ws.addEventListener('message', (ev) => {
-        const msg = JSON.parse(String(ev.data)) as { type: string; payload?: { data?: { contractActions: Record<string, unknown> }; errors?: unknown[] } };
-        if (msg.type === 'connection_ack') {
-          ws.send(JSON.stringify({
-            id: '1',
-            type: 'subscribe',
-            payload: {
-              query: `subscription($address: HexEncoded!, $height: Int!) { contractActions(address: $address, offset: { height: $height }) { ${ACTION_FIELDS} } }`,
-              variables: { address, height: fromHeight },
-            },
-          }));
-        } else if (msg.type === 'next') {
-          if (msg.payload?.errors?.length) return finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload.errors)}`));
-          const a = toAction(msg.payload!.data!.contractActions);
-          actions.push(a);
-          // The stream stays open for new actions; stop once the latest one is in, after a short wait for actions of
-          // the same transaction.
-          if (a.txHash === frontier.txHash && !drain) drain = setTimeout(() => finish(), 500);
-        } else if (msg.type === 'error') {
-          finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload)}`));
-        } else if (msg.type === 'complete') {
-          finish();
-        }
-      });
-    }), (v) => [`${v.length} actions`]);
+      } else if (msg.type === 'error') {
+        finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload)}`));
+      } else if (msg.type === 'complete') {
+        finish();
+      }
+    });
+  });
 }
 
 // ── Zswap arithmetic (no network) ──────────────────────────────────────────
