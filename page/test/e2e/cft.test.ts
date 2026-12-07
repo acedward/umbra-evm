@@ -9,8 +9,9 @@
 //                  One action: the token is read, one token-key request is signed, and the account registers
 //   scenario 2     A presses Mint tokens, mints 100,000 base units to itself and claims: 100,000 spendable
 //   scenario 3     profile B (another key) registers for use and is offered Mint tokens too; A sends 2,500 to B's id
-//                  to receive. The independent test: A reads 97,500 spendable, B 2,500 incoming; UmbraDB (the mock, in
-//                  this process) holds the same amounts for both wallets
+//                  to receive. The independent test: A reads 97,500 spendable, B 2,500 incoming, in the balances
+//                  table and on the token's row in the card; UmbraDB (the mock, in this process) holds the same
+//                  amounts for both wallets
 //   scenario 4     a fresh profile with A's key registers for use: the same id and amounts, and no transaction
 //
 // The page shows and takes amounts in the token's unit: with 6 decimals, 100,000 base units are 0.1; with 0 decimals
@@ -317,6 +318,14 @@ async function cardState(o: OpenPage): Promise<{ button: string; id: string }> {
   };
 }
 
+/** The token's row state in the card, "spendable X · incoming Y", once it reads `want` (10 s at most). */
+async function cardAmounts(o: OpenPage, want: string): Promise<string> {
+  await cardRow(o);
+  const sel = `#cftRows li[data-address="${TOKEN!.address}"] .tok-state`;
+  await o.page.waitForFunction(([s, w]) => document.querySelector(s)?.textContent === w, [sel, want] as const, { timeout: 10_000 }).catch(() => undefined);
+  return (await o.page.textContent(sel)) ?? '';
+}
+
 /**
  * Register for use in profile `o`: the standard token's row, or "Use another token by its address" for a token of
  * this run (its title then names the short address: the page has not read the token yet).
@@ -408,9 +417,13 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
     await A!.o.page.locator('#fSend button[type="submit"]').click();
   });
   assert.deepEqual(await tokenRow(A.o), { spendable: shown(97_500n), incoming: '', buttons: ['Send:enabled'] });
+  const cardA = `spendable ${shown(97_500n)} · incoming ${shown(0n)}`;
+  assert.equal(await cardAmounts(A.o, cardA), cardA, 'A in the card');
 
   await operation(o, 'B', 'Read balances', () => o.page.click('#bRefresh'));
   assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: `+ ${shown(2_500n)} incoming`, buttons: ['Claim:enabled', 'Send:disabled'] });
+  const cardB = `spendable ${shown(0n)} · incoming ${shown(2_500n)}`;
+  assert.equal(await cardAmounts(o, cardB), cardB, 'B in the card');
 
   assert.equal(await umbraBalance(A.o, A.stub.address, TOKEN.address), 97_500n);
   assert.equal(await umbraBalance(o, stub.address, TOKEN.address), 2_500n);
@@ -419,7 +432,7 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
   evidence.independentTest = {
     unit: `base units; the page shows them with ${TOKEN.decimals} decimals`,
     aSpendable: '97500', bIncoming: '2500', umbraA: '97500', umbraB: '2500',
-    pageA: shown(97_500n), pageB: shown(2_500n),
+    pageA: shown(97_500n), pageB: shown(2_500n), cardA, cardB,
   };
 });
 
@@ -432,5 +445,7 @@ test('scenario 4: a fresh profile with A\'s key finds the same id and amounts, w
   assert.deepEqual([op.balances, op.submits, op.proofRequests], [0, 0, 0], 'already registered: nothing proved or submitted');
   assert.deepEqual(await cardState(o), { button: 'Mint tokens', id: A.account });
   assert.deepEqual(await tokenRow(o), { spendable: shown(97_500n), incoming: '', buttons: ['Send:enabled'] });
-  evidence.restoredProfile = { sameAccount: true, spendable: '97500', shown: shown(97_500n) };
+  const card = `spendable ${shown(97_500n)} · incoming ${shown(0n)}`;
+  assert.equal(await cardAmounts(o, card), card, 'A2 in the card');
+  evidence.restoredProfile = { sameAccount: true, spendable: '97500', shown: shown(97_500n), card };
 });
