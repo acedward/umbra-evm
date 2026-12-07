@@ -61,15 +61,19 @@ code { font-family: var(--mono); font-size: 12px; }
 .entries { flex: 1; overflow-y: auto; min-height: 0; padding: 6px 0 16px; }
 .entries:empty::after { content: "Nothing yet. Press Create account."; display: block; padding: 18px 16px; color: var(--log-muted); font-size: 13px; }
 .entry { border-bottom: 1px solid var(--log-line); }
-.entry summary { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: baseline; padding: 8px 16px; list-style: none; cursor: pointer; }
+/* A row: the time, the service and the result on line 1; the call on line 2, over the whole row. Each word of the call
+   is a box kept whole on a line; a word wider than the row breaks inside its box only after a "/" or a "_". */
+.entry summary { display: grid; grid-template-columns: auto auto 1fr; grid-template-areas: "time chip res" "what what what"; gap: 3px 8px; align-items: baseline; padding: 8px 12px 8px 16px; list-style: none; cursor: pointer; }
 .entry summary::-webkit-details-marker { display: none; }
-.entry time { font-family: var(--mono); font-size: 11px; color: var(--log-muted); font-variant-numeric: tabular-nums; }
-.entry .what { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
-.entry .res { font-family: var(--mono); font-size: 11px; color: var(--log-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry time { grid-area: time; font-family: var(--mono); font-size: 11px; color: var(--log-muted); font-variant-numeric: tabular-nums; }
+.entry summary > .chip { grid-area: chip; }
+.entry .what { grid-area: what; min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: break-word; }
+.entry .what .w { display: inline-block; max-width: 100%; }
+.entry .res { grid-area: res; justify-self: end; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--log-muted); font-variant-numeric: tabular-nums; }
 .entry .res.ok { color: var(--lime); }
 .entry .res.bad { color: var(--pink); }
 .entry pre { margin: 0; padding: 4px 16px 12px; font-family: var(--mono); font-size: 11px; color: var(--log-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.entry.mark summary { grid-template-columns: 1fr; padding-top: 14px; }
+.entry.mark summary { grid-template-columns: 1fr; grid-template-areas: "what"; padding-top: 14px; }
 .entry.mark .what { color: var(--log-ink); font-family: var(--display); font-weight: 700; font-size: 13px; }
 .rail { display: none; }
 .collapsed .log > :not(.rail) { display: none; }
@@ -163,6 +167,13 @@ td.do button + button { margin-left: 6px; }
 .addr .btns { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; gap: 6px; }
 .err { color: var(--bad); font-weight: 500; font-size: 13px; }
 .who { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+/* The Config card: closed on every load, its title and a one-line summary showing */
+.cfg > summary { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; list-style: none; cursor: pointer; }
+.cfg > summary::-webkit-details-marker { display: none; }
+.cfg > summary h3 { margin: 0; }
+.cfg > summary h3::before { content: ""; display: inline-block; width: 0; height: 0; margin: 0 10px 2px 0; border-left: 7px solid var(--muted); border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .15s; }
+.cfg[open] > summary h3::before { transform: rotate(90deg); }
+.cfg > summary .hint { font-family: var(--mono); }
 .restore { margin-top: 18px; }
 .restore > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .restore > p { margin-top: 8px; font-size: 13px; }
@@ -183,4 +194,4 @@ td.do button + button { margin-left: 6px; }
   .collapsed .rail { flex-direction: row; justify-content: center; padding: 12px; }
   .rail .txt { writing-mode: horizontal-tb; }
 }
-@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } td.flash { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } td.flash { animation: none; } .cfg > summary h3::before { transition: none; } }

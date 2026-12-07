@@ -41,7 +41,7 @@ import { logMark } from './log.ts';
 import { encKeyPairFromSignature } from './privacy-keys.ts';
 import { compiledAccount, nowProving, onTx, pageProviders, proofServerAnswers, relayStatus, type PageProviders } from './providers.ts';
 import { proofServerCommand, type Settings } from './settings.ts';
-import { PageStore, indexedDbPrivateStateProvider } from './storage.ts';
+import { PageStore, databaseName, indexedDbPrivateStateProvider } from './storage.ts';
 
 /** Transactions of an account's creation: the deployment, 13 maintenance updates, the activation. */
 export const CREATION_TXS = 15;
@@ -178,6 +178,23 @@ export function parseShieldedAddress(text: string, networkId: string): { cpkHex:
 }
 
 /** A connected MetaMask address with its stored records and, once there is one, its Passport account. */
+/**
+ * Whether this browser holds an account of `evm` on `networkId`: the records a connect restores it from (the account,
+ * the device and the key pair). Asks the wallet nothing, and creates no database for an address that has none.
+ */
+export async function holdsAccount(evm: string, networkId: string): Promise<boolean> {
+  const name = databaseName(evm);
+  if (typeof indexedDB.databases === 'function' && !(await indexedDB.databases()).some((d) => d.name === name)) return false;
+  const store = await PageStore.open(evm);
+  try {
+    const rec = await store.record<AccountRecord>('account');
+    if (!rec || rec.network !== networkId) return false;
+    return (await store.record('device')) !== undefined && (await store.record('enc')) !== undefined;
+  } finally {
+    store.close();
+  }
+}
+
 export class Session {
   account?: CustodyAccount;
   device?: EvmK256Device;

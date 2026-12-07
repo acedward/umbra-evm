@@ -10,6 +10,8 @@
 //   POST /indexer (GET with a query)    -> the upstream GraphQL endpoint (?project_id=<key> added)
 //   GET  /indexer/ws (Upgrade)          -> the upstream subscription endpoint (?project_id=<key> added), byte for byte
 //   GET  /host/status                   request counts; never the key
+//   GET  /host/test-config              the test stack's values for the page's Config card (PAGE_HOST_TEST_*); 204
+//                                       when none is set (a 4xx would be an error in the browser's console)
 //
 // The indexer routes answer only same-origin browser requests (an Origin header, when present, must be the host's
 // own), so another site cannot use the host's key; the Host header must name the host (no DNS rebinding).
@@ -118,6 +120,13 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
       }), 'application/json');
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(res, 405, 'method not allowed');
+    if (url.pathname === '/host/test-config') {
+      if (!config.testValues) {
+        res.writeHead(204, { ...COMMON_HEADERS, 'cache-control': 'no-store' });
+        return void res.end();
+      }
+      return answer(res, 200, JSON.stringify(config.testValues), 'application/json');
+    }
     if (url.pathname.startsWith('/zk/')) {
       const m = CIRCUIT_FILE.exec(url.pathname);
       const dir = m?.[1] === 'cft' ? config.cftCircuitDir : config.circuitDir;

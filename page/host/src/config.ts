@@ -1,6 +1,7 @@
 // The page host's settings, from the environment. The Blockfrost project id is the host's own
 // (PAGE_HOST_BLOCKFROST_PROJECT_ID), read from the environment or from an env file; it is added to upstream indexer
-// requests only and never appears in a log, an answer or an error.
+// requests only and never appears in a log, an answer or an error. The test values are the addresses and the network
+// of a running test stack, offered to the page's Config card; they never hold a token or anything from the env file.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -27,6 +28,16 @@ export interface HostConfig {
   indexerWs: URL;
   /** The host's Blockfrost project id, if the upstream needs one. */
   projectId: string | undefined;
+  /** The values `GET /host/test-config` offers the page's Config card; undefined when none is set. */
+  testValues: TestValues | undefined;
+}
+
+/** A test stack's values for the page's Config card: only those set. */
+export interface TestValues {
+  proofServer?: string;
+  relayUrl?: string;
+  umbraUrl?: string;
+  networkId?: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -66,6 +77,36 @@ function upstreamUrl(name: string, value: string, protocols: string[]): URL {
   }
   if (u.username || u.password || u.hash) throw new ConfigError(`${name} must not carry credentials or a fragment`);
   return u;
+}
+
+/** An http or https URL with no credentials, query or fragment, without trailing slashes (as the page saves it). */
+function testUrl(name: string, value: string): string {
+  const v = value.replace(/\/+$/, '');
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    throw new ConfigError(`${name} is not a URL`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new ConfigError(`${name} must be an http or https URL`);
+  if (u.username || u.password || u.search || u.hash) throw new ConfigError(`${name} must not carry credentials, a query or a fragment`);
+  return v;
+}
+
+/** PAGE_HOST_TEST_*: each optional; a bad value stops the host with the setting's name. */
+function loadTestValues(env: Env): TestValues | undefined {
+  const values: TestValues = {};
+  const urls = [['PAGE_HOST_TEST_PROOF_SERVER', 'proofServer'], ['PAGE_HOST_TEST_RELAY', 'relayUrl'], ['PAGE_HOST_TEST_UMBRA', 'umbraUrl']] as const;
+  for (const [name, key] of urls) {
+    const value = env[name]?.trim();
+    if (value) values[key] = testUrl(name, value);
+  }
+  const network = env.PAGE_HOST_TEST_NETWORK?.trim();
+  if (network) {
+    if (!/^[a-z0-9-]{1,32}$/.test(network)) throw new ConfigError('PAGE_HOST_TEST_NETWORK must be 1 to 32 lower-case letters, digits or "-"');
+    values.networkId = network;
+  }
+  return Object.keys(values).length > 0 ? values : undefined;
 }
 
 export function loadConfig(env: Env = process.env): HostConfig {
@@ -110,5 +151,6 @@ export function loadConfig(env: Env = process.env): HostConfig {
     indexerHttp,
     indexerWs,
     projectId,
+    testValues: loadTestValues(env),
   };
 }

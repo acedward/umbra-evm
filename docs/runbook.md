@@ -125,8 +125,8 @@ Run these steps on the computer that runs the services.
    ```
 
    You see one line per service as it starts, then `The relay's wallet is synced:` with its DUST and shielded
-   address. Then the page's URL, the five values for the page's Config, and the `ssh` line for layout b. It takes
-   one to three minutes. If a port is in use, the script says which one and starts nothing: change it in `<CONFIG>`.
+   address. Then the page's URL, the five values for the page's Config (step 10), and the `ssh` line for layout b. It
+   takes one to three minutes. If a port is in use, the script says which one and starts nothing: change it in `<CONFIG>`.
 
 8. Layout b only: on your own computer, forward the four ports (the start script prints this line with your ports):
 
@@ -144,21 +144,26 @@ Run these steps on the computer that runs the services.
    prints `9.0.2`.
 
 9. Open `http://127.0.0.1:<PAGE_PORT>` in the browser with MetaMask. You see "Midnight<>EVM", "Create your
-   Midnight account" and, at the bottom, the Config card.
+   Midnight account" and, at the bottom, the Config card, closed. Under its title a line shows the network and whether
+   the relay and UmbraDB are set, for example `preprod · relay not set · UmbraDB not set`.
 
-10. In the Config card, enter the values the start script printed:
+10. Click Config to open the card (or move the focus to it and press Enter). Press Use test values. It fills four
+    fields with the values the start script printed, and says "Test values filled in. Paste the relay token, then
+    Save.":
 
     | Field | Value |
     |---|---|
     | Your proof server | `http://127.0.0.1:<USER_PROOF_PORT>` |
     | Relay | `http://127.0.0.1:<RELAY_PORT>` |
     | UmbraDB JSON-RPC | `http://127.0.0.1:<MOCK_PORT>` |
-    | Relay token | the text in `<STACK_DIR>/relay.token` |
     | Midnight network | `preprod` |
 
-    To copy the token on macOS: `pbcopy < <STACK_DIR>/relay.token` (layout a) or
-    `ssh <user>@<server> cat <STACK_DIR>/relay.token | pbcopy` (layout b). Press Save. You see "Saved." The relay
-    token is kept only for this tab: enter it again in a new tab.
+    The same values serve layout b, because the `ssh` line forwards the same port numbers. Paste the relay token, the
+    text in `<STACK_DIR>/relay.token`, into Relay token. To copy it on macOS: `pbcopy < <STACK_DIR>/relay.token`
+    (layout a) or `ssh <user>@<server> cat <STACK_DIR>/relay.token | pbcopy` (layout b). Press Save. You see "Saved."
+    The relay token is kept only for this tab: enter it again in a new tab. Leave UmbraDB indexer as it is
+    (`https://preprod-umbradb.zkdojo.com`): the page saves it and calls nothing with it. The card closes again on every
+    reload; its line then reads `preprod · relay set · UmbraDB set`.
 
 ## Record the starting values
 
@@ -200,7 +205,10 @@ Run these steps on the computer that runs the services.
     Each line has a time `t` and a `txId`. The 15 lines since step 14 are story 1's. Read the relay's wallet again
     (step 11's command) and note `balances.dust`: the difference from step 11 is what the account's creation cost.
 
-16. Reload the page. It connects by itself and shows the same account, with no signature and no transaction.
+16. Reload the page. It connects by itself and shows the same account, with no signature and no transaction. If
+    MetaMask does not answer the connect, the Create your Midnight account card stays, and its button reads Reconnect:
+    this browser holds A's account. Press it: the steps card "Reconnecting to your Midnight account" ends with
+    "Reconnected to account …", again with no signature and no transaction.
 
 ## Story 2: a shielded token in the account
 
@@ -270,7 +278,7 @@ Run these steps on the computer that runs the services.
     refuses `eth_estimateGas`: cancel. The network has no method that sends or signs.
 
 35. Same wallet, fresh browser data (story 3): clear this site's data (in Chrome: the icon left of the address →
-    Site settings → Delete data), and reload. Enter the Config values again (step 10) and Save. The page connects to
+    Site settings → Delete data), and reload. Fill the Config again (step 10) and Save. The page connects to
     MetaMask by itself, because MetaMask keeps the site connected: the button reads Connected and the top right shows
     A's short address. If the button reads Connect wallet, press it. Paste the token's contract address and press Use
     token. Sign the token-key request. "Your token account" is the same id as before, and the row shows 97500.
@@ -329,6 +337,8 @@ Run these steps on the computer that runs the services.
 - **An operation waits with "not synced".** The relay's wallet is still syncing. `<STACK_DIR>/relay.log` shows
   `sync progress` lines once a minute and `wallet synced` at the end.
 - **An operation stops with a relay error 401.** The relay token in Config is missing or wrong (step 10).
+- **The Config card has no Use test values button.** The page's host was not started by `stack-start.sh`, so it has
+  no values to offer. Enter step 10's four values by hand.
 - **The start script stops with an error.** It removes what it had started. Read the error and the log it names in
   `<STACK_DIR>`, fix the setting, and run it again.
 - **The page was closed during an operation.** Open it again: it shows what the chain has of the transactions already

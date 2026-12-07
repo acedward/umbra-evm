@@ -3,6 +3,8 @@
 #   - your proof server and the relay's proof server (Docker, restart policy "no"),
 #   - the relay, the mock UmbraDB and the page's host (Node, in the background).
 # Then it waits until each answers and the relay's wallet is synced, and prints what to enter in the page's Config.
+# The page's host offers the stack's addresses and network to the Config card's "Use test values" button; the relay
+# token is never among them.
 #
 #   scripts/stack-start.sh <config file>
 #
@@ -139,7 +141,9 @@ MOCK_PID=$LAST_PID
 start_node page-host "$REPO/page" "$REPO/page/host/src/main.ts" '--disable-warning=ExperimentalWarning' -- \
   PASSPORT_DIR="$PASSPORT_DIR" CFT_DIR="$CFT_DIR" PAGE_HOST_DIST="$PAGE_DIST" PAGE_HOST_ADDRESS=127.0.0.1 \
   PAGE_HOST_PORT="$PAGE_PORT" PAGE_HOST_INDEXER_HTTP="$INDEXER_HTTP" PAGE_HOST_INDEXER_WS="$INDEXER_WS" \
-  PAGE_HOST_SECRETS_ENV_FILE="$SECRETS_FILE"
+  PAGE_HOST_SECRETS_ENV_FILE="$SECRETS_FILE" \
+  PAGE_HOST_TEST_PROOF_SERVER="http://127.0.0.1:$USER_PROOF_PORT" PAGE_HOST_TEST_RELAY="http://127.0.0.1:$RELAY_PORT" \
+  PAGE_HOST_TEST_UMBRA="http://127.0.0.1:$MOCK_PORT" PAGE_HOST_TEST_NETWORK="$NETWORK_ID"
 HOST_PID=$LAST_PID
 
 wait_http() { # <name> <pid> <url>
@@ -191,12 +195,12 @@ fi
 say ""
 say "Open the page:  http://127.0.0.1:$PAGE_PORT"
 say ""
-say "In the page's Config card, enter and Save:"
+say "In the page, open the Config card (click Config), press \"Use test values\", paste the relay token, and Save:"
 say "  Your proof server   http://127.0.0.1:$USER_PROOF_PORT"
 say "  Relay               http://127.0.0.1:$RELAY_PORT"
 say "  UmbraDB JSON-RPC    http://127.0.0.1:$MOCK_PORT"
-say "  Relay token         the text in $TOKEN_FILE"
 say "  Midnight network    $NETWORK_ID"
+say "  Relay token         the text in $TOKEN_FILE (Use test values leaves it to you)"
 say ""
 say "From another computer, forward the four ports the browser uses (layout b):"
 say "  ssh -N -L 127.0.0.1:$PAGE_PORT:127.0.0.1:$PAGE_PORT -L 127.0.0.1:$RELAY_PORT:127.0.0.1:$RELAY_PORT -L 127.0.0.1:$MOCK_PORT:127.0.0.1:$MOCK_PORT -L 127.0.0.1:$USER_PROOF_PORT:127.0.0.1:$USER_PROOF_PORT <user>@<this computer>"

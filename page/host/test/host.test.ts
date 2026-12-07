@@ -1,13 +1,15 @@
 // The page host against stand-in upstreams: static files, circuit files, the indexer forward (HTTP and WebSocket)
-// with the key added upstream only, and the refusals.
+// with the key added upstream only, the refusals, and the test values for the page's Config card.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { ConfigError, loadConfig, type HostConfig } from '../src/config.ts';
 import { createPageHost, listen, type PageHost } from '../src/server.ts';
@@ -283,4 +285,80 @@ test('refuses a cross-origin or misplaced subscription before contacting the ups
   assert.equal(await upgrade('/indexer/ws', 'https://evil.example'), 403);
   assert.equal(await upgrade('/elsewhere', host.origin()), 404);
   assert.equal(seenWs.length, n);
+});
+
+/** A host with `env` added to the minimal settings; `work` gets its origin. */
+async function withHost(env: Record<string, string>, work: (origin: string) => Promise<void>): Promise<void> {
+  const c = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist, ...env });
+  const h = createPageHost(c, () => {});
+  await listen(h, c);
+  try {
+    await work(h.origin());
+  } finally {
+    await h.close();
+  }
+}
+
+const TEST_VALUES = {
+  PAGE_HOST_TEST_PROOF_SERVER: 'http://127.0.0.1:21001',
+  PAGE_HOST_TEST_RELAY: 'http://127.0.0.1:21002/',
+  PAGE_HOST_TEST_UMBRA: 'https://umbra.example:21003',
+  PAGE_HOST_TEST_NETWORK: 'preprod',
+};
+
+test('test values: 204 when none is set; all four, or only those given, as JSON', async () => {
+  const none = await fetch(`${host.origin()}/host/test-config`);
+  assert.equal(none.status, 204);
+  assert.equal(await none.text(), '');
+  await withHost(TEST_VALUES, async (origin) => {
+    const res = await fetch(`${origin}/host/test-config`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/json');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await res.json(), {
+      proofServer: 'http://127.0.0.1:21001',
+      relayUrl: 'http://127.0.0.1:21002',
+      umbraUrl: 'https://umbra.example:21003',
+      networkId: 'preprod',
+    });
+    assert.equal((await fetch(`${origin}/host/test-config`, { method: 'POST' })).status, 405);
+  });
+  await withHost({ PAGE_HOST_TEST_RELAY: 'http://127.0.0.1:20001', PAGE_HOST_TEST_NETWORK: 'undeployed', PAGE_HOST_TEST_UMBRA: ' ' }, async (origin) => {
+    assert.deepEqual(await (await fetch(`${origin}/host/test-config`)).json(), { relayUrl: 'http://127.0.0.1:20001', networkId: 'undeployed' });
+  });
+});
+
+test('test values: a bad value stops the host at start, naming the setting', () => {
+  const bad: [Record<string, string>, RegExp][] = [
+    [{ PAGE_HOST_TEST_RELAY: '127.0.0.1:21002' }, /^page host: PAGE_HOST_TEST_RELAY is not a URL$/m],
+    [{ PAGE_HOST_TEST_NETWORK: 'Preprod!' }, /^page host: PAGE_HOST_TEST_NETWORK must be 1 to 32 lower-case letters/m],
+    [{ PAGE_HOST_TEST_PROOF_SERVER: 'ftp://127.0.0.1:6300' }, /^page host: PAGE_HOST_TEST_PROOF_SERVER must be an http or https URL$/m],
+    [{ PAGE_HOST_TEST_UMBRA: 'http://user:pw@127.0.0.1:1' }, /^page host: PAGE_HOST_TEST_UMBRA must not carry credentials/m],
+    [{ PAGE_HOST_TEST_UMBRA: 'http://127.0.0.1:1/?api-key=x' }, /^page host: PAGE_HOST_TEST_UMBRA must not carry credentials, a query/m],
+  ];
+  const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
+  for (const [env, message] of bad) {
+    assert.throws(() => loadConfig({ PASSPORT_DIR: passport, ...env }), (e: Error) => e instanceof ConfigError && message.test(`page host: ${e.message}`));
+    const run = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', main], {
+      env: { PATH: process.env.PATH, PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist, ...env },
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    assert.equal(run.status, 2, `${Object.keys(env)[0]}: exit status`);
+    assert.match(run.stderr, message);
+    assert.equal(run.stdout, '', 'the host did not start');
+  }
+});
+
+test('test values never carry the project id or anything from the env file', async () => {
+  const envFile = join(root, 'secrets-with-test-values.env');
+  writeFileSync(envFile, `PAGE_HOST_BLOCKFROST_PROJECT_ID=${KEY}\nPAGE_HOST_TEST_RELAY=http://127.0.0.1:20002\nRELAY_TOKEN=tokenFromTheFile\n`);
+  await withHost({ PAGE_HOST_SECRETS_ENV_FILE: envFile }, async (origin) => {
+    assert.equal((await fetch(`${origin}/host/test-config`)).status, 204, 'nothing is read from the env file');
+  });
+  await withHost({ PAGE_HOST_SECRETS_ENV_FILE: envFile, ...TEST_VALUES }, async (origin) => {
+    const body = await (await fetch(`${origin}/host/test-config`)).text();
+    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['networkId', 'proofServer', 'relayUrl', 'umbraUrl']);
+    for (const needle of [KEY, 'tokenFromTheFile', '20002']) assert.ok(!body.includes(needle), 'no value from the env file');
+  });
 });

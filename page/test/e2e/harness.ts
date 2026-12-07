@@ -165,8 +165,11 @@ export interface OpenPage {
   close(): Promise<void>;
 }
 
-/** Chromium on the page, with `stub` as `window.ethereum` and `settings` stored before the first load. */
-export async function openPage(url: string, stub: StubWallet, settings?: Partial<Settings>): Promise<OpenPage> {
+/**
+ * Chromium on the page, with `stub` as `window.ethereum` and `settings` stored before the first load; `prepare` runs on
+ * the browser context before the page opens (routes, for example).
+ */
+export async function openPage(url: string, stub: StubWallet, settings?: Partial<Settings>, prepare?: (context: BrowserContext) => Promise<unknown>): Promise<OpenPage> {
   const browser = await chromium.launch({ executablePath: chromiumPath() });
   const context = await browser.newContext();
   const requests: BrowserRequest[] = [];
@@ -187,6 +190,7 @@ export async function openPage(url: string, stub: StubWallet, settings?: Partial
     const value = JSON.stringify({ proofServer: 'http://localhost:6300', relayUrl: '', umbraUrl: '', networkId: 'preprod', ...settings });
     await context.addInitScript(`if (!localStorage.getItem('umbra-evm:settings')) localStorage.setItem('umbra-evm:settings', ${JSON.stringify(value)});`);
   }
+  await prepare?.(context);
   const page = await context.newPage();
   page.on('console', (m) => {
     if (m.type() === 'error') consoleErrors.push(m.text());

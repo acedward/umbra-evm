@@ -9,6 +9,10 @@
 //   PAGE_HOST_INDEXER_WS                upstream subscription URL, default the HTTP URL as ws(s) plus /ws
 //   PAGE_HOST_BLOCKFROST_PROJECT_ID     the host's Blockfrost project id (optional for an indexer without a key), or
 //   PAGE_HOST_SECRETS_ENV_FILE          an env file holding PAGE_HOST_BLOCKFROST_PROJECT_ID
+//   PAGE_HOST_TEST_PROOF_SERVER         a test stack's values, offered at /host/test-config for the page's Config
+//   PAGE_HOST_TEST_RELAY                card's "Use test values" button: the user's proof server, the relay and the
+//   PAGE_HOST_TEST_UMBRA                UmbraDB URLs (http or https), and the Midnight network id; each optional
+//   PAGE_HOST_TEST_NETWORK
 
 import { setDefaultResultOrder } from 'node:dns';
 import { ConfigError, loadConfig } from './config.ts';
@@ -26,7 +30,7 @@ try {
 }
 const host = createPageHost(config);
 await listen(host, config);
-console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'})`);
+console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'}, test values ${config.testValues ? 'offered' : 'none'})`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => void host.close().then(() => process.exit(0)));
 }

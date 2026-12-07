@@ -14,8 +14,19 @@ import { formatAmount, parseAmount } from './cft/amounts.ts';
 import { fieldsProblem } from './cft/mip0018.ts';
 import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
-import { CREATION_TXS, PageError, Session, short, tokenName, tokenSymbol, type DeploymentRecord, type Holding } from './passport.ts';
-import { loadSettings, proofServerCommand, relayToken, saveSettings, setRelayToken, type Settings } from './settings.ts';
+import { CREATION_TXS, holdsAccount, PageError, Session, short, tokenName, tokenSymbol, type DeploymentRecord, type Holding } from './passport.ts';
+import {
+  configSummary,
+  hostTestValues,
+  loadSettings,
+  proofServerCommand,
+  relayToken,
+  saveSettings,
+  sessionSettingsDiffer,
+  setRelayToken,
+  TEST_VALUE_FIELDS,
+  type Settings,
+} from './settings.ts';
 import { $, block, copyButton, drawBalances, drawReceive, setBusy, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
 import { CFT_KIND, PASSPORT_KIND, UmbraDb } from './umbradb.ts';
 
@@ -26,6 +37,8 @@ let cft: CftSession | undefined;
 let busy = false;
 let watched = false;
 let networkAdded = false;
+/** Whether the start button reconnects to an account this browser holds, rather than creating one. */
+let reconnects = false;
 
 const input = (id: string) => $<HTMLInputElement>(id);
 
@@ -36,9 +49,26 @@ function showSettings(): void {
   input('cfgRelay').value = settings.relayUrl;
   input('cfgUmbra').value = settings.umbraUrl;
   input('cfgNetwork').value = settings.networkId;
+  input('cfgIndexer').value = settings.umbraIndexerUrl;
   input('cfgToken').value = relayToken() ?? '';
+  $('cfgSummary').textContent = configSummary(settings);
   $('dockerLine').textContent = proofServerCommand(settings.proofServer);
 }
+
+// "Use test values": shown when the page's host offers a test stack's values; fills their fields, saves nothing.
+void hostTestValues().then((values) => {
+  const button = $('cfgTest');
+  button.dataset.state = values ? 'offered' : 'none';
+  if (!values) return;
+  button.hidden = false;
+  button.onclick = () => {
+    for (const [key, id] of Object.entries(TEST_VALUE_FIELDS)) {
+      const value = values[key as keyof typeof values];
+      if (value !== undefined) input(id).value = value;
+    }
+    $('cfgMsg').textContent = 'Test values filled in. Paste the relay token, then Save.';
+  };
+});
 
 $('fConfig').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -48,9 +78,10 @@ $('fConfig').addEventListener('submit', (e) => {
       relayUrl: input('cfgRelay').value,
       umbraUrl: input('cfgUmbra').value,
       networkId: input('cfgNetwork').value,
+      umbraIndexerUrl: input('cfgIndexer').value,
     });
     setRelayToken(input('cfgToken').value);
-    const reconnect = session !== undefined && JSON.stringify(next) !== JSON.stringify(settings);
+    const reconnect = session !== undefined && sessionSettingsDiffer(next, settings);
     settings = next;
     showSettings();
     $('cfgMsg').textContent = reconnect ? 'Saved. Reloading to use the new settings…' : 'Saved.';
@@ -98,10 +129,26 @@ function wallet(): Eip1193 {
   return p;
 }
 
+/** The start button says what it does: "Reconnect" when this browser holds an account of the address, else "Create account". */
+function labelStart(reconnect: boolean): void {
+  reconnects = reconnect;
+  $('create').textContent = reconnect ? 'Reconnect' : 'Create account';
+}
+
+/** Labels the start button for the address the wallet shows this page without a prompt (`eth_accounts`), if any. */
+async function labelStartFromWallet(provider: Eip1193): Promise<string | undefined> {
+  const accounts = await provider.request({ method: 'eth_accounts' }).catch(() => []);
+  const evm = Array.isArray(accounts) && typeof accounts[0] === 'string' ? accounts[0] : undefined;
+  const reconnect = evm !== undefined && (await holdsAccount(evm, settings.networkId).catch(() => false));
+  if (!session) labelStart(reconnect);
+  return evm;
+}
+
 async function connect(): Promise<Session> {
   if (session) return session;
   const provider = wallet();
   session = await Session.open(provider, settings);
+  labelStart(session.account !== undefined);
   cft = await CftSession.open(session.store, session.wallet, settings);
   provider.on?.('accountsChanged', () => location.reload());
   $('who').textContent = short(session.evm);
@@ -244,25 +291,37 @@ $('connect').onclick = () => run(async () => {
   await connect();
 });
 
+const createOp = () => startOp('Creating your Midnight account', [
+  { title: 'Connect the EVM wallet' },
+  { title: 'Sign the privacy-key request, twice', note: 'both signatures must be identical' },
+  { title: 'Deploy the contract', note: `transaction 1 of ${CREATION_TXS}: deposits and the wallet's first circuits` },
+  { title: 'Add verifier keys, then retire the maintenance authority', note: `transactions 2 to ${CREATION_TXS - 1}` },
+  { title: 'Activate your wallet as the first device', note: 'activate_initial_device_with_evm_k256' },
+  { title: 'Read balances' },
+  { title: 'Register your account and tokens with UmbraDB' },
+]);
+const reconnectOp = () => startOp('Reconnecting to your Midnight account', [
+  { title: 'Connect the EVM wallet', note: 'the account is in this browser: no signature, no transaction' },
+  { title: 'Read balances' },
+  { title: 'Register your account and tokens with UmbraDB' },
+]);
+
 $('create').onclick = () => run(async (ctx) => {
-  const op = startOp('Creating your Midnight account', [
-    { title: 'Connect the EVM wallet' },
-    { title: 'Sign the privacy-key request, twice', note: 'both signatures must be identical' },
-    { title: 'Deploy the contract', note: `transaction 1 of ${CREATION_TXS}: deposits and the wallet's first circuits` },
-    { title: 'Add verifier keys, then retire the maintenance authority', note: `transactions 2 to ${CREATION_TXS - 1}` },
-    { title: 'Activate your wallet as the first device', note: 'activate_initial_device_with_evm_k256' },
-    { title: 'Read balances' },
-    { title: 'Register your account and tokens with UmbraDB' },
-  ]);
+  const reconnecting = reconnects;
+  let op = reconnecting ? reconnectOp() : createOp();
   ctx.current = op;
   op.state(0, 'signing', 'asking');
   const s = await connect();
+  // The wallet may connect another address than the button was labelled for: the card shows what happens.
+  if ((s.account !== undefined) !== reconnecting) {
+    op = s.account ? reconnectOp() : createOp();
+    ctx.current = op;
+  }
   op.note(0, s.evm);
   op.done(0, 'connected');
   if (s.account) {
-    for (let i = 1; i <= 4; i++) op.skip(i, 'already created');
-    await readBalances(op, 5);
-    op.finish('This wallet already has an account. Show the steps');
+    await readBalances(op, 1);
+    op.finish(`Reconnected to account ${short(s.record!.address)}. Show the steps`);
     return;
   }
   const earlier = await s.deployment();
@@ -580,14 +639,18 @@ $('bWatch').onclick = () => run(async (ctx) => {
 
 setupLog();
 showSettings();
-// A wallet that already allowed this page is connected at once (no prompt): the stored account then shows.
+// A wallet that already allowed this page is connected at once (no prompt): the stored account then shows. Until a
+// connect, the start button follows the address the wallet shows this page (`eth_accounts`, no prompt).
 const provider = injectedProvider();
 if (provider) {
-  void provider.request({ method: 'eth_accounts' }).then((accounts) => {
-    if (Array.isArray(accounts) && accounts.length > 0) void run(async () => {
+  provider.on?.('accountsChanged', () => {
+    if (!session) void labelStartFromWallet(provider);
+  });
+  void labelStartFromWallet(provider).then((evm) => {
+    if (evm !== undefined) void run(async () => {
       await connect();
     });
-  }, () => {});
+  });
 }
 // Every module above has loaded (the ledger's WASM included).
 document.body.dataset.ready = 'true';

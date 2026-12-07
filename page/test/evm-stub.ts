@@ -84,8 +84,12 @@ export class StubWallet {
   }
 }
 
-/** The page side: `window.ethereum` forwarding to the exposed function `__evmRequest`. */
+/**
+ * The page side: `window.ethereum` forwarding to the exposed function `__evmRequest`. A test emits a wallet event
+ * (`accountsChanged`, for example) with `window.__evmEmit(event, payload)`.
+ */
 export const browserStubScript = `
+const listeners = {};
 window.ethereum = {
   isMetaMask: true,
   async request({ method, params }) {
@@ -93,7 +97,12 @@ window.ethereum = {
     if (r.ok) return r.result;
     throw Object.assign(new Error(r.error.message), { code: r.error.code });
   },
-  on() {},
-  removeListener() {},
+  on(event, listener) {
+    (listeners[event] ??= []).push(listener);
+  },
+  removeListener(event, listener) {
+    listeners[event] = (listeners[event] ?? []).filter((l) => l !== listener);
+  },
 };
+window.__evmEmit = (event, payload) => (listeners[event] ?? []).forEach((l) => l(payload));
 `;

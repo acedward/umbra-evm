@@ -45,7 +45,7 @@
       <!-- Start -->
       <section class="card" id="start">
         <h1>Create your Midnight account</h1>
-        <p>Your EVM wallet signs two requests. The account is then deployed on Preprod in 15 transactions. You need no ETH and no DUST: the relay pays the fees.</p>
+        <p>Create a Midnight Account with your EVM wallet. Free, no fees.</p>
         <p class="err" id="startErr" hidden style="margin-top:12px"></p>
         <button class="primary" id="create" type="button">Create account</button>
         <details class="restore" id="restoreBox">
@@ -165,9 +165,10 @@
         </div>
       </section>
 
-      <!-- Config: always shown, last -->
+      <!-- Config: always shown, last; closed on every load -->
       <section class="card" id="configCard">
-        <h3>Config</h3>
+        <details class="cfg" id="cfgBox">
+        <summary id="cfgHead"><h3>Config</h3><span class="hint" id="cfgSummary"></span></summary>
         <form id="fConfig">
           <div class="services" style="margin-top:14px">
             <label class="svc" for="cfgProof"><b><i style="background:var(--sun)"></i>Your proof server</b><input id="cfgProof" spellcheck="false" autocomplete="off"></label>
@@ -177,14 +178,17 @@
           <div class="services" style="margin-top:10px">
             <label class="svc" for="cfgToken"><b>Relay token <small>(this tab only)</small></b><input id="cfgToken" type="password" autocomplete="off" placeholder="none"></label>
             <label class="svc" for="cfgNetwork"><b>Midnight network</b><input id="cfgNetwork" spellcheck="false" autocomplete="off"></label>
+            <label class="svc" for="cfgIndexer"><b><i style="background:var(--lime)"></i>UmbraDB indexer <small>(saved only)</small></b><input id="cfgIndexer" spellcheck="false" autocomplete="off" placeholder="none"></label>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
             <button class="act" id="cfgSave" type="submit">Save</button>
+            <button class="ghost" id="cfgTest" type="button" hidden>Use test values</button>
             <span class="hint" id="cfgMsg"></span>
           </div>
         </form>
         <p class="hint" style="margin-top:12px">Every transaction is proved by your own proof server. To start one with Docker:</p>
         <div class="docker"><code id="dockerLine"></code><button class="ghost" id="dockerCopy" type="button">Copy</button></div>
+        </details>
       </section>
     </div>
   </main>

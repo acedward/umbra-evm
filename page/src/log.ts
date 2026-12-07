@@ -1,5 +1,8 @@
 // The Activity log: every call the page makes to the EVM wallet, the proof server, the relay, the indexer and
 // UmbraDB, with its request and result, for debugging. It never shows a secret: callers pass what may be shown.
+// A row has two lines: the time, the service, the result and its milliseconds; then the call (method and URL, or the
+// wallet method) over the whole row. Each word of the call stays whole on a line; only a word wider than the row by
+// itself (a long URL or circuit name) breaks, after a "/" or a "_".
 
 export type Kind = 'wallet' | 'proof' | 'relay' | 'chain' | 'umbra';
 
@@ -32,12 +35,29 @@ function count(): void {
   $('railText').textContent = `Activity · ${calls}`;
 }
 
-function stamp(): string {
+/** The row's time: `HH:MM:SS` shown, with the milliseconds in its tooltip. */
+function stamp(el: HTMLTimeElement): void {
   const now = new Date();
-  return `${now.toTimeString().slice(0, 8)}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+  el.textContent = now.toTimeString().slice(0, 8);
+  el.dateTime = now.toISOString();
+  el.title = `${el.textContent}.${String(now.getMilliseconds()).padStart(3, '0')}`;
 }
 
 const NO_LOG: LogEntry = { done() {}, fail() {} };
+
+/** The call text: each word in its own box (kept whole on a line), with break points after its "/" and "_". */
+function setCallText(el: Element, text: string): void {
+  text.split(' ').forEach((word, i) => {
+    if (i > 0) el.append(' ');
+    const box = document.createElement('span');
+    box.className = 'w';
+    word.split(/(?<=[/_])/).forEach((part, j) => {
+      if (j > 0) box.append(document.createElement('wbr'));
+      box.append(part);
+    });
+    el.append(box);
+  });
+}
 
 export function logCall(kind: Kind, what: string, request?: unknown): LogEntry {
   // Outside a page (the Node tests of the page's modules) there is no log to draw.
@@ -45,8 +65,8 @@ export function logCall(kind: Kind, what: string, request?: unknown): LogEntry {
   const e = document.createElement('details');
   e.className = 'entry';
   e.innerHTML = `<summary><time></time><span class="chip k-${kind}">${kind}</span><span class="what"></span><span class="res">…</span></summary><pre></pre>`;
-  e.querySelector('time')!.textContent = stamp();
-  e.querySelector('.what')!.textContent = what;
+  stamp(e.querySelector('time')!);
+  setCallText(e.querySelector('.what')!, what);
   const pre = e.querySelector('pre')!;
   pre.textContent = request === undefined ? '' : show(request);
   const box = $('entries');

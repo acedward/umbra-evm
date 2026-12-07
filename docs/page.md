@@ -63,11 +63,14 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_INDEXER_WS` | the GraphQL URL as `ws(s)` plus `/ws` | The upstream subscription URL, with no key |
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
+| `PAGE_HOST_TEST_PROOF_SERVER`, `PAGE_HOST_TEST_RELAY`, `PAGE_HOST_TEST_UMBRA` | none | A test stack's proof server, relay and UmbraDB JSON-RPC (http or https URLs), offered to the Config card's Use test values. Read from the environment only |
+| `PAGE_HOST_TEST_NETWORK` | none | The test stack's network for the same button (1 to 32 lower-case letters, digits or `-`) |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name. The relay's
 `RELAY_CORS_ORIGINS` must list the origin you open. The indexer routes
 answer only the page's own origin, so another web site cannot use the host's project id. `GET /host/status` returns the
-host's request counts.
+host's request counts. `GET /host/test-config` returns the `PAGE_HOST_TEST_*` values that are set, as JSON, or 204
+when none is; a bad value stops the host at start with the setting's name. `scripts/stack-start.sh` sets all four.
 
 For a local network, point the host at the local indexer and set the network in the page's Config to `undeployed`:
 
@@ -98,8 +101,16 @@ amount it posts is the spendable plus the incoming amount.
 
 ## Config
 
-The page's Config card holds the proof server URL, the relay URL, the relay's token, the UmbraDB URL and the network.
-They are kept in the browser's local storage, except the relay's token, which is kept only for the tab.
+The page's Config card holds the proof server URL, the relay URL, the relay's token, the UmbraDB URL, the network and
+the UmbraDB indexer URL. They are kept in the browser's local storage, except the relay's token, which is kept only
+for the tab. The card is closed on every load; its title line shows the network and whether the relay and UmbraDB are
+set. When the page's host offers test values, the card has a Use test values button: it fills the proof server, relay,
+UmbraDB and network fields with them, never the token, and saves nothing until Save. The UmbraDB indexer
+(default `https://preprod-umbradb.zkdojo.com`) is saved only: the page calls nothing with it, and saving a change to
+it alone does not reload the page. A change to any of the other four reloads a connected page.
+
+The start button reads Reconnect when this browser holds an account of the address the wallet shows the page, and
+Create account otherwise.
 
 ## Tests
 

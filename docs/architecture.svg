@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 616" width="680" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Deployment of the Midnight EVM dApp</title>
+<desc>The user's machine holds the EVM wallet, the page in the browser and the proof server. Hosted services sit behind one TLS reverse proxy: UmbraDB, the relay and the page host. The Midnight network has a node and an indexer. The wallet and the page reach the hosted services through the proxy. UmbraDB reads the node, the relay uses the node and the indexer, and the page host reads the indexer.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect x="0" y="0" width="680" height="616" rx="12" fill="#FAFAF7"/>
+<g fill="none" stroke="#888780" stroke-width="1" stroke-dasharray="4 4">
+<rect x="30" y="40" width="620" height="116" rx="8"/>
+<rect x="30" y="226" width="620" height="180" rx="8"/>
+<rect x="30" y="470" width="620" height="126" rx="8"/>
+</g>
+<g font-size="12" fill="#5F5E5A">
+<text x="46" y="62">User's machine</text>
+<text x="634" y="246" text-anchor="end">Hosted services</text>
+<text x="46" y="578">Midnight network</text>
+</g>
+<g stroke="#534AB7" fill="#EEEDFE">
+<rect x="50" y="80" width="180" height="56" rx="8"/>
+<rect x="250" y="80" width="180" height="56" rx="8"/>
+<rect x="450" y="80" width="180" height="56" rx="8"/>
+</g>
+<g text-anchor="middle" dominant-baseline="central">
+<g font-size="14" font-weight="600" fill="#3C3489">
+<text x="140" y="98">EVM wallet</text><text x="340" y="98">Page in the browser</text><text x="540" y="98">Proof server</text></g>
+<g font-size="12" fill="#534AB7">
+<text x="140" y="116">Signs, never sends</text><text x="340" y="116">Builds transactions</text><text x="540" y="116">Proves on this machine</text></g>
+</g>
+<rect x="50" y="258" width="580" height="36" rx="8" fill="#F1EFE8" stroke="#5F5E5A"/>
+<text x="340" y="276" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="#2C2C2A">TLS reverse proxy</text>
+<g stroke="#0F6E56" fill="#E1F5EE">
+<rect x="50" y="330" width="180" height="56" rx="8"/>
+<rect x="250" y="330" width="180" height="56" rx="8"/>
+<rect x="450" y="330" width="180" height="56" rx="8"/>
+</g>
+<g text-anchor="middle" dominant-baseline="central">
+<g font-size="14" font-weight="600" fill="#085041">
+<text x="140" y="348">UmbraDB</text><text x="340" y="348">Relay</text><text x="540" y="348">Page host</text></g>
+<g font-size="12" fill="#0F6E56">
+<text x="140" y="366">Balances over JSON-RPC</text><text x="340" y="366">Proves, pays DUST fee</text><text x="540" y="366">Page, keys, chain reads</text></g>
+</g>
+<g stroke="#5F5E5A" fill="#F1EFE8">
+<rect x="50" y="490" width="180" height="56" rx="8"/>
+<rect x="250" y="490" width="380" height="56" rx="8"/>
+</g>
+<g text-anchor="middle" dominant-baseline="central">
+<g font-size="14" font-weight="600" fill="#2C2C2A"><text x="140" y="508">Node</text><text x="440" y="508">Indexer</text></g>
+<g font-size="12" fill="#5F5E5A"><text x="140" y="526">Blocks and submissions</text><text x="440" y="526">Contract actions and wallet sync</text></g>
+</g>
+<g fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)">
+<line x1="232" y1="108" x2="248" y2="108" marker-start="url(#a)"/>
+<line x1="432" y1="108" x2="448" y2="108"/>
+<line x1="140" y1="136" x2="140" y2="256"/>
+<line x1="340" y1="136" x2="340" y2="256"/>
+<line x1="140" y1="294" x2="140" y2="328"/>
+<line x1="340" y1="294" x2="340" y2="328"/>
+<line x1="540" y1="294" x2="540" y2="328"/>
+<line x1="140" y1="386" x2="140" y2="488"/>
+<path d="M300 386 L300 438 L190 438 L190 488"/>
+<line x1="370" y1="386" x2="370" y2="488"/>
+<line x1="540" y1="386" x2="540" y2="488"/>
+</g>
+</svg>
