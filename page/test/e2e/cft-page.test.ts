@@ -133,6 +133,47 @@ test('Use token with an address the indexer does not know is refused before any 
   }
 });
 
+/**
+ * The token row after an operation ends, for an address whose records hold a registered token account with the given
+ * spendable amount: the page restores it on connect (an operation) without a request. Returns the row's buttons as
+ * `name:enabled|disabled`.
+ */
+async function rowAfterConnect(spendable: string): Promise<string[]> {
+  const stub = StubWallet.random();
+  const o = await openPage(host.url, stub);
+  try {
+    await connect(o);
+    const token = 'ab'.repeat(32);
+    await o.page.evaluate(async ({ db, token, spendable }) => {
+      const open = indexedDB.open(db);
+      const conn = await new Promise<IDBDatabase>((ok, no) => {
+        open.onsuccess = () => ok(open.result);
+        open.onerror = () => no(open.error);
+      });
+      const store = conn.transaction('records', 'readwrite').objectStore('records');
+      store.put({ network: 'preprod', skHex: '11'.repeat(32), ekHex: '22'.repeat(32) }, 'cft-keys');
+      store.put({ address: token, network: 'preprod', name: 'Test Dollar', symbol: 'TUSD', decimals: 0, minter: '33'.repeat(32) }, 'cft-token');
+      store.put({ registered: true, spendable, pending: '0' }, `cft-known:${token}`);
+      await new Promise((ok) => (store.transaction.oncomplete = ok));
+      conn.close();
+    }, { db: `umbra-evm:${stub.address.toLowerCase()}`, token, spendable });
+    await o.page.reload();
+    await o.page.waitForSelector('#rows tr.cft');
+    // The operation has ended once Refresh can be pressed again.
+    await o.page.waitForFunction(() => document.getElementById('connect')!.textContent === 'Connected' && !(document.getElementById('bRefresh') as HTMLButtonElement).disabled);
+    const buttons = await o.page.$$eval('#rows tr.cft td.do button', (bs) => bs.map((b) => `${b.textContent}:${(b as HTMLButtonElement).disabled ? 'disabled' : 'enabled'}`));
+    assert.deepEqual(o.consoleErrors, []);
+    return buttons;
+  } finally {
+    await o.close();
+  }
+}
+
+test('Send stays disabled after an operation while the token account has nothing to send, and is enabled with an amount', async () => {
+  assert.deepEqual(await rowAfterConnect('0'), ['Send:disabled']);
+  assert.deepEqual(await rowAfterConnect('5'), ['Send:enabled']);
+});
+
 /** The account id the token-key request gave in a fresh profile: Deploy token stops at the stand-in indexer after it. */
 async function accountIdIn(sk: bigint): Promise<string> {
   const relay = await relayStandIn();

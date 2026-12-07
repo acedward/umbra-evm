@@ -16,7 +16,7 @@ import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
 import { CREATION_TXS, PageError, Session, short, tokenName, tokenSymbol, type DeploymentRecord, type Holding } from './passport.ts';
 import { loadSettings, proofServerCommand, relayToken, saveSettings, setRelayToken, type Settings } from './settings.ts';
-import { $, copyButton, drawBalances, drawReceive, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
+import { $, block, copyButton, drawBalances, drawReceive, setBusy, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
 import { CFT_KIND, PASSPORT_KIND, UmbraDb } from './umbradb.ts';
 
 let settings: Settings = loadSettings();
@@ -66,8 +66,7 @@ $('opDockerCopy').replaceWith(Object.assign(copyButton(() => $('opDockerLine').t
 
 function lock(on: boolean): void {
   busy = on;
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#start button, #balances button, #sendCard button, #cftCard button, #evmCard button, #connect')) b.disabled = on;
-  if (!on && session) $<HTMLButtonElement>('connect').disabled = true;
+  setBusy('#start button, #balances button, #sendCard button, #cftCard button, #evmCard button, #connect', on);
 }
 
 /** Runs one operation; its error goes on the operation card (or `fallback` when there is none). */
@@ -108,6 +107,7 @@ async function connect(): Promise<Session> {
   $('who').textContent = short(session.evm);
   $('who').hidden = false;
   $('connect').textContent = 'Connected';
+  block($<HTMLButtonElement>('connect'), true);
   drawCft();
   if (!session.account) await showEarlierAttempt();
   if (session.account || cft.token) await showAccount();

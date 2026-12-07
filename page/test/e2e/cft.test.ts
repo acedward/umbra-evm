@@ -187,13 +187,14 @@ async function operation(o: OpenPage, profile: string, title: string, start: () 
   return record;
 }
 
-/** The token row of the balances table: the spendable amount and the incoming line. */
+/** The token row of the balances table once the operation has released the page: the amounts and each button's state. */
 async function tokenRow(o: OpenPage): Promise<{ spendable: string; incoming: string; buttons: string[] }> {
+  await o.page.waitForFunction(() => !(document.getElementById('bRefresh') as HTMLButtonElement).disabled);
   const row = o.page.locator('#rows tr.cft');
   return {
     spendable: ((await row.locator('td.amt .v').textContent()) ?? '').trim(),
     incoming: ((await row.locator('td.amt small').textContent()) ?? '').trim(),
-    buttons: (await row.locator('td.do button').allTextContents()).map((t) => t.trim()),
+    buttons: await row.locator('td.do button').evaluateAll((bs) => bs.map((b) => `${b.textContent!.trim()}:${(b as HTMLButtonElement).disabled ? 'disabled' : 'enabled'}`)),
   };
 }
 
@@ -267,16 +268,16 @@ test('scenario 2: A registers, mints 100,000 to itself and claims; the page show
   assert.ok(A && token, 'scenario 1 ran first');
   const { o } = A;
   await operation(o, 'A', `Register with ${SYMBOL}`, () => o.page.click('#bRegister'));
-  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '', buttons: ['Send'] });
+  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '', buttons: ['Send:disabled'] });
   assert.equal(await o.page.isVisible('#bRegister'), false);
   await operation(o, 'A', `Mint 100000 ${SYMBOL}`, async () => {
     await o.page.fill('#mintAmt', '100000');
     await o.page.fill('#mintTo', '');
     await o.page.click('#bMint');
   });
-  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '+ 100000 incoming', buttons: ['Claim', 'Send'] });
+  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '+ 100000 incoming', buttons: ['Claim:enabled', 'Send:disabled'] });
   await operation(o, 'A', `Claim 100000 ${SYMBOL}`, () => clickRow(o, 'Claim'));
-  assert.deepEqual(await tokenRow(o), { spendable: '100000', incoming: '', buttons: ['Send'] });
+  assert.deepEqual(await tokenRow(o), { spendable: '100000', incoming: '', buttons: ['Send:enabled'] });
   assert.equal(A.stub.count('personal_sign'), 1, 'no further signature');
 });
 
@@ -303,10 +304,10 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
     await A!.o.page.fill('#sendTo', account);
     await A!.o.page.locator('#fSend button[type="submit"]').click();
   });
-  assert.deepEqual(await tokenRow(A.o), { spendable: '97500', incoming: '', buttons: ['Send'] });
+  assert.deepEqual(await tokenRow(A.o), { spendable: '97500', incoming: '', buttons: ['Send:enabled'] });
 
   await operation(o, 'B', 'Read balances', () => o.page.click('#bRefresh'));
-  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '+ 2500 incoming', buttons: ['Claim', 'Send'] });
+  assert.deepEqual(await tokenRow(o), { spendable: '0', incoming: '+ 2500 incoming', buttons: ['Claim:enabled', 'Send:disabled'] });
 
   assert.equal(await umbraBalance(A.o, A.stub.address, token.address), 97_500n);
   assert.equal(await umbraBalance(o, stub.address, token.address), 2_500n);
@@ -327,6 +328,6 @@ test('scenario 4: a fresh profile with A\'s key finds the same account id and am
   assert.deepEqual([op.balances, op.submits, op.proofRequests], [0, 0, 0], 'nothing proved or submitted');
   assert.equal(((await o.page.textContent('#cftAcct')) ?? '').trim(), A.account);
   assert.equal(((await o.page.textContent('#cftMinter')) ?? '').trim(), 'you');
-  assert.deepEqual(await tokenRow(o), { spendable: '97500', incoming: '', buttons: ['Send'] });
+  assert.deepEqual(await tokenRow(o), { spendable: '97500', incoming: '', buttons: ['Send:enabled'] });
   evidence.restoredProfile = { sameAccount: true, spendable: '97500' };
 });

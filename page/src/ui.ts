@@ -125,12 +125,28 @@ export interface TokenRow {
   onClaim(): void;
 }
 
-function actionButton(text: string, disabled: boolean, onclick: () => void): HTMLButtonElement {
+/**
+ * Marks whether `b` cannot be used whatever the page is doing (a Send with nothing to send, Connect once connected).
+ * The busy lock (`setBusy`) leaves such a button disabled when the operation ends.
+ */
+export function block(b: HTMLButtonElement, blocked: boolean): void {
+  b.dataset.blocked = String(blocked);
+  b.disabled = blocked || document.body.dataset.busy === 'true';
+}
+
+/** The busy lock: every button under the `roots` selector is disabled while `on`, then back to its own state. */
+export function setBusy(roots: string, on: boolean): void {
+  document.body.dataset.busy = String(on);
+  for (const b of document.querySelectorAll<HTMLButtonElement>(roots)) b.disabled = on || b.dataset.blocked === 'true';
+}
+
+function actionButton(text: string, busy: boolean, blocked: boolean, onclick: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.className = 'act';
   b.type = 'button';
   b.textContent = text;
-  b.disabled = disabled;
+  b.dataset.blocked = String(blocked);
+  b.disabled = busy || blocked;
   b.onclick = onclick;
   return b;
 }
@@ -163,7 +179,7 @@ export function drawBalances(holdings: Holding[] | undefined, opts: { busy: bool
     shieldCell!.innerHTML = TICK;
     amountCell!.textContent = h.balance.toString();
     if (opts.changed?.includes(h.colorHex)) amountCell!.classList.add('flash');
-    actionCell!.appendChild(actionButton('Send', opts.busy || h.balance === 0n, () => opts.onSend(h)));
+    actionCell!.appendChild(actionButton('Send', opts.busy, h.balance === 0n, () => opts.onSend(h)));
     $('rows').appendChild(tr);
   }
   const t = opts.token;
@@ -178,8 +194,8 @@ export function drawBalances(holdings: Holding[] | undefined, opts: { busy: bool
   amountCell!.querySelector('.v')!.textContent = t.amount;
   amountCell!.querySelector('small')!.textContent = t.incoming ?? '';
   if (t.changed) amountCell!.classList.add('flash');
-  if (t.canClaim) actionCell!.appendChild(actionButton('Claim', opts.busy, t.onClaim));
-  if (t.sendShown) actionCell!.appendChild(actionButton('Send', opts.busy || !t.canSend, t.onSend));
+  if (t.canClaim) actionCell!.appendChild(actionButton('Claim', opts.busy, false, t.onClaim));
+  if (t.sendShown) actionCell!.appendChild(actionButton('Send', opts.busy, !t.canSend, t.onSend));
   $('rows').appendChild(tr);
 }
 
