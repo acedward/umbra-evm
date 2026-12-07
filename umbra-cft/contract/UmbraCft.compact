@@ -1,0 +1,76 @@
+// UmbraCft: a confidential fungible token for public test networks.
+//
+// The token logic is OpenZeppelin's ConfidentialFungibleToken (compact-contracts 0.4.0-alpha.5): amounts are ElGamal
+// ciphertexts on Jubjub and an account is persistentHash(account secret). This contract adds two things:
+//
+//   * an open mint: any caller may credit any amount to any registered account;
+//   * MIP-0018 token metadata, which only the metadata authority (an account id fixed at deployment) may publish.
+//
+// The exported entry points are the ones a wallet page needs (register, mint, sweep, transfer, clearMemos) plus
+// publishMetadata, so the deployment stays within one transaction's block budget.
+pragma language_version >= 0.26.0;
+
+import CompactStandardLibrary;
+import "../node_modules/@openzeppelin/compact-contracts/token/ConfidentialFungibleToken" prefix CFT_;
+import "../node_modules/@openzeppelin/compact-contracts/crypto/ElGamal" prefix ElGamal_;
+import "vendor/Mip0018" prefix Mip0018_;
+
+export { ElGamal_Ciphertext };
+
+// The ledger fields a wallet reads: name, symbol and decimals; each account's spendable and pending ciphertexts, its
+// encryption key and its credit memos; the per-account credit counter that clearMemos takes.
+export {
+  CFT__name,
+  CFT__symbol,
+  CFT__decimals,
+  CFT__balances,
+  CFT__pending,
+  CFT__encryptionKeys,
+  CFT__memos,
+  CFT__creditEpochs
+};
+
+// The account id (persistentHash of its account secret) that may publish the token's MIP-0018 metadata.
+export sealed ledger metadataAuthority: Bytes<32>;
+
+// The caller's account secret, used only by publishMetadata to prove that the caller is the metadata authority.
+witness wit_MetadataAuthoritySK(): Bytes<32>;
+
+constructor(name_: Opaque<"string">, symbol_: Opaque<"string">, decimals_: Uint<8>, metadataAuthority_: Bytes<32>) {
+  CFT_initialize(name_, symbol_, decimals_);
+  metadataAuthority = disclose(metadataAuthority_);
+}
+
+// Records the caller's encryption key and opens its spendable and pending balances at zero. Returns its account id.
+export circuit register(): Bytes<32> {
+  return CFT_register();
+}
+
+// Credits `value` to the pending balance of the registered `account`. Anyone may call it: there is no caller check.
+export circuit mint(account: Bytes<32>, value: Uint<128>): [] {
+  CFT__mint(account, value);
+}
+
+// Moves the caller's pending balance into its spendable balance. Returns the caller's account id.
+export circuit sweep(): Bytes<32> {
+  return CFT_sweep();
+}
+
+// Debits `value` from the caller's spendable balance and credits it to the pending balance of `to`, with a memo that
+// `to` can decrypt. Returns the caller's account id.
+export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
+  return CFT_transfer(to, value);
+}
+
+// Deletes the caller's credit memos; `expectedEpoch` must equal the caller's current credit counter.
+export circuit clearMemos(expectedEpoch: Uint<64>): [] {
+  CFT_clearMemos(expectedEpoch);
+}
+
+// Emits one MIP-0018 token-metadata event (a Misc event) carrying `payload`, the 256-byte header and records built and
+// checked by the client. Only the metadata authority may call it: whoever can publish metadata can rename the token.
+export circuit publishMetadata(payload: Bytes<256>): [] {
+  const caller = CFT_computeAccountId(wit_MetadataAuthoritySK());
+  assert(disclose(caller == metadataAuthority), "UmbraCft: only the metadata authority can publish metadata");
+  Mip0018_emitPayload(payload);
+}
