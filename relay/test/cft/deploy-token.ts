@@ -1,16 +1,19 @@
-// Plan P1.4: does a transaction built and proved with cft-client's stack (midnight-js 5.0.1, ledger-v9 1.0.2, Compact
-// 0.36.1) pass through the relay, which runs Passport's (wallet-sdk-facade 5.0.0-rc.0, ledger-v9 1.0.0-rc.5)? A CftToken
-// is deployed and the deployer registers with it; the client has no wallet, so the relay balances and submits both
-// (POST /balance with 1.0.2's unbound bytes, the relay's finalized bytes read back by 1.0.2, POST /submit). The register
-// circuit is proved by the user's proof server given on the command line (the stock 9.0.2, cft-client's own).
+// Does a transaction built and proved with cft-client's stack (midnight-js 5.0.1, ledger-v9 1.0.2, Compact 0.36.1) pass
+// through the relay, which runs Passport's (wallet-sdk-facade 5.0.0-rc.0, ledger-v9 1.0.0-rc.5)? A CftToken is deployed
+// and the deployer registers with it; the client has no wallet, so the relay balances and submits both (POST /balance
+// with 1.0.2's unbound bytes, the relay's finalized bytes read back by 1.0.2, POST /submit). The register circuit is
+// proved by the user's proof server given in the arguments (the stock 9.0.2, cft-client's own).
 //
-// Bundled by test/cft-token.test.ts with esbuild (`--alias:@cft=<cft-client>`, packages external) into a directory
-// whose node_modules is cft-client's own, so the driver and cft-client's code share one copy of every package.
-// Prints one line `RESULT {json}`.
+// Bundled by test/cft-token.test.ts and test/preprod/contract-calls.ts with esbuild (`--alias:@cft=<cft-client>`,
+// packages external) into a directory whose node_modules is cft-client's own, so the driver and cft-client's code share
+// one copy of every package. Prints one line `RESULT {json}`.
+//
+// `networkId` (default `undeployed`) names the network for midnight-js. The relay's token is `token` or the
+// environment's RELAY_BEARER_TOKEN; an indexer that needs a key gets it from INDEXER_PROJECT_ID (see
+// helpers/keyed-indexer.ts).
 
 import { getRandomValues } from 'node:crypto';
 import * as path from 'node:path';
-import { WebSocket } from 'ws';
 
 import { CompiledContract } from '@midnight-ntwrk/compact-js';
 import { deployContract } from '@midnight-ntwrk/midnight-js-contracts';
@@ -26,8 +29,7 @@ import { Contract } from '@cft/contract/managed/contract/index.js';
 import { accountIdOf, Plaintexts, scalarOf, witnesses } from '@cft/src/token.ts';
 
 import { relayClient } from '../../../page/src/relay-provider.ts';
-
-(globalThis as { WebSocket?: unknown }).WebSocket = WebSocket;
+import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 
 const args = JSON.parse(process.argv[2]!) as {
   relayUrl: string;
@@ -37,7 +39,11 @@ const args = JSON.parse(process.argv[2]!) as {
   userProofServer: string;
   cftClientDir: string;
   workDir: string;
+  networkId?: string;
 };
+const networkId = args.networkId ?? 'undeployed';
+const indexer = keyedIndexer(args.indexerHttp, args.indexerWs);
+(globalThis as { WebSocket?: unknown }).WebSocket = indexer.WebSocket;
 const managed = path.join(args.cftClientDir, 'contract', 'managed');
 
 interface TxRecord {
@@ -51,7 +57,7 @@ interface TxRecord {
   txHash: string;
 }
 
-const client = relayClient({ url: args.relayUrl, token: args.token });
+const client = relayClient({ url: args.relayUrl, token: args.token ?? process.env.RELAY_BEARER_TOKEN });
 const records: TxRecord[] = [];
 let pending: Omit<TxRecord, 'submitMs' | 'txId'> | undefined;
 
@@ -73,7 +79,11 @@ const providers: any = createMidnightProviders({
     privateStoragePasswordProvider: () => secrets.storagePassword,
     accountId: walletKeys.coinPublicKey,
   }),
-  publicDataProvider: indexerPublicDataProvider({ queryURL: args.indexerHttp, subscriptionURL: args.indexerWs }),
+  publicDataProvider: indexerPublicDataProvider({
+    queryURL: indexer.httpUrl,
+    subscriptionURL: indexer.wsUrl,
+    webSocket: indexer.WebSocket as any,
+  }),
   zkConfigProvider,
   proofProvider: httpClientProofProvider({ url: args.userProofServer, zkConfigProvider }),
   walletProvider: createLedger9WalletProvider({
@@ -102,7 +112,7 @@ const providers: any = createMidnightProviders({
     pending = undefined;
     return txId as any;
   }),
-  config: { networkId: 'undeployed', ttlSeconds: 3600 },
+  config: { networkId, ttlSeconds: 3600 },
 } as any);
 
 const compiledContract = CompiledContract.make('CftToken', Contract).pipe(
@@ -113,7 +123,7 @@ const compiledContract = CompiledContract.make('CftToken', Contract).pipe(
 const t0 = Date.now();
 const deployed: any = await deployContract(providers, {
   compiledContract,
-  args: ['P1 relay test', 'PRT', 0n, Uint8Array.from(Buffer.from(me, 'hex'))],
+  args: ['Relay test', 'PRT', 0n, Uint8Array.from(Buffer.from(me, 'hex'))],
   privateStateId: 'cft-client',
   initialPrivateState: {},
 } as any);
@@ -133,7 +143,9 @@ try {
 const result = {
   address: String(deployed.deployTxData.public.contractAddress),
   account: me,
+  networkId,
   userProofServer: args.userProofServer,
+  indexerRequests: indexer.counts,
   deploy: { ms: deployMs, txId: String(deployed.deployTxData.public.txId), status: String(deployed.deployTxData.public.status) },
   register,
   transactions: records,

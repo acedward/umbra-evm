@@ -9,7 +9,9 @@ It runs on Passport's versions: wallet-sdk-facade 5.0.0-rc.0 and ledger-v9 1.0.0
 transactions built with midnight-js 5.0.1 and ledger-v9 1.0.2, and those clients read its answer back
 (`test/cft-token.test.ts`). On the localnet's node (2.1.0-rc.4), a CftToken deploy built that way is accepted. A
 CftToken `register` call is balanced by the relay and then refused by that node with `Custom error: 104` (the
-contract's on-chain program failed when the node ran it).
+contract's on-chain program failed when the node ran it). On Preprod (node 2.1.101), the same deploy and `register`
+are both accepted, and a contract call built with Passport's versions (Compact 0.35.0, midnight-js 5.0.0-rc.2) is
+refused with `Custom error: 104` (`test/preprod/contract-calls.ts`).
 
 ## Routes
 
@@ -129,7 +131,11 @@ synced relay, it deploys one Passport account from a fresh software key (`test/p
 - The relay wallet's DUST fell by the sum of the fees, allowing for the DUST its NIGHT generated meanwhile.
 - A read of the account with the same key, from a new process (`test/passport/read-account.ts`), finds that device.
 
-The script header lists its settings. The indexer key is the client side's own setting
+`test/preprod/contract-calls.ts`, also outside `npm test`, deploys a Compact 0.35.0 counter on the relay's own
+packages and calls `increment`, then deploys a CftToken on cft-client's stack and calls `register`, all through a
+running relay. It records each transaction's indexer result and block, and each refusal with the relay's answer.
+
+The script headers list their settings. The indexer key is the client side's own setting
 (`PAGE_HOST_BLOCKFROST_PROJECT_ID`). The drivers receive the key and the relay token through the environment, never
 on the command line, and cut the key from their output (`test/helpers/keyed-indexer.ts`). Blockfrost serves GraphQL
 subscriptions at `<base URL>/ws`.
