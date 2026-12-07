@@ -18,10 +18,10 @@
 // PAGE_HOST_SECRETS_ENV_FILE), and:
 //   CFT_DIR            the UmbraCft build (the host serves its circuit files; a deployment reads its contract)
 //   E2E_EVIDENCE_FILE  (optional) where the run's transactions, declared fees, times and counts are written as JSON
+//   E2E_OPERATION_TIMEOUT_S  (optional) how long one operation may take, 3600 by default
 //   E2E_RELAY_FROM_NODE=1  (optional) for a relay whose RELAY_CORS_ORIGINS does not list this host's origin (one
-//                      started for another page): the test sends the page's relay requests from Node, without the
-//                      browser's Origin, and gives the browser the relay's answers (Playwright answers the CORS
-//                      preflight itself while it routes)
+//                      started for another page): the page's relay setting is a forwarder in this process
+//                      (relay-forwarder.ts) that sends the page's relay requests on without the browser's Origin
 
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ import { SoftwareEvmWallet } from '../../vendor/passport/src/wallet/signer-evm-k
 import { StubWallet } from '../evm-stub.ts';
 import { deployToken } from './cft-deploy.ts';
 import { dumpStorage, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, type OpenPage, type RunningHost } from './harness.ts';
-import type { BrowserContext } from './playwright.ts';
+import { startRelayForwarder, type RelayForwarder } from './relay-forwarder.ts';
 
 const enabled = process.env.E2E_PROVING === '1';
 const skip = !enabled && 'set E2E_PROVING=1';
@@ -59,10 +59,13 @@ function required(name: string): string {
 
 let host: RunningHost;
 let umbra: RunningMock;
+let forwarder: RelayForwarder | undefined;
 const evidence: Record<string, unknown> = { operations: [] };
 const operations = evidence.operations as Record<string, unknown>[];
 /** Every browser this file opened: a failed test leaves its page open, and the host waits for its connections. */
 const opened: OpenPage[] = [];
+/** How long one operation may take (proofs included): E2E_OPERATION_TIMEOUT_S seconds, 60 minutes by default. */
+const OPERATION_TIMEOUT_MS = Number(process.env.E2E_OPERATION_TIMEOUT_S ?? 3600) * 1000;
 
 /** What the relay answered to the page's POSTs, in order, without the transactions' bytes. */
 interface RelayAnswer {
@@ -82,6 +85,8 @@ const settings = () => ({
   networkId: process.env.E2E_NETWORK?.trim() || 'undeployed',
   umbraUrl: umbra.url,
 });
+/** The relay URL the page uses: the forwarder when there is one, else the relay. */
+const pageRelayUrl = () => forwarder?.url ?? settings().relayUrl;
 
 const relayToken = (): string | undefined => {
   const file = process.env.E2E_RELAY_TOKEN_FILE?.trim();
@@ -105,6 +110,7 @@ before(async () => {
   }
   host = await startHost(pass);
   umbra = await startMock({ host: '127.0.0.1', port: 0, corsOrigin: '*', log: () => {}, now: Date.now });
+  if (process.env.E2E_RELAY_FROM_NODE === '1') forwarder = await startRelayForwarder(settings().relayUrl, new URL(host.url).origin);
   evidence.relayDustBefore = await relayDust();
   evidence.startedAt = new Date().toISOString();
 });
@@ -115,6 +121,7 @@ after(async () => {
   evidence.relayDustAfter = await relayDust().catch((e) => ({ error: String(e) }));
   await host.close();
   await umbra.close();
+  await forwarder?.close();
   evidence.relayAnswers = relayAnswers;
   evidence.indexerRequests = {
     http: host.host.counts.indexerHttp,
@@ -125,26 +132,11 @@ after(async () => {
   if (process.env.E2E_EVIDENCE_FILE) writeFileSync(process.env.E2E_EVIDENCE_FILE, `${JSON.stringify(evidence, null, 2)}\n`);
 });
 
-/** Sends the page's relay requests from Node, without the browser's Origin, and gives the browser the relay's answers. */
-async function relayFromNode(context: BrowserContext): Promise<void> {
-  const relay = settings().relayUrl;
-  const pageOrigin = new URL(host.url).origin;
-  await context.route((url) => url.href.startsWith(`${relay}/`), async (route) => {
-    const { origin: _origin, ...headers } = route.request().headers();
-    try {
-      const response = await route.fetch({ headers, timeout: 0 });
-      await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': pageOrigin } });
-    } catch {
-      await route.abort('connectionfailed');
-    }
-  });
-}
-
 /** A fresh browser profile for `stub`, with the relay token in the tab's session, as Config keeps it. */
 async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
-  const o = await openPage(host.url, stub, settings(), process.env.E2E_RELAY_FROM_NODE === '1' ? relayFromNode : undefined);
+  const o = await openPage(host.url, stub, { ...settings(), relayUrl: pageRelayUrl() });
   opened.push(o);
-  const relay = settings().relayUrl;
+  const relay = pageRelayUrl();
   o.page.on('response', (r) => {
     if (r.request().method() !== 'POST' || !r.url().startsWith(relay)) return;
     const path = new URL(r.url()).pathname;
@@ -169,13 +161,31 @@ async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
 }
 
 const relayCalls = (o: OpenPage, path: string) =>
-  o.requests.filter((r) => r.method === 'POST' && r.url.startsWith(settings().relayUrl) && new URL(r.url).pathname === path).length;
+  o.requests.filter((r) => r.method === 'POST' && r.url.startsWith(pageRelayUrl()) && new URL(r.url).pathname === path).length;
 const proofCalls = (o: OpenPage) =>
   o.requests.filter((r) => r.method === 'POST' && new URL(r.url).origin === new URL(settings().proofServer).origin).length;
 
-async function outcomeOf(o: OpenPage, title: string, timeout = 60 * 60_000) {
-  await o.page.waitForFunction((t) => document.getElementById('opTitle')?.textContent === t, title, { timeout });
-  return opOutcome(o.page, timeout);
+/** The page's operation panel and the end of its activity log, as text for a failure message. */
+function pageState(o: OpenPage): Promise<string> {
+  return o.page.evaluate(() => {
+    const text = (id: string) => (document.getElementById(id)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const errors = ['opErr', 'cftErr', 'actErr', 'startErr'].map(text).filter(Boolean).join(' | ');
+    return `operation "${text('opTitle')}", state "${text('opState')}"; steps: ${text('steps')}; errors: ${errors || 'none'}; activity log: ${text('entries').slice(-2000)}`;
+  }).catch((e: unknown) => `(the page's state could not be read: ${String(e)})`);
+}
+
+/** Waits for the page to start the operation `title` (2 minutes at most) and to finish it (`timeout`). */
+async function outcomeOf(o: OpenPage, title: string, timeout = OPERATION_TIMEOUT_MS) {
+  try {
+    await o.page.waitForFunction((t) => document.getElementById('opTitle')?.textContent === t, title, { timeout: 120_000 });
+  } catch {
+    assert.fail(`the page did not start "${title}" within 2 minutes: ${await pageState(o)}`);
+  }
+  try {
+    return await opOutcome(o.page, timeout);
+  } catch {
+    return assert.fail(`"${title}" did not finish within ${timeout / 1000} s: ${await pageState(o)}`);
+  }
 }
 
 /** Runs one page operation started by `start`, checks it finished, and records its time, requests and transactions. */
@@ -184,7 +194,7 @@ async function operation(o: OpenPage, profile: string, title: string, start: () 
   const started = Date.now();
   await start();
   const out = await outcomeOf(o, title);
-  assert.equal(out.state, 'done', `${title}: ${out.error}`);
+  if (out.state !== 'done') assert.fail(`${title}: ${out.error}; ${await pageState(o)}`);
   // The relay's answers are read asynchronously: wait until each submit has its answer.
   const submits = relayCalls(o, '/submit') - before.submit;
   const deadline = Date.now() + 10_000;
