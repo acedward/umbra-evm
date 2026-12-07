@@ -21,6 +21,7 @@ import { ShieldedWallet } from '@midnightntwrk/wallet-sdk-shielded';
 import { createKeystore, PublicKey, UnshieldedWallet } from '@midnightntwrk/wallet-sdk-unshielded-wallet';
 
 import type { RelayConfig } from './config.ts';
+import type { FeeMargin } from './fee-margin.ts';
 import { errorText, log } from './log.ts';
 import { scaleCompactHex } from './scale.ts';
 
@@ -127,6 +128,8 @@ export class RelayWallet {
   #settled: Promise<void> = Promise.resolve();
   readonly startedAt = new Date();
   readonly restoredFromDisk: boolean;
+  /** The fee margin every DUST spend is balanced with. */
+  readonly feeMargin: FeeMargin;
   syncedAt: Date | undefined;
   stats = { balanced: 0, submitted: 0, refused: 0, failed: 0 };
 
@@ -141,15 +144,17 @@ export class RelayWallet {
     signSegment: (payload: Uint8Array) => Promise<ledger.Signature>,
     coinPublicKey: string,
     restored: boolean,
+    feeMargin: FeeMargin,
   ) {
     this.cfg = cfg;
+    this.feeMargin = feeMargin;
     this.facade = facade;
     this.signSegment = signSegment;
     this.coinPublicKey = coinPublicKey;
     this.restoredFromDisk = restored;
   }
 
-  static async open(cfg: RelayConfig): Promise<RelayWallet> {
+  static async open(cfg: RelayConfig, feeMargin: FeeMargin): Promise<RelayWallet> {
     const keys = deriveRoleSeeds(cfg.seed);
     const networkId = cfg.networkId;
     const coinPublicKey = ledger.ZswapSecretKeys.fromSeed(keys[Roles.Zswap]).coinPublicKey;
@@ -163,7 +168,7 @@ export class RelayWallet {
       indexerClientConnection: { indexerHttpUrl: cfg.indexerHttpUrl, indexerWsUrl: cfg.indexerWsUrl },
       provingServerUrl: new URL(cfg.proofServerUrl),
       relayURL: new URL(cfg.nodeWsUrl),
-      costParameters: { feeBlocksMargin: cfg.feeBlocksMargin },
+      costParameters: { feeBlocksMargin: feeMargin.blocks },
       txHistoryStorage: new NoOpTransactionHistoryStorage(),
     };
 
@@ -207,7 +212,7 @@ export class RelayWallet {
     await facade.start({ shielded: keys[Roles.Zswap], unshielded: keys[Roles.NightExternal], dust: keys[Roles.Dust] });
 
     const signSegment = (payload: Uint8Array) => unshieldedKeystore.signDataAsync(payload);
-    const wallet = new RelayWallet(cfg, facade, signSegment, coinPublicKey, restoredParts.shielded && restoredParts.unshielded && restoredParts.dust);
+    const wallet = new RelayWallet(cfg, facade, signSegment, coinPublicKey, restoredParts.shielded && restoredParts.unshielded && restoredParts.dust, feeMargin);
     wallet.#subscription = facade.state().subscribe({
       next: (s) => {
         wallet.#latest = s;

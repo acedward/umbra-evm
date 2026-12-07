@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
 import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 
+import { FEE_BLOCKS_MARGIN_MAX } from './fee-margin.ts';
 import { registerSecret } from './log.ts';
 
 export interface RelayConfig {
@@ -24,7 +25,8 @@ export interface RelayConfig {
   stateDir: string;
   txTtlMs: number;
   dustWaitMs: number;
-  feeBlocksMargin: number;
+  /** `RELAY_FEE_BLOCKS_MARGIN`: a fixed fee margin in blocks; unset, the margin follows from the ledger parameters. */
+  feeBlocksMargin: number | undefined;
   maxBodyBytes: number;
   saveIntervalMs: number;
   /** The wallet's master seed: 32 or 64 bytes. */
@@ -60,7 +62,7 @@ function required(env: Env, name: string): string {
   return v.trim();
 }
 
-function intSetting(env: Env, name: string, fallback: number, min: number, max: number): number {
+function intSetting<F extends number | undefined>(env: Env, name: string, fallback: F, min: number, max: number): number | F {
   const raw = env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   if (!/^\d+$/.test(raw.trim())) throw new ConfigError(`${name} must be a whole number`);
@@ -215,7 +217,7 @@ export function loadConfig(env: Env = process.env): RelayConfig {
     stateDir: required(env, 'RELAY_STATE_DIR'),
     txTtlMs: intSetting(env, 'RELAY_TX_TTL_MS', 60_000, 15_000, 3_600_000),
     dustWaitMs: intSetting(env, 'RELAY_DUST_WAIT_MS', 30_000, 0, 600_000),
-    feeBlocksMargin: intSetting(env, 'RELAY_FEE_BLOCKS_MARGIN', 100, 0, 10_000),
+    feeBlocksMargin: intSetting(env, 'RELAY_FEE_BLOCKS_MARGIN', undefined, 0, FEE_BLOCKS_MARGIN_MAX),
     maxBodyBytes: intSetting(env, 'RELAY_MAX_BODY_BYTES', 8 * 1024 * 1024, 1024, 64 * 1024 * 1024),
     saveIntervalMs: intSetting(env, 'RELAY_SAVE_INTERVAL_MS', 60_000, 1_000, 3_600_000),
     seed,

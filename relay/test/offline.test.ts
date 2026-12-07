@@ -1,17 +1,21 @@
-// Relay tests that need no chain: the configuration rules (loopback only, secrets, origins), the log redaction, and the
-// decoding of the DUST roots the indexer reports.
+// Relay tests that need no chain: the configuration rules (loopback only, secrets, origins), the log redaction, the
+// decoding of the DUST roots the indexer reports, and the fee margin.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 
+import { LedgerParameters } from '@midnightntwrk/ledger-v9';
 import { ScaleBigInt } from '@midnightntwrk/wallet-sdk-address-format';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 
 import { ConfigError, loadConfig, loopbackHost, parseEnvFile, parseOrigin, seedFromSecret } from '../src/config.ts';
+import { FEE_BLOCKS_MARGIN_MAX, feeMargin, readMaxPriceAdjustment } from '../src/fee-margin.ts';
 import { redact, registerSecret } from '../src/log.ts';
 import { scaleCompactHex } from '../src/scale.ts';
 import { runRelayToExit } from './helpers/relay-process.ts';
@@ -134,5 +138,115 @@ describe("the indexer's DUST roots (SCALE compact)", () => {
   });
   it('refuses text that is not a SCALE compact integer', () => {
     for (const t of ['', 'zz', '7', '73', '7300', 'fc00', '0101ff', '02000000ff']) assert.equal(scaleCompactHex(t), undefined);
+  });
+});
+
+/** An indexer stand-in that answers every GraphQL request with `body`. */
+async function fakeIndexer(body: unknown): Promise<{ url: string; requests: () => number; close: () => Promise<void> }> {
+  let requests = 0;
+  const server: Server = createServer((req, res) => {
+    requests++;
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/api/v4/graphql`,
+    requests: () => requests,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+describe('the fee margin', () => {
+  // Preprod's largest price rise per block (its latest block's ledger parameters, which equal the ledger's initial
+  // parameters): about 4.6 %.
+  const PREPROD = LedgerParameters.initialParameters().maxPriceAdjustment();
+
+  it("gives 13 blocks for Preprod's price rise, about 1.79 times the fee", () => {
+    assert.ok(Math.abs(PREPROD - 1.046) < 0.001, `Preprod's rise per block is ${PREPROD}`);
+    const m = feeMargin(PREPROD);
+    assert.equal(m.blocks, 13);
+    assert.equal(m.source, 'ledger');
+    assert.ok(m.factor > 1.79 && m.factor <= 1.8, `factor ${m.factor}`);
+    assert.ok(PREPROD ** 14 > 1.8, 'one block more would pass 1.8');
+  });
+  it('caps a tiny price rise, and a ledger that allows none, at 20 blocks', () => {
+    assert.equal(FEE_BLOCKS_MARGIN_MAX, 20);
+    assert.equal(feeMargin(1.0001).blocks, 20);
+    assert.equal(feeMargin(1).blocks, 20);
+    assert.equal(feeMargin(1).factor, 1);
+  });
+  it('declares at most 1.8 times the fee for any rise', () => {
+    for (const f of [1.001, 1.01, 1.03, 1.046, 1.1, 1.5, 1.8, 2, 10]) {
+      const m = feeMargin(f);
+      assert.ok(m.factor <= 1.8 + 1e-12 && (m.blocks === 20 || f ** (m.blocks + 1) > 1.8), `rise ${f}: ${m.blocks} blocks`);
+    }
+  });
+  it('takes RELAY_FEE_BLOCKS_MARGIN from 0 to 20 as given', () => {
+    for (const n of [0, 5, 20]) {
+      const m = feeMargin(PREPROD, n);
+      assert.deepEqual([m.blocks, m.source], [n, 'RELAY_FEE_BLOCKS_MARGIN']);
+      assert.equal(m.factor, PREPROD ** n);
+    }
+    assert.equal(loadConfig(BASE).feeBlocksMargin, undefined);
+    assert.equal(loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: '20' }).feeBlocksMargin, 20);
+    assert.equal(loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: '0' }).feeBlocksMargin, 0);
+  });
+  it('refuses RELAY_FEE_BLOCKS_MARGIN above 20', () => {
+    for (const v of ['21', '100']) {
+      assert.throws(() => loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: v }), (e: unknown) => e instanceof ConfigError && /RELAY_FEE_BLOCKS_MARGIN must be between 0 and 20/.test(e.message));
+    }
+    assert.throws(() => loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: '1.5' }), ConfigError);
+    assert.throws(() => feeMargin(PREPROD, 21));
+  });
+  it('the service exits with code 2 before reading the chain when RELAY_FEE_BLOCKS_MARGIN=21', async () => {
+    const { code, raw } = await runRelayToExit({ PATH: process.env.PATH ?? '', ...BASE, RELAY_FEE_BLOCKS_MARGIN: '21' });
+    assert.equal(code, 2);
+    const line = JSON.parse(raw.at(-1)!);
+    assert.equal(line.msg, 'configuration refused');
+    assert.match(line.error, /RELAY_FEE_BLOCKS_MARGIN must be between 0 and 20/);
+  });
+  it('refuses a price rise that is not a factor of 1 or more', () => {
+    for (const f of [Number.NaN, 0.95, 0, -1, Number.POSITIVE_INFINITY]) assert.throws(() => feeMargin(f));
+  });
+  it("reads the rise from the ledger parameters of the indexer's latest block", async () => {
+    const hex = Buffer.from(LedgerParameters.initialParameters().serialize()).toString('hex');
+    const indexer = await fakeIndexer({ data: { block: { height: 42, protocolVersion: 22000, ledgerParameters: hex } } });
+    try {
+      assert.deepEqual(await readMaxPriceAdjustment(indexer.url), { maxPriceAdjustment: PREPROD, height: 42 });
+      assert.equal(indexer.requests(), 1);
+    } finally {
+      await indexer.close();
+    }
+  });
+  it('throws when the indexer gives no ledger parameters, after trying again', async () => {
+    const indexer = await fakeIndexer({ data: { block: null } });
+    try {
+      await assert.rejects(readMaxPriceAdjustment(indexer.url, 2), /no ledger parameters/);
+      assert.equal(indexer.requests(), 2);
+    } finally {
+      await indexer.close();
+    }
+  });
+  it('the service exits with code 3 before syncing when it cannot read the rise', async () => {
+    const indexer = await fakeIndexer({ data: { block: { height: 1, ledgerParameters: 'not hex' } } });
+    try {
+      const { code, raw } = await runRelayToExit({
+        PATH: process.env.PATH ?? '',
+        ...BASE,
+        RELAY_INDEXER_HTTP: indexer.url,
+        RELAY_STATE_DIR: mkdtempSync(path.join(tmpdir(), 'relay-margin-')),
+      }, 60_000);
+      assert.equal(code, 3);
+      const line = JSON.parse(raw.at(-1)!);
+      assert.match(line.msg, /largest fee price rise per block/);
+      assert.ok(!raw.some((l) => /wallet synced|listening/.test(l)), 'it never synced or listened');
+    } finally {
+      await indexer.close();
+    }
   });
 });

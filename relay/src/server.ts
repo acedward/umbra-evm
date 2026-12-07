@@ -134,6 +134,7 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
       return send(res, 200, {
         ...wallet.status(),
         relay: { ...wallet.stats, queue: queue.length, proofServer: 'own (configured)', tokenRequired: !!tokenDigest },
+        feeMargin: wallet.feeMargin,
         indexerRequests: { ...indexerCounts },
       });
     }

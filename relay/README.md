@@ -22,7 +22,7 @@ All bodies are JSON. A transaction is hex-encoded bytes.
 | `POST /balance` | `{ "tx": <proved, unbound transaction>, "ttl"?: <ISO time> }` | `{ "tx": <finalized transaction>, "txHash", "identifiers", "estimatedFeeSpecks", "ttl" }` |
 | `POST /submit` | `{ "tx": <finalized transaction> }` | `{ "txId" }` |
 | `POST /relay` | as `/balance` | `{ "txId", "txHash", "identifiers", "estimatedFeeSpecks", "ttl", "balanceMs", "totalMs" }` |
-| `GET /status` | none | Sync state and each wallet's sync position (`progress`), addresses, NIGHT, DUST and shielded balances, coin counts, relay counters and indexer request counts. It never returns keys. |
+| `GET /status` | none | Sync state and each wallet's sync position (`progress`), addresses, NIGHT, DUST and shielded balances, coin counts, relay counters, the fee margin and indexer request counts. It never returns keys. |
 
 - `/balance`, `/submit` and `/relay` take one transaction at a time, in arrival order. `/submit` and `/relay` answer
   after the node includes the transaction, which takes 15 to 20 seconds on a 6-second-block network.
@@ -68,9 +68,17 @@ Environment variables:
 | `RELAY_CORS_ORIGINS` | none | Comma-separated page origins that may call the relay from a browser, for example `http://localhost:5173` |
 | `RELAY_TX_TTL_MS` | `60000` | The longest TTL of a DUST spend |
 | `RELAY_DUST_WAIT_MS` | `30000` | How long a request waits for pending DUST before it gets 503 |
-| `RELAY_FEE_BLOCKS_MARGIN` | `100` | The facade's fee margin in blocks |
+| `RELAY_FEE_BLOCKS_MARGIN` | from the ledger | A fixed fee margin in blocks, from 0 to 20. The relay refuses a larger value. |
 | `RELAY_MAX_BODY_BYTES` | `8388608` | The largest request body |
 | `RELAY_SAVE_INTERVAL_MS` | `60000` | How often the wallet state is saved |
+
+A DUST spend declares the transaction's fee at the price after `n` blocks of the largest price rise the ledger allows
+per block (the facade's `feeBlocksMargin`), and it pays all that it declares. At start-up the relay reads that rise
+from the ledger parameters of the indexer's latest block and takes the most blocks that keep the declared fee within
+1.8 times the current fee, at most 20: on Preprod, where the price can rise about 4.6 % a block, 13 blocks, about
+1.79 times the fee. `RELAY_FEE_BLOCKS_MARGIN` fixes `n` instead. If the relay cannot read the rise, it logs why and
+exits with code 3; a configuration it refuses exits with code 2. `/status` reports the margin in use (`feeMargin`:
+`blocks`, `factor`, `maxPriceAdjustment` and `source`).
 
 Until the wallet is synced, the relay logs each wallet's sync position once a minute (`sync progress`). A first sync
 on a public network streams every shielded and DUST ledger event from the network's start, which can take hours. The
@@ -133,8 +141,8 @@ synced relay, it deploys one Passport account from a fresh software key (`test/p
 - The account has exactly one device (the key's address) and its maintenance authority is retired.
 - The relay wallet's DUST fell by the fees its DUST spends declared (`vFee` of each `DustSpendProcessed` event the
   indexer reports for the 15 transactions), allowing for the DUST its NIGHT generated meanwhile. The wallet declares
-  a fee with a margin (`RELAY_FEE_BLOCKS_MARGIN`) above the transaction's fee, and the spend pays what it declares; the
-  indexer's `fee` of each transaction is reported beside it.
+  a fee with the relay's fee margin above the transaction's fee, and the spend pays what it declares; the indexer's
+  `fee` of each transaction is reported beside it.
 - A read of the account with the same key, from a new process (`test/passport/read-account.ts`), finds that device.
 
 `test/preprod/contract-calls.ts`, also outside `npm test`, deploys a Compact 0.35.0 counter on the relay's own
