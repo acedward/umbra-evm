@@ -1,0 +1,463 @@
+diff --git a/src/wallet/capture.ts b/src/wallet/capture.ts
+index 7a47dd8..26cdfb6 100644
+--- a/src/wallet/capture.ts
++++ b/src/wallet/capture.ts
+@@ -8,8 +8,6 @@
+ // proving time and no transaction is submitted, so retry cannot mis-spend
+ // (INV-5).
+ 
+-import WebSocket from 'ws';
+-
+ export interface TxPosition {
+   startIndex?: number;
+   endIndex?: number;
+@@ -19,10 +17,20 @@ export interface TxPosition {
+   error?: string;
+ }
+ 
++// The page sets both endpoints once at start-up; the defaults match a local
++// standalone indexer.
++let endpoints = {
++  queryUrl: 'http://localhost:8088/api/v4/graphql',
++  wsUrl: 'ws://localhost:8088/api/v4/graphql/ws',
++};
++
++/** Point every indexer read in this module at `queryUrl` and `wsUrl`. */
++export function configureIndexer(next: { queryUrl: string; wsUrl: string }): void {
++  endpoints = { ...next };
++}
++
+ export function indexerUrl(): string {
+-  return process.env.INDEXER_URL
+-    ?? process.env.MIDNIGHT_INDEXER_URL
+-    ?? 'http://localhost:8088/api/v4/graphql';
++  return endpoints.queryUrl;
+ }
+ 
+ export async function queryTxPosition(txId: string): Promise<TxPosition> {
+@@ -111,7 +119,7 @@ export interface ContractActionRecord {
+ }
+ 
+ function indexerWsUrl(): string {
+-  return process.env.INDEXER_WS_URL ?? indexerUrl().replace(/^http/, 'ws') + '/ws';
++  return endpoints.wsUrl;
+ }
+ 
+ const TX_FIELDS = `transaction {
+@@ -172,7 +180,7 @@ export async function enumerateContractActions(
+   return await new Promise<ContractActionRecord[]>((resolve, reject) => {
+     const actions: ContractActionRecord[] = [];
+     const ws = new WebSocket(indexerWsUrl(), 'graphql-transport-ws');
+-    let drain: NodeJS.Timeout | undefined;
++    let drain: ReturnType<typeof setTimeout> | undefined;
+     const deadline = setTimeout(
+       () => fail(new Error(`contractActions replay timed out after ${timeoutMs}ms (${actions.length} received)`)),
+       timeoutMs,
+@@ -185,10 +193,13 @@ export async function enumerateContractActions(
+     };
+     const fail = (err: Error) => finish(err);
+ 
+-    ws.on('error', (e) => fail(new Error(`indexer websocket: ${e.message}`)));
+-    ws.on('open', () => ws.send(JSON.stringify({ type: 'connection_init' })));
+-    ws.on('message', (raw) => {
+-      const msg = JSON.parse(String(raw));
++    ws.addEventListener('error', () => fail(new Error('indexer websocket: connection error')));
++    ws.addEventListener('close', (e) => {
++      if (!drain) fail(new Error(`indexer websocket closed (${e.code}) before the replay reached the latest action`));
++    });
++    ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'connection_init' })));
++    ws.addEventListener('message', (ev) => {
++      const msg = JSON.parse(String(ev.data));
+       switch (msg.type) {
+         case 'connection_ack':
+           ws.send(JSON.stringify({
+diff --git a/src/wallet/contract.ts b/src/wallet/contract.ts
+index f58a4fa..48a62fa 100644
+--- a/src/wallet/contract.ts
++++ b/src/wallet/contract.ts
+@@ -1,12 +1,14 @@
+ // Re-export of the compiled contract modules. Keeping the generated-module
+ // imports in one place means every test shares a single import path.
++// `passport-managed` names the compiled `contracts/managed` folder of the
++// Passport build the page is built against (a build alias, not a package).
+ 
+-import * as AccountModule from '../../contracts/managed/account/contract/index.js';
+-import type { Ledger } from '../../contracts/managed/account/contract/index.js';
++import * as AccountModule from 'passport-managed/account/contract/index.js';
++import type { Ledger } from 'passport-managed/account/contract/index.js';
+ 
+ export const { Contract, ledger, pureCircuits } = AccountModule;
+ export type { Ledger };
+-export type { Witnesses, PureCircuits } from '../../contracts/managed/account/contract/index.js';
++export type { Witnesses, PureCircuits } from 'passport-managed/account/contract/index.js';
+ 
+ /** JubJub point as the generated code represents it: affine coordinates. */
+ export type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
+@@ -30,4 +32,4 @@ export interface QualifiedCoin extends ShieldedCoin {
+ 
+ /** The generated shapes of a grant record and its immutable scope
+  *  (scoped-grants MIP section 4.1), as `ledger(...).grants.lookup` returns them. */
+-export type { GrantRecord, GrantScope } from '../../contracts/managed/account/contract/index.js';
++export type { GrantRecord, GrantScope } from 'passport-managed/account/contract/index.js';
+diff --git a/src/wallet/inbox.ts b/src/wallet/inbox.ts
+index 32b40b8..1b2c47e 100644
+--- a/src/wallet/inbox.ts
++++ b/src/wallet/inbox.ts
+@@ -22,31 +22,18 @@
+ // All entry cryptography is client-side: the contract stores the container
+ // as opaque Bytes<192> and never encrypts, decrypts, or inspects it.
+ 
+-import {
+-  createPublicKey,
+-  createPrivateKey,
+-  generateKeyPairSync,
+-  diffieHellman,
+-  createCipheriv,
+-  createDecipheriv,
+-  hkdfSync,
+-  randomBytes,
+-} from 'node:crypto';
+-import { Buffer } from 'node:buffer';
++import { gcm } from '@noble/ciphers/aes.js';
++import { x25519 } from '@noble/curves/ed25519.js';
++import { hkdf } from '@noble/hashes/hkdf.js';
++import { sha256 } from '@noble/hashes/sha2.js';
+ 
+ export const ENTRY_SIZE = 192;
+ export const ENTRY_VERSION = 0x01;
+ export const ENTRY_SUITE = 0x01;
+ const PLAINTEXT_SIZE = 80;
+-const HKDF_INFO = 'midnight:custody:inbox:v1';
++const HKDF_INFO = new TextEncoder().encode('midnight:custody:inbox:v1');
+ 
+ // ── X25519 key handling ─────────────────────────────────────────────────────
+-//
+-// node:crypto only speaks DER/JWK for raw key material; these fixed DER
+-// prefixes wrap a raw 32-byte X25519 key into SPKI/PKCS8.
+-
+-const SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
+-const PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
+ 
+ export interface EncKeyPair {
+   publicKey: Uint8Array;  // raw 32 bytes — what the contract advertises as enc_key
+@@ -54,32 +41,13 @@ export interface EncKeyPair {
+ }
+ 
+ export function generateEncKeyPair(): EncKeyPair {
+-  const { publicKey, privateKey } = generateKeyPairSync('x25519');
+-  const spki = publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+-  const pkcs8 = privateKey.export({ type: 'pkcs8', format: 'der' }) as Buffer;
+-  return {
+-    publicKey: new Uint8Array(spki.subarray(spki.length - 32)),
+-    secretKey: new Uint8Array(pkcs8.subarray(pkcs8.length - 32)),
+-  };
++  const secretKey = x25519.utils.randomSecretKey();
++  return { publicKey: x25519.getPublicKey(secretKey), secretKey };
+ }
+ 
+-function x25519(rawSecret: Uint8Array, rawPeerPublic: Uint8Array): Buffer {
+-  const privateKey = createPrivateKey({
+-    key: Buffer.concat([PKCS8_PREFIX, Buffer.from(rawSecret)]),
+-    type: 'pkcs8',
+-    format: 'der',
+-  });
+-  const publicKey = createPublicKey({
+-    key: Buffer.concat([SPKI_PREFIX, Buffer.from(rawPeerPublic)]),
+-    type: 'spki',
+-    format: 'der',
+-  });
+-  return diffieHellman({ privateKey, publicKey });
+-}
+-
+-function deriveAeadKey(ikm: Buffer): Buffer {
++function deriveAeadKey(ikm: Uint8Array): Uint8Array {
+   // RFC 5869 with an empty salt (the RFC default) and L = 32.
+-  return Buffer.from(hkdfSync('sha256', ikm, Buffer.alloc(0), HKDF_INFO, 32));
++  return hkdf(sha256, ikm, new Uint8Array(0), HKDF_INFO, 32);
+ }
+ 
+ // ── Coin plaintext codec ────────────────────────────────────────────────────
+@@ -90,10 +58,10 @@ export interface PlainCoin {
+   value: bigint;
+ }
+ 
+-function encodeCoin(coin: PlainCoin): Buffer {
+-  const out = Buffer.alloc(PLAINTEXT_SIZE);
+-  Buffer.from(coin.nonce).copy(out, 0);
+-  Buffer.from(coin.color).copy(out, 32);
++function encodeCoin(coin: PlainCoin): Uint8Array {
++  const out = new Uint8Array(PLAINTEXT_SIZE);
++  out.set(coin.nonce.subarray(0, 32), 0);
++  out.set(coin.color.subarray(0, 32), 32);
+   let v = coin.value;
+   for (let i = 15; i >= 0; i--) {
+     out[64 + i] = Number(v & 0xffn);
+@@ -102,36 +70,40 @@ function encodeCoin(coin: PlainCoin): Buffer {
+   return out;
+ }
+ 
+-function decodeCoin(buf: Buffer): PlainCoin {
++function decodeCoin(buf: Uint8Array): PlainCoin {
+   let value = 0n;
+   for (let i = 0; i < 16; i++) value = (value << 8n) | BigInt(buf[64 + i]);
+   return {
+-    nonce: new Uint8Array(buf.subarray(0, 32)),
+-    color: new Uint8Array(buf.subarray(32, 64)),
++    nonce: buf.slice(0, 32),
++    color: buf.slice(32, 64),
+     value,
+   };
+ }
+ 
++function randomBytes(n: number): Uint8Array {
++  const b = new Uint8Array(n);
++  globalThis.crypto.getRandomValues(b);
++  return b;
++}
++
+ // ── Sealed entry ────────────────────────────────────────────────────────────
+ 
+ export function sealInboxEntry(recipientEncKey: Uint8Array, coin: PlainCoin): Uint8Array {
+   const eph = generateEncKeyPair();
+-  const key = deriveAeadKey(x25519(eph.secretKey, recipientEncKey));
++  const key = deriveAeadKey(x25519.getSharedSecret(eph.secretKey, recipientEncKey));
+   const nonce = randomBytes(12);
+-  const ad = Buffer.from([ENTRY_VERSION, ENTRY_SUITE]);
+-  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+-  cipher.setAAD(ad);
+-  const ct = Buffer.concat([cipher.update(encodeCoin(coin)), cipher.final()]);
+-  const tag = cipher.getAuthTag();
++  const ad = new Uint8Array([ENTRY_VERSION, ENTRY_SUITE]);
++  // noble's AES-256-GCM returns the ciphertext followed by the 16-byte tag.
++  const sealed = gcm(key, nonce, ad).encrypt(encodeCoin(coin));
+ 
+-  const entry = Buffer.alloc(ENTRY_SIZE); // trailing padding stays zero
++  const entry = new Uint8Array(ENTRY_SIZE); // trailing padding stays zero
+   entry[0] = ENTRY_VERSION;
+   entry[1] = ENTRY_SUITE;
+-  Buffer.from(eph.publicKey).copy(entry, 2);
+-  nonce.copy(entry, 34);
+-  tag.copy(entry, 46);
+-  ct.copy(entry, 62);
+-  return new Uint8Array(entry);
++  entry.set(eph.publicKey, 2);
++  entry.set(nonce, 34);
++  entry.set(sealed.subarray(PLAINTEXT_SIZE), 46);
++  entry.set(sealed.subarray(0, PLAINTEXT_SIZE), 62);
++  return entry;
+ }
+ 
+ /**
+@@ -142,20 +114,15 @@ export function sealInboxEntry(recipientEncKey: Uint8Array, coin: PlainCoin): Ui
+  */
+ export function openInboxEntry(encSecretKey: Uint8Array, entry: Uint8Array): PlainCoin | null {
+   if (entry.length !== ENTRY_SIZE) return null;
+-  const b = Buffer.from(entry);
+-  if (b[0] !== ENTRY_VERSION || b[1] !== ENTRY_SUITE) return null;
++  if (entry[0] !== ENTRY_VERSION || entry[1] !== ENTRY_SUITE) return null;
+   try {
+-    const ephPub = new Uint8Array(b.subarray(2, 34));
+-    const nonce = b.subarray(34, 46);
+-    const tag = b.subarray(46, 62);
+-    const ct = b.subarray(62, 62 + PLAINTEXT_SIZE);
+-    const key = deriveAeadKey(x25519(encSecretKey, ephPub));
+-    // authTagLength pins the full 16-byte tag; the fixed entry layout already
+-    // guarantees it, this makes the invariant explicit to the cipher itself.
+-    const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
+-    decipher.setAAD(b.subarray(0, 2));
+-    decipher.setAuthTag(tag);
+-    const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
++    const ephPub = entry.slice(2, 34);
++    const nonce = entry.slice(34, 46);
++    const sealed = new Uint8Array(PLAINTEXT_SIZE + 16);
++    sealed.set(entry.subarray(62, 62 + PLAINTEXT_SIZE), 0);
++    sealed.set(entry.subarray(46, 62), PLAINTEXT_SIZE);
++    const key = deriveAeadKey(x25519.getSharedSecret(encSecretKey, ephPub));
++    const pt = gcm(key, nonce, entry.slice(0, 2)).decrypt(sealed);
+     return decodeCoin(pt);
+   } catch {
+     return null; // authentication failure — not our entry, or poisoned (S3)
+diff --git a/src/wallet/recovery.ts b/src/wallet/recovery.ts
+index 96b4289..268da5c 100644
+--- a/src/wallet/recovery.ts
++++ b/src/wallet/recovery.ts
+@@ -12,7 +12,15 @@
+ // x = 0, and publishes phi = f(-1) .. f(-(n-t)) for the degree-n
+ // polynomial f through all n+1 points. |phi| = n - t.
+ 
+-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
++import { gcm } from '@noble/ciphers/aes.js';
++import { sha512 as nobleSha512 } from '@noble/hashes/sha2.js';
++
++/** `n` bytes from the platform's CSPRNG. */
++function randomBytes(n: number): Uint8Array {
++  const b = new Uint8Array(n);
++  globalThis.crypto.getRandomValues(b);
++  return b;
++}
+ 
+ // ── Field arithmetic over Fq (BLS12-381 scalar field, JubJub base field) ────
+ 
+@@ -65,7 +73,7 @@ export function wideReduce(bytes: Uint8Array): bigint {
+ 
+ /** Uniform field element from the platform generator, by wide reduction. */
+ export function randomFieldElement(): bigint {
+-  return wideReduce(new Uint8Array(randomBytes(64)));
++  return wideReduce(randomBytes(64));
+ }
+ 
+ // ── Domain-separated derivations (§2 tag registry) ──────────────────────────
+@@ -98,7 +106,7 @@ function lengthPrefixed(...fields: Uint8Array[]): Uint8Array {
+ const ascii = (s: string): Uint8Array => new TextEncoder().encode(s);
+ 
+ function sha512(data: Uint8Array): Uint8Array {
+-  return new Uint8Array(createHash('sha512').update(data).digest());
++  return nobleSha512(data);
+ }
+ 
+ /** Profile A (§3): guardian secret from a 32-byte authenticator PRF output. */
+@@ -265,9 +273,10 @@ export function sealWrap(
+   if (encSecretKey.length !== 32) throw new Error('encryption secret must be 32 bytes');
+   const key = wrapKey(recoverySecret, accountAddress);
+   const nonce = randomBytes(12);
+-  const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
+-  const ct = Buffer.concat([cipher.update(encSecretKey), cipher.final()]);
+-  const tag = cipher.getAuthTag();
++  // noble's AES-256-GCM returns the ciphertext followed by the 16-byte tag.
++  const sealed = gcm(key, nonce).encrypt(encSecretKey);
++  const ct = sealed.subarray(0, sealed.length - 16);
++  const tag = sealed.subarray(sealed.length - 16);
+ 
+   const out = new Uint8Array(WRAP_SIZE);
+   out[0] = 0x01; // container version
+@@ -290,11 +299,12 @@ export function openWrap(
+   const ct = wrap.subarray(14, 46);
+   const tag = wrap.subarray(46, 62);
+   try {
+-    // authTagLength pins the full 16-byte tag; the fixed container layout
+-    // already guarantees it, this makes the invariant explicit to the cipher.
+-    const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
+-    decipher.setAuthTag(tag);
+-    return new Uint8Array(Buffer.concat([decipher.update(ct), decipher.final()]));
++    // The fixed container layout carries the full 16-byte tag; noble takes the
++    // ciphertext and the tag as one buffer and refuses a failed tag.
++    const sealed = new Uint8Array(ct.length + tag.length);
++    sealed.set(ct);
++    sealed.set(tag, ct.length);
++    return gcm(key, nonce).decrypt(sealed);
+   } catch {
+     return null;
+   }
+@@ -329,5 +339,5 @@ export function newRecoverySecret(): { field: bigint; bytes: Uint8Array } {
+ 
+ /** Fresh 32-byte session identifier (REC-4: distinct per session). */
+ export function newSessionNonce(): Uint8Array {
+-  return new Uint8Array(randomBytes(32));
++  return randomBytes(32);
+ }
+diff --git a/src/wallet/signer.ts b/src/wallet/signer.ts
+index 07e8474..ef134fc 100644
+--- a/src/wallet/signer.ts
++++ b/src/wallet/signer.ts
+@@ -29,7 +29,7 @@
+ // default); the circuit deliberately accepts both S forms (see the
+ // malleability note in the contract header).
+ 
+-import { createHash, randomBytes } from 'node:crypto';
++import { sha256 } from '@noble/hashes/sha2.js';
+ import { secp256k1 } from '@noble/curves/secp256k1.js';
+ import type { P256Device, P256Grantee, P256Authorisation, P256GrantAuthorisation } from './signer-p256.js';
+ export { P256Device, P256Grantee, p256Challenges, p256GrantChallenges } from './signer-p256.js';
+@@ -61,10 +61,17 @@ export const JUBJUB_R = BigInt(
+   '0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7',
+ );
+ 
++/** 32 random bytes as hex, from the platform's CSPRNG. */
++function randomHex32(): string {
++  const b = new Uint8Array(32);
++  globalThis.crypto.getRandomValues(b);
++  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
++}
++
+ /** Uniform scalar in [1, r_J), by rejection sampling. */
+ export function randomJubjubScalar(): bigint {
+   for (;;) {
+-    const candidate = BigInt('0x' + randomBytes(32).toString('hex'));
++    const candidate = BigInt('0x' + randomHex32());
+     if (candidate > 0n && candidate < JUBJUB_R) return candidate;
+   }
+ }
+@@ -251,7 +258,7 @@ export const SECP256K1_N = BigInt(
+ /** Uniform scalar in [1, n), by rejection sampling. */
+ export function randomSecp256k1Scalar(): bigint {
+   for (;;) {
+-    const candidate = BigInt('0x' + randomBytes(32).toString('hex'));
++    const candidate = BigInt('0x' + randomHex32());
+     if (candidate > 0n && candidate < SECP256K1_N) return candidate;
+   }
+ }
+@@ -445,7 +452,8 @@ export const GRANT_ORIGIN_TAG = 'midnight:account:grant:origin:v1';
+ 
+ /** The tag's ASCII bytes, zero-padded on the right to `width`. */
+ function padTag(width: number, tag: string): Uint8Array {
+-  const b = Buffer.from(tag, 'ascii');
++  const b = new TextEncoder().encode(tag);
++  if ([...tag].some((c) => c.charCodeAt(0) > 0x7f)) throw new Error(`tag is not ASCII: ${tag}`);
+   if (b.length > width) throw new Error(`tag exceeds pad width ${width}: ${tag}`);
+   const out = new Uint8Array(width);
+   out.set(b);
+@@ -462,10 +470,12 @@ function padTag(width: number, tag: string): Uint8Array {
+  * ASCII origins the reference signer accepts is the same encoding.
+  */
+ export function originHash(clientId: string): Uint8Array {
+-  const h = createHash('sha256');
+-  h.update(padTag(32, GRANT_ORIGIN_TAG));
+-  h.update(Buffer.from(clientId, 'utf8'));
+-  return new Uint8Array(h.digest());
++  const tag = padTag(32, GRANT_ORIGIN_TAG);
++  const id = new TextEncoder().encode(clientId);
++  const pre = new Uint8Array(tag.length + id.length);
++  pre.set(tag);
++  pre.set(id, tag.length);
++  return sha256(pre);
+ }
+ 
+ /** `recipient_kind` values of section 4.2. */
+diff --git a/src/wallet/wave-deploy.ts b/src/wallet/wave-deploy.ts
+index 52c2ea0..8335514 100644
+--- a/src/wallet/wave-deploy.ts
++++ b/src/wallet/wave-deploy.ts
+@@ -169,9 +169,13 @@ export const allCircuits = (): string[] => [
+  * heuristic, not a replacement for the node's weight/fee checks; the older
+  * ceiling above must not be applied to the new node.
+  *
+- * Overridable through the environment variable of the same name.
++ * Overridable through the environment variable of the same name where a
++ * process environment exists (Node); a browser gets the default.
+  */
+-export const VERIFIER_BYTE_BUDGET = Number(process.env.VERIFIER_BYTE_BUDGET ?? '15000');
++const env: Record<string, string | undefined> =
++  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
++
++export const VERIFIER_BYTE_BUDGET = Number(env.VERIFIER_BYTE_BUDGET ?? '15000');
+ 
+ /** One planned wave: the deploy, or one batched maintenance update. */
+ export interface Wave {
+@@ -419,7 +423,7 @@ export async function deployAccountInWaves(
+   }
+   const deploy = new ContractDeploy(wave1);
+   const address = String(deploy.address);
+-  const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
++  const ttl = new Date(Date.now() + Number(env.TX_TTL_MS ?? '60000'));
+   const unprovenTx = LedgerTransaction.seal('v9', 'Unproven', Transaction.fromParts(
+     providers.config.networkId, undefined, undefined, Intent.new(ttl).addDeploy(deploy),
+   ));
+@@ -482,7 +486,7 @@ export async function deployAccountInWaves(
+     const signingKey = deployData.private.signingKey;
+     const bare = new MaintenanceUpdate(address, updates, counter);
+     const signedUpdate = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
+-    const waveTtl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
++    const waveTtl = new Date(Date.now() + Number(env.TX_TTL_MS ?? '60000'));
+     const waveTx = LedgerTransaction.seal('v9', 'Unproven', Transaction.fromParts(
+       providers.config.networkId, undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
+     ));

@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": false,
+    "skipLibCheck": true,
+    "preserveSymlinks": true,
+    "types": [],
+    "paths": {
+      "passport-managed/*": ["./.passport-managed/*"]
+    }
+  },
+  "include": ["src", "vendor/passport/src"]
+}
