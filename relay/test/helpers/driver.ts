@@ -3,7 +3,7 @@
 // every package (two copies of the onchain runtime refuse each other's objects). The driver prints `RESULT {json}`.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { appendFileSync, lstatSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +23,8 @@ export interface BundleOptions {
 export function bundleDriver(o: BundleOptions): string {
   mkdirSync(o.outDir, { recursive: true });
   const link = path.join(o.outDir, 'node_modules');
-  if (existsSync(link)) rmSync(link);
+  // The link of an earlier bundle in the same directory (lstat: the link itself, never the directory it points to).
+  if (lstatSync(link, { throwIfNoEntry: false })) unlinkSync(link);
   symlinkSync(o.nodeModules, link);
   const out = path.join(o.outDir, `${path.basename(o.entry, '.ts')}.mjs`);
   execFileSync(
