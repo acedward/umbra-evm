@@ -1,0 +1,51 @@
+# The stack's settings, for scripts/stack-start.sh, stack-stop.sh and stack-deposit.sh. Copy this file outside the
+# repository, fill in the values, and give its path to each script. Write one KEY=value per line, with no quotes and
+# no ~ (absolute paths only). Lines that start with # are comments. This file holds no secret.
+
+# A folder for the stack's run files: the logs, the list of what was started, the relay token and the deposit
+# wallet's state. It is created with mode 700.
+STACK_DIR=/absolute/path/to/stack-run
+
+# The secrets file (mode 600). The scripts never read it: the relay, the page's host and the deposit read it
+# themselves. It must hold three KEY=value lines:
+#   <RELAY_MNEMONIC_VAR>=the relay wallet's BIP-39 mnemonic (the wallet that pays every fee)
+#   RELAY_BLOCKFROST_PROJECT_ID=the relay's Blockfrost project id
+#   PAGE_HOST_BLOCKFROST_PROJECT_ID=the page host's Blockfrost project id
+SECRETS_FILE=/absolute/path/to/secrets.env
+RELAY_MNEMONIC_VAR=RELAY_MNEMONIC
+
+# The Passport build and the CftToken build, each compiled with its proving keys.
+PASSPORT_DIR=/absolute/path/to/passport
+CFT_DIR=/absolute/path/to/cft-client
+
+# The built page (the folder `PAGE_DIST=<folder> npm run build` wrote).
+PAGE_DIST=/absolute/path/to/page-dist
+
+# The relay's wallet state. With a saved state the relay syncs in a minute or two; without one it syncs from the
+# network's start, which takes hours.
+RELAY_STATE_DIR=/absolute/path/to/relay-state
+
+# The network. NODE_WS is a Midnight Preprod node's WebSocket URL; the relay submits through it.
+NETWORK_ID=preprod
+NODE_WS=ws://127.0.0.1:9944
+INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
+
+# Ports on 127.0.0.1, each from 10000 to 65535 and free. The browser uses the first four.
+PAGE_PORT=18480
+RELAY_PORT=18481
+MOCK_PORT=18482
+USER_PROOF_PORT=18483
+RELAY_PROOF_PORT=18484
+
+# The containers are named <NAME>-user-proof and <NAME>-relay-proof.
+NAME=umbra-evm
+
+# Each proof server's limits. Passport's largest proofs use about 17 GiB.
+PROOF_CPUS=6
+PROOF_MEMORY=20g
+
+# How long stack-start.sh waits for the relay's wallet to sync, in seconds.
+SYNC_WAIT=900
+
+# Set this when Docker has several contexts and the current one is not the one to use.
+DOCKER_CONTEXT=

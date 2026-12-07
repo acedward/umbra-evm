@@ -10,6 +10,7 @@ read back in MetaMask through an Ethereum JSON-RPC.
 | Page | `page/` | Connects MetaMask and asks it only for signatures; builds every Passport and confidential-token transaction in the browser, has the user's own proof server prove it and the relay pay its fee; shows progress and balances. Its host serves the page and the circuit files and forwards the page's indexer reads |
 | Mock UmbraDB | `mock-umbradb/` | API keys, registrations, and an Ethereum JSON-RPC that answers private-token balances |
 | Passport port | `passport-port/` | A patch that moves Passport PR 188 to Compact 0.36.1 and midnight-js 5.0.1 |
-| Docs | `docs/` | Runbooks |
+| Docs | `docs/` | Runbooks: `docs/runbook.md` runs the four stories with MetaMask on Preprod |
+| Scripts | `scripts/` | Start and stop the whole stack on 127.0.0.1 (`stack-start.sh`, `stack-stop.sh`), the story 2 deposit (`stack-deposit.sh`), and the repository-text check |
 
 Every service listens on 127.0.0.1 only.
