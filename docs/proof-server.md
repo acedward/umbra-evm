@@ -28,12 +28,8 @@ answer, the page stops, shows the `docker run` line with a Copy button, and sign
 
 ## What it receives
 
-For each proof, the page downloads the circuit's files from its host: it sends the circuit's ZKIR to the proof
-server's `/check`, then the prover key with the transaction to its `/prove`. The page keeps the files of the circuit it
-used last until it is reloaded, so a proof downloads its key once, and the next proof of the same circuit downloads
-nothing. While a key downloads, the
-Activity log shows "downloading N / T MiB", and the proof's step says "downloading the proving key". The keys are
-large:
+For each proof, the page gets the circuit's files: it sends the circuit's ZKIR to the proof server's `/check`, then
+the prover key with the transaction to its `/prove`. The keys are large:
 
 | Circuit | Prover key | When |
 |---|---|---|
@@ -41,8 +37,27 @@ large:
 | `withdraw_shielded_with_evm_k256` | 544 MiB | Send |
 | `append_inbox_with_evm_k256` | 272 MiB | keeping the change after a Send |
 
-The first Send after a reload therefore moves about 0.8 GB from the host to the browser and from the browser to the
-proof server.
+Each proof sends its key from the browser to the proof server. The page downloads a key from its host only once per
+browser and contract build:
+
+- In memory, the page keeps the files of the circuit it used last, so a proof's check and prove share one download.
+- In the browser's storage (Cache Storage), the page stores each file while it downloads and reads it from there after
+  a reload. The Activity log then reads "from browser storage · N MiB" and the host sends nothing. The page checks
+  every file against the build's manifest, whichever way it came.
+- The stored files of one build are named from its manifest's SHA-256. When the page starts, it deletes the stored
+  files of other builds.
+- Before it stores a file, the page asks the browser how much room is free, and drops the least recently used files
+  until the new one fits. A file that still does not fit is kept in memory only, and the Activity log says so. The
+  first stored file asks the browser to keep the storage (persistent), and the log shows its answer.
+- A page without Cache Storage (served over plain http from another computer) keeps the files in memory only.
+
+Config shows the stored keys: "Stored proving keys: N files, X MiB of Y MiB available; persistent: yes/no", where Y is
+what is stored plus what the browser has free. "Clear stored keys" deletes them. The first Send in a new browser
+therefore moves about 0.8 GB from the host to the browser.
+
+While a request runs, its Activity line reads "ongoing" with its elapsed time, and a thin line at the top of the page
+moves. While a key downloads, the line also shows "N / T MiB" and its MiB/s, the line at the top fills to the
+download's share, and the proof's step says "downloading the proving key".
 
 The proof server answers requests from any web page (it returns the page's own origin in
 `Access-Control-Allow-Origin`) and has no access control of its own. Publish its port on 127.0.0.1 only, so that no

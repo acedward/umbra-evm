@@ -3,18 +3,72 @@
 // A row has two lines: the time, the service, the result and its milliseconds; then the call (method and URL, or the
 // wallet method) over the whole row. Each word of the call stays whole on a line; only a word wider than the row by
 // itself (a long URL or circuit name) breaks, after a "/" or a "_".
+// A call still in flight reads "ongoing" with its elapsed time, ticking every second (a download adds its MiB and
+// MiB/s), and the thin line at the top of the page moves while any call is in flight.
 
 export type Kind = 'wallet' | 'proof' | 'relay' | 'chain' | 'umbra';
 
 export interface LogEntry {
-  /** The call is still running: `text` replaces its result for now (a download's progress, for example). */
-  progress(text: string): void;
+  /**
+   * The call is still running: `text` follows its elapsed time (a download's MiB and MiB/s, for example); `fraction`
+   * (0 to 1), when known, fills the line at the top of the page.
+   */
+  progress(text: string, fraction?: number): void;
   done(result: string, extra?: unknown): void;
   fail(message: string): void;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
 let calls = 0;
+
+/** "12 s", "1 m 12 s": the elapsed time of a call in flight. */
+export function elapsedText(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} m ${s % 60} s`;
+}
+
+/** The calls in flight: their result element, start, progress text and fraction. */
+interface Open {
+  res: Element;
+  started: number;
+  text: string;
+  fraction?: number;
+}
+const open = new Set<Open>();
+let ticker: ReturnType<typeof setInterval> | undefined;
+
+function showOpen(o: Open): void {
+  o.res.textContent = `ongoing · ${elapsedText(performance.now() - o.started)}${o.text ? ` · ${o.text}` : ''}`;
+}
+
+/** The line at the top of the page: moving while a call is in flight, filled to a download's fraction when known. */
+function drawBusyLine(): void {
+  const line = document.getElementById('busyLine');
+  if (!line) return;
+  line.hidden = open.size === 0;
+  const fractions = [...open].map((o) => o.fraction).filter((f): f is number => f !== undefined);
+  const bar = line.firstElementChild as HTMLElement | null;
+  line.classList.toggle('known', fractions.length > 0);
+  if (bar) bar.style.width = fractions.length > 0 ? `${Math.round(Math.min(...fractions) * 1000) / 10}%` : '';
+}
+
+function opened(o: Open): void {
+  open.add(o);
+  showOpen(o);
+  drawBusyLine();
+  ticker ??= setInterval(() => {
+    for (const x of open) showOpen(x);
+  }, 1000);
+}
+
+function closed(o: Open): void {
+  open.delete(o);
+  if (open.size === 0 && ticker !== undefined) {
+    clearInterval(ticker);
+    ticker = undefined;
+  }
+  drawBusyLine();
+}
 
 /** JSON for the log: bigints as decimal text, byte arrays as short hex. */
 export function show(value: unknown): string {
@@ -78,16 +132,24 @@ export function logCall(kind: Kind, what: string, request?: unknown): LogEntry {
   count();
   const started = performance.now();
   const res = e.querySelector('.res')!;
+  const o: Open = { res, started, text: '' };
+  opened(o);
   return {
-    progress(text) {
-      res.textContent = text;
+    progress(text, fraction) {
+      if (!open.has(o)) return;
+      o.text = text;
+      o.fraction = fraction;
+      showOpen(o);
+      drawBusyLine();
     },
     done(result, extra) {
+      closed(o);
       res.textContent = `${result} · ${Math.round(performance.now() - started)} ms`;
       res.className = 'res ok';
       if (extra !== undefined) pre.textContent += `${pre.textContent ? '\n' : ''}→ ${show(extra)}`;
     },
     fail(message) {
+      closed(o);
       res.textContent = `failed · ${Math.round(performance.now() - started)} ms`;
       res.className = 'res bad';
       pre.textContent += `${pre.textContent ? '\n' : ''}✗ ${message}`;

@@ -16,6 +16,7 @@ import { standardTokens } from './cft/standard-tokens.ts';
 import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
 import { CREATION_TXS, holdsAccount, PageError, Session, type DeploymentRecord, type Holding } from './passport.ts';
+import { clearStoredKeys, pruneStoredBuilds, storedKeys } from './providers.ts';
 import { shortAddress } from './short.ts';
 import { tokenName, tokenSymbol } from './token-names.ts';
 import {
@@ -94,6 +95,31 @@ $('fConfig').addEventListener('submit', (e) => {
   }
 });
 $('dockerCopy').replaceWith(Object.assign(copyButton(() => $('dockerLine').textContent ?? ''), { id: 'dockerCopy' }));
+
+/** The Config card's line on the proving keys kept in the browser's storage. */
+async function drawStoredKeys(): Promise<void> {
+  const mib = (bytes: number) => Math.round(bytes / 2 ** 20).toLocaleString('en-US');
+  try {
+    const s = await storedKeys();
+    if (!s.stored) {
+      $('cfgKeys').textContent = 'Stored proving keys: none; this page cannot use the browser\'s storage, so keys are kept in memory until a reload.';
+      $<HTMLButtonElement>('cfgClearKeys').hidden = true;
+      return;
+    }
+    const room = s.available === undefined ? 'no figure from the browser for what is available' : `${mib(s.bytes)} MiB of ${mib(s.bytes + s.available)} MiB available`;
+    $('cfgKeys').textContent = `Stored proving keys: ${s.files} ${s.files === 1 ? 'file' : 'files'}, ${room}; persistent: ${s.persistent ? 'yes' : 'no'}.`;
+  } catch (e) {
+    $('cfgKeys').textContent = `Stored proving keys: not readable (${e instanceof Error ? e.message : String(e)}).`;
+  }
+}
+$('cfgBox').addEventListener('toggle', () => {
+  if ($<HTMLDetailsElement>('cfgBox').open) void drawStoredKeys();
+});
+$('cfgClearKeys').onclick = async () => {
+  await clearStoredKeys();
+  await drawStoredKeys();
+  $('cfgMsg').textContent = 'Stored proving keys cleared: the next proof of each circuit downloads its key again.';
+};
 $('opDockerCopy').replaceWith(Object.assign(copyButton(() => $('opDockerLine').textContent ?? ''), { id: 'opDockerCopy' }));
 
 // ── Busy lock ──────────────────────────────────────────────────────────────
@@ -724,6 +750,8 @@ $('watchManual').addEventListener('toggle', () => {
 
 setupLog();
 showSettings();
+// Files of other builds of the two contracts are of no further use.
+void pruneStoredBuilds().catch(() => []);
 // A wallet that already allowed this page is connected at once (no prompt): the stored account then shows. Until a
 // connect, the start button follows the address the wallet shows this page (`eth_accounts`, no prompt).
 const provider = injectedProvider();

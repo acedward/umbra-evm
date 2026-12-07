@@ -67,14 +67,18 @@ function fakeHost(served: Map<string, Uint8Array> = FILES) {
 /** A log entry that records what the page would show. */
 function recordedEntry() {
   const shown: string[] = [];
+  const fractions: (number | undefined)[] = [];
   let done: string | undefined;
   let failed: string | undefined;
   const entry: LogEntry = {
-    progress: (text) => void shown.push(text),
+    progress: (text, fraction) => {
+      shown.push(text);
+      fractions.push(fraction);
+    },
     done: (result) => void (done = result),
     fail: (message) => void (failed = message),
   };
-  return { entry, shown, done: () => done, failed: () => failed };
+  return { entry, shown, fractions, done: () => done, failed: () => failed };
 }
 
 /** The page's provider over the fake host; `entries` gets each prover-key download's log line. */
@@ -155,7 +159,7 @@ test('a failed or tampered file is not kept: the next proof downloads it again, 
   assert.equal(missing.count('keys/mint.prover'), 2);
 });
 
-test('a prover key\'s log line shows "downloading N / T MiB" while it arrives and ends only after the last byte', async () => {
+test('a prover key\'s log line shows "N / T MiB · R MiB/s" while it arrives and ends only after the last byte', async () => {
   const bytes = filled(3 * MiB, 7);
   let t = 0;
   const e = recordedEntry();
@@ -167,7 +171,7 @@ test('a prover key\'s log line shows "downloading N / T MiB" while it arrives an
     () => t,
   );
   assert.deepEqual(hooks, ['started']);
-  assert.deepEqual(e.shown, ['downloading 0 / 3 MiB'], 'shown at the headers');
+  assert.deepEqual(e.shown, ['0 / 3 MiB'], 'shown at the headers');
   const reader = res.body!.getReader();
   let received = 0;
   for (;;) {
@@ -178,7 +182,8 @@ test('a prover key\'s log line shows "downloading N / T MiB" while it arrives an
     received += r.value.length;
   }
   assert.equal(received, bytes.length);
-  assert.deepEqual(e.shown, ['downloading 0 / 3 MiB', 'downloading 2 / 3 MiB'], 'throttled: at most one line per PROGRESS_EVERY_MS');
+  assert.deepEqual(e.shown, ['0 / 3 MiB', '2 / 3 MiB · 3.3 MiB/s'], 'throttled: at most one line per PROGRESS_EVERY_MS; 2 MiB in 0.6 s');
+  assert.deepEqual(e.fractions, [0, 2 / 3], 'the fraction for the line at the top of the page');
   assert.match(e.done()!, /^200 · 3 MiB in 1\.2 s$/);
   assert.deepEqual(hooks, ['started', 'ended']);
   assert.equal(e.failed(), undefined);

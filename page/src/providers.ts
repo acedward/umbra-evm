@@ -2,7 +2,8 @@
 //
 //   zk config      the page host's `/zk/account/` or `/zk/cft/` (circuit files of the builds the page was built with;
 //                  each manifest's SHA-256 is pinned at build time, so files of another build are refused); the files
-//                  of the most recently used circuit are kept until a reload (prover-keys.ts)
+//                  of the most recently used circuit are kept in memory, and every file in the browser's storage
+//                  across reloads (prover-keys.ts, key-store.ts)
 //   proofs         the user's proof server (a setting)
 //   public data    the indexer through the page's host (same origin; the host adds the key)
 //   wallet, submit the relay (`/balance`, `/submit`): it adds the DUST fee, signs, binds and submits
@@ -22,6 +23,7 @@ import { Contract } from '../vendor/passport/src/wallet/contract.js';
 import { makeWitnesses } from '../vendor/passport/src/wallet/witnesses.js';
 import { indexerHttpUrl, indexerWsUrl } from './chain.ts';
 import { logCall, logged } from './log.ts';
+import { KeyStore, type StoredSummary } from './key-store.ts';
 import { hostZkConfigProvider, type OneCircuitZkConfigProvider } from './prover-keys.ts';
 import { relayClient } from './relay-provider.ts';
 import { relayToken, type Settings } from './settings.ts';
@@ -63,12 +65,27 @@ export function onTx(next: TxEvents): void {
  */
 export function zkConfigProvider(kind: ZkKind): OneCircuitZkConfigProvider {
   return hostZkConfigProvider(zkBase(kind), manifestSha256(kind), {
+    store: keyStore(),
     hooks: () => {
       const label = proving;
       return { started: () => events.downloading?.(label), ended: () => events.proving?.(label) };
     },
   });
 }
+
+let store: KeyStore | undefined;
+/** The circuit files kept in the browser's storage, for both builds. */
+function keyStore(): KeyStore {
+  return (store ??= new KeyStore());
+}
+
+/** At start: deletes the stored files of builds other than the page's two. */
+export function pruneStoredBuilds(): Promise<string[]> {
+  return keyStore().pruneBuilds([manifestSha256('account'), manifestSha256('cft')]);
+}
+
+export const storedKeys = (): Promise<StoredSummary> => keyStore().summary();
+export const clearStoredKeys = (): Promise<void> => keyStore().clear();
 
 export function compiledAccount() {
   return CompiledContract.make('account', Contract).pipe(

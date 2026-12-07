@@ -13,6 +13,9 @@
 //
 // The page shows and takes amounts in the token's unit: with 6 decimals, 100,000 base units are 0.1.
 //
+// Each operation also checks its circuit files: each prover key is downloaded at most once by one open page, and its
+// activity-log line ends after the last byte with the MiB and the seconds; the page host sends nothing large besides.
+//
 // Runs only with E2E_PROVING=1 and the settings of proving.test.ts (E2E_RELAY_URL, E2E_RELAY_TOKEN_FILE,
 // E2E_PROOF_SERVER, E2E_NETWORK, PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS,
 // PAGE_HOST_SECRETS_ENV_FILE), and:
@@ -24,7 +27,7 @@
 //                      (relay-forwarder.ts) that sends the page's relay requests on without the browser's Origin
 
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -188,9 +191,40 @@ async function outcomeOf(o: OpenPage, title: string, timeout = OPERATION_TIMEOUT
   }
 }
 
+/** The activity log's lines from line `from` on: the call and its result (a mark line has no result). */
+const logLines = (o: OpenPage, from: number) =>
+  o.page.$$eval('#entries .entry', (es, f) => es.slice(f).map((e) => ({ what: e.querySelector('.what')?.textContent ?? '', res: e.querySelector('.res')?.textContent ?? '' })), from);
+
+/** The prover keys each open page has downloaded: the page keeps a circuit's files until it is reloaded. */
+const downloaded = new WeakMap<OpenPage, Set<string>>();
+
+/**
+ * The prover keys the operation downloaded (one line each, ended after its last byte), the circuits it proved, and
+ * the page host's `/zk/` bytes: each prover key at most once per page, and nothing else large.
+ */
+async function circuitFiles(o: OpenPage, title: string, from: number, zkBefore: number) {
+  const lines = await logLines(o, from);
+  const proverKeys = lines.filter((l) => l.what.startsWith('page host · GET keys/')).map((l) => ({ file: l.what.slice('page host · GET '.length), result: l.res }));
+  const proofs = lines.filter((l) => /\/prove · /.test(l.what)).map((l) => l.what.split(' · ').at(-1)!);
+  const seen = downloaded.get(o) ?? new Set<string>();
+  downloaded.set(o, seen);
+  for (const k of proverKeys) {
+    assert.match(k.result, /^200 · \d+ MiB in [0-9.]+ s · \d+ ms$/, `${title}: ${k.file} ended after its last byte`);
+    assert.ok(!seen.has(k.file), `${title}: ${k.file} downloaded again by the same page`);
+    seen.add(k.file);
+  }
+  const bytes = host.host.counts.zkBytes - zkBefore;
+  const keyBytes = proverKeys.reduce((n, k) => n + statSync(join(required('CFT_DIR'), 'contract', 'managed', k.file)).size, 0);
+  assert.ok(bytes >= keyBytes && bytes - keyBytes < 2 ** 20, `${title}: the page host sent ${bytes} bytes of circuit files for ${keyBytes} bytes of prover keys`);
+  return { bytesBefore: zkBefore, bytesAfter: zkBefore + bytes, bytes, proverKeys, proofs };
+}
+
 /** Runs one page operation started by `start`, checks it finished, and records its time, requests and transactions. */
 async function operation(o: OpenPage, profile: string, title: string, start: () => Promise<void>): Promise<Record<string, unknown>> {
-  const before = { balance: relayCalls(o, '/balance'), submit: relayCalls(o, '/submit'), proofs: proofCalls(o), answers: relayAnswers.length };
+  const before = {
+    balance: relayCalls(o, '/balance'), submit: relayCalls(o, '/submit'), proofs: proofCalls(o), answers: relayAnswers.length,
+    zkBytes: host.host.counts.zkBytes, lines: await o.page.$$eval('#entries .entry', (es) => es.length),
+  };
   const started = Date.now();
   await start();
   const out = await outcomeOf(o, title);
@@ -209,6 +243,7 @@ async function operation(o: OpenPage, profile: string, title: string, start: () 
     balances: relayCalls(o, '/balance') - before.balance,
     submits,
     proofRequests: proofCalls(o) - before.proofs,
+    circuitFiles: await circuitFiles(o, title, before.lines, before.zkBytes),
     transactions: answers.filter((a) => a.path === '/balance').map((b, i) => ({
       txHash: b.txHash,
       identifiers: b.identifiers,

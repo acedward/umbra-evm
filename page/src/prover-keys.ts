@@ -10,14 +10,19 @@ import { FetchZkConfigProvider } from '@midnight-ntwrk/midnight-js-fetch-zk-conf
 import type { ProverKey, VerifierKey, ZKIR } from '@midnight-ntwrk/midnight-js-types';
 import { assertSafeName } from '@midnight-ntwrk/midnight-js-utils';
 
-import { countedDownload, type DownloadHooks } from './download.ts';
-import { logCall, type LogEntry } from './log.ts';
+import { zkFetch, type ZkFetchOptions } from './zk-fetch.ts';
 
 type Part = 'prover' | 'verifier' | 'zkir';
+
+/** The path of a circuit's file inside its build. */
+const partPath = (circuitId: string, part: Part): string =>
+  part === 'prover' ? `keys/${circuitId}.prover` : part === 'verifier' ? `keys/${circuitId}.verifier` : `zkir/${circuitId}.bzkir`;
 
 /** A FetchZkConfigProvider that keeps the files of the most recently used circuit. */
 export class OneCircuitZkConfigProvider extends FetchZkConfigProvider<string> {
   private kept?: { circuitId: string; parts: Map<Part, Promise<unknown>> };
+  /** Told the path of a file whose load failed (it failed its check, for example). */
+  onFailedFile?: (path: string) => void;
 
   override getProverKey(circuitId: string): Promise<ProverKey> {
     return this.keep(circuitId, 'prover', () => super.getProverKey(circuitId));
@@ -47,34 +52,25 @@ export class OneCircuitZkConfigProvider extends FetchZkConfigProvider<string> {
     parts.set(part, loading);
     loading.catch(() => {
       if (parts.get(part) === loading) parts.delete(part);
+      this.onFailedFile?.(partPath(circuitId, part));
     });
     return loading;
   }
 }
 
-export interface HostZkOptions {
-  /** For each prover-key download: what the running operation is told (its proof step's status). */
-  hooks?: () => DownloadHooks;
-  fetch?: (url: string, init?: RequestInit) => Promise<Response>;
-  /** The activity-log line of a prover-key download. */
-  log?: (what: string) => LogEntry;
-}
+export type HostZkOptions = Omit<ZkFetchOptions, 'base' | 'manifestSha256'>;
 
 /**
- * The page's provider of one contract's circuit files at `base` (the page host's `/zk/<kind>`), whose manifest must
- * have the SHA-256 `expectedManifestHash`. A prover key's download is logged and counted as it arrives.
+ * The page's provider of one contract build's circuit files at `base` (the page host's `/zk/<kind>`), whose manifest
+ * must have the SHA-256 `expectedManifestHash`: kept in memory for the last circuit used, and in the browser's storage
+ * (`options.store`) across reloads; a stored file that fails to load is dropped, so the next proof downloads it again.
  */
 export function hostZkConfigProvider(base: string, expectedManifestHash: string, options: HostZkOptions = {}): OneCircuitZkConfigProvider {
-  // cross-fetch's browser fetch must be called on the window, not as the provider's method.
-  const fetchOnce = options.fetch ?? ((url: string, init?: RequestInit) => globalThis.fetch(url, init));
-  const log = options.log ?? ((what: string) => logCall('proof', what));
-  const prefix = new URL(base.endsWith('/') ? base : `${base}/`).pathname;
-  return new OneCircuitZkConfigProvider(base, {
+  const provider = new OneCircuitZkConfigProvider(base, {
     expectedManifestHash,
-    fetchFunc: ((url: string, init?: RequestInit) => {
-      const path = new URL(String(url)).pathname.slice(prefix.length);
-      if (!/^keys\/.*\.prover$/.test(path)) return fetchOnce(url, init);
-      return countedDownload(() => fetchOnce(url, init), log(`page host · GET ${path}`), options.hooks?.());
-    }) as never,
+    fetchFunc: zkFetch({ ...options, base, manifestSha256: expectedManifestHash }) as never,
   } as never);
+  const store = options.store;
+  if (store?.usable) provider.onFailedFile = (path) => void store.delete(expectedManifestHash, path).catch(() => {});
+  return provider;
 }

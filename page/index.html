@@ -8,6 +8,7 @@
 <link rel="icon" href="data:,">
 </head>
 <body>
+  <div class="busy-line" id="busyLine" hidden aria-hidden="true"><i></i></div>
 <div class="shell" id="shell">
 
   <aside class="log" aria-label="Activity log">
@@ -201,6 +202,10 @@
         </form>
         <p class="hint" style="margin-top:12px">Every transaction is proved by your own proof server. To start one with Docker:</p>
         <div class="docker"><code id="dockerLine"></code><button class="ghost" id="dockerCopy" type="button">Copy</button></div>
+        <div class="stored-keys">
+          <span class="hint" id="cfgKeys">Stored proving keys: reading…</span>
+          <button class="ghost" id="cfgClearKeys" type="button">Clear stored keys</button>
+        </div>
         </details>
       </section>
     </div>

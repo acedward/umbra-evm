@@ -15,9 +15,9 @@ export const PROGRESS_EVERY_MS = 500;
 
 /**
  * Fetches one prover key with `fetchOnce` and returns its response with the body counted as it arrives. `entry` shows
- * "downloading N / T MiB" (at most every PROGRESS_EVERY_MS) and is marked done only after the last byte, with the MiB
- * and the seconds; an error, a cut body or a cancelled read fails it. `started` runs before the request and `ended`
- * once the download has ended either way.
+ * "N / T MiB · R MiB/s" after its elapsed time (at most every PROGRESS_EVERY_MS; the fraction fills the line at the
+ * top of the page) and is marked done only after the last byte, with the MiB and the seconds; an error, a cut body
+ * or a cancelled read fails it. `started` runs before the request and `ended` once the download has ended either way.
  */
 export async function countedDownload(
   fetchOnce: () => Promise<Response>,
@@ -61,7 +61,9 @@ export async function countedDownload(
     const t = now();
     if (t - shownAt < PROGRESS_EVERY_MS) return;
     shownAt = t;
-    entry.progress(`downloading ${mib(received)}${total === undefined ? '' : ` / ${mib(total)}`} MiB`);
+    const seconds = (t - begun) / 1000;
+    const rate = seconds > 0 && received > 0 ? ` · ${(received / 2 ** 20 / seconds).toFixed(1)} MiB/s` : '';
+    entry.progress(`${mib(received)}${total === undefined ? '' : ` / ${mib(total)}`} MiB${rate}`, total === undefined ? undefined : received / total);
   };
   progress();
   const body = new ReadableStream<Uint8Array>({
