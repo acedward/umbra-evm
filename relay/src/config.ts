@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
 import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 
-import { FEE_BLOCKS_MARGIN_MAX } from './fee-margin.ts';
+import { DEFAULT_FEE_POLICY, MULTIPLIER_MAX_MILLI, type FeePolicy } from './fee-policy.ts';
 import { registerSecret } from './log.ts';
 
 export interface RelayConfig {
@@ -25,8 +25,8 @@ export interface RelayConfig {
   stateDir: string;
   txTtlMs: number;
   dustWaitMs: number;
-  /** `RELAY_FEE_BLOCKS_MARGIN`: a fixed fee margin in blocks; unset, the margin follows from the ledger parameters. */
-  feeBlocksMargin: number | undefined;
+  /** The fee every DUST spend declares: `RELAY_FEE_FLOOR_DUST`, `RELAY_FEE_MULTIPLIER`, `RELAY_FEE_MULTIPLIER_CAP`. */
+  feePolicy: FeePolicy;
   maxBodyBytes: number;
   saveIntervalMs: number;
   /** The wallet's master seed: 32 or 64 bytes. */
@@ -69,6 +69,30 @@ function intSetting<F extends number | undefined>(env: Env, name: string, fallba
   const n = Number(raw.trim());
   if (n < min || n > max) throw new ConfigError(`${name} must be between ${min} and ${max}`);
   return n;
+}
+
+/** A decimal setting with at most `decimals` fractional digits, as an integer of 10^-decimals units. */
+function decimalSetting(env: Env, name: string, fallback: bigint, decimals: number, what: string): bigint {
+  const raw = env[name]?.trim();
+  if (raw === undefined || raw === '') return fallback;
+  const m = new RegExp(`^(\\d+)(?:\\.(\\d{1,${decimals}}))?$`).exec(raw);
+  if (!m) throw new ConfigError(`${name} must be ${what} of 0 or more, with at most ${decimals} decimals`);
+  return BigInt(m[1]!) * 10n ** BigInt(decimals) + BigInt((m[2] ?? '').padEnd(decimals, '0') || '0');
+}
+
+/** The fee policy: a floor in DUST and a start multiplier up to a cap, the cap at most 10. */
+export function feePolicySettings(env: Env): FeePolicy {
+  const floorSpecks = decimalSetting(env, 'RELAY_FEE_FLOOR_DUST', DEFAULT_FEE_POLICY.floorSpecks, 15, 'a number of DUST');
+  const capMilli = Number(decimalSetting(env, 'RELAY_FEE_MULTIPLIER_CAP', BigInt(DEFAULT_FEE_POLICY.capMilli), 3, 'a multiplier'));
+  if (capMilli <= 0 || capMilli > MULTIPLIER_MAX_MILLI) {
+    throw new ConfigError(`RELAY_FEE_MULTIPLIER_CAP must be above 0 and at most ${MULTIPLIER_MAX_MILLI / 1000}`);
+  }
+  const startMilli = Number(decimalSetting(env, 'RELAY_FEE_MULTIPLIER', BigInt(DEFAULT_FEE_POLICY.startMilli), 3, 'a multiplier'));
+  if (startMilli <= 0) throw new ConfigError('RELAY_FEE_MULTIPLIER must be above 0');
+  if (startMilli > capMilli) {
+    throw new ConfigError(`RELAY_FEE_MULTIPLIER (${startMilli / 1000}) must not be above RELAY_FEE_MULTIPLIER_CAP (${capMilli / 1000})`);
+  }
+  return { floorSpecks, startMilli, capMilli };
 }
 
 /** Only loopback addresses: the relay is never reachable from another machine directly. */
@@ -217,7 +241,7 @@ export function loadConfig(env: Env = process.env): RelayConfig {
     stateDir: required(env, 'RELAY_STATE_DIR'),
     txTtlMs: intSetting(env, 'RELAY_TX_TTL_MS', 60_000, 15_000, 3_600_000),
     dustWaitMs: intSetting(env, 'RELAY_DUST_WAIT_MS', 30_000, 0, 600_000),
-    feeBlocksMargin: intSetting(env, 'RELAY_FEE_BLOCKS_MARGIN', undefined, 0, FEE_BLOCKS_MARGIN_MAX),
+    feePolicy: feePolicySettings(env),
     maxBodyBytes: intSetting(env, 'RELAY_MAX_BODY_BYTES', 8 * 1024 * 1024, 1024, 64 * 1024 * 1024),
     saveIntervalMs: intSetting(env, 'RELAY_SAVE_INTERVAL_MS', 60_000, 1_000, 3_600_000),
     seed,

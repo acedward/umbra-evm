@@ -199,6 +199,8 @@ describe('the relay on the localnet', { skip }, () => {
     const ttl = new Date(balanced.json.ttl).getTime();
     await delay(Math.max(0, ttl - Date.now()) + 15_000);
     const submittedAt = new Date().toISOString();
+    const feeBefore = (await relay.status(TOKEN)).relay;
+    const from = relay.lines.length;
     const r = await post(relay, '/submit', { tx: balanced.json.tx });
     assert.equal(r.status, 502, JSON.stringify(r.json));
     const node = r.json.node as { code?: unknown; message?: unknown; data?: unknown };
@@ -207,6 +209,12 @@ describe('the relay on the localnet', { skip }, () => {
     assert.equal(typeof node.message, 'string');
     assert.match(r.json.error, /^the node refused the transaction: /);
     assert.ok(String(r.json.error).includes(String(node.code)), r.json.error);
+    // Not a refusal for the fee: answered at once, nothing balanced again.
+    assert.equal(r.json.feeAttempts, undefined);
+    const after = relay.lines.slice(from).map((l) => l.msg);
+    assert.ok(!after.includes('refused for its fee') && !after.includes('balanced again for the fee'), after.join(', '));
+    const feeAfter = (await relay.status(TOKEN)).relay;
+    assert.deepEqual([feeAfter.feeRefusals, feeAfter.feeRetries], [feeBefore.feeRefusals, feeBefore.feeRetries]);
     // The relay is idle again: the refused transaction's DUST was booked only until its TTL.
     let idle = await relay.status(TOKEN);
     for (const deadline = Date.now() + 60_000; (idle.pendingTransactions !== 0 || idle.coins.dustPending !== 0) && Date.now() < deadline; ) {
@@ -283,8 +291,7 @@ describe('the relay on the localnet', { skip }, () => {
   it('a relay whose wallet is not synced answers 503 and balances nothing', async () => {
     const inc = await client.provedIncrement(env!, relayOpts, counterA);
     const dead = await startRelay({
-      // The indexer answers the relay's one start-up read (the fee margin); its subscriptions, which the wallets sync
-      // with, go nowhere.
+      // The indexer's subscriptions, which the wallets sync with, go nowhere.
       env: { ...env!, indexerWs: 'ws://127.0.0.1:9/api/v4/graphql/ws' },
       stateDir: path.join(run, 'state-unsynced'),
       seed: GENESIS_SEED,

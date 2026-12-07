@@ -39,3 +39,22 @@ export const SPECK_PER_DUST = 10n ** 15n;
 export function dust(specks: bigint): number {
   return Number(specks) / 1e15;
 }
+
+/** An included transaction as the indexer holds it: its bytes, its result and paid fee, and the ledger parameters of
+ *  the block before it. */
+export interface IncludedTx extends IndexedTx {
+  raw: Uint8Array;
+  /** The ledger parameters of the block before the one that holds it, hex. */
+  parametersBefore: string;
+}
+
+export async function includedTx(indexerHttp: string, identifier: string): Promise<IncludedTx> {
+  const t = await waitForTx(indexerHttp, { identifier });
+  const d = await gql<{ transactions: { raw: string }[] }>(indexerHttp, 'query($o: TransactionOffset!) { transactions(offset: $o) { raw } }', {
+    o: { identifier },
+  });
+  const p = await gql<{ block: { ledgerParameters: string } }>(indexerHttp, 'query($h: Int!) { block(offset: { height: $h }) { ledgerParameters } }', {
+    h: t.height - 1,
+  });
+  return { ...t, raw: Buffer.from(d.transactions[0]!.raw.replace(/^0x/, ''), 'hex'), parametersBefore: p.block.ledgerParameters.replace(/^0x/, '') };
+}

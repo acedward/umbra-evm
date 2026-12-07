@@ -5,6 +5,12 @@
 // balanceUnboundTransaction → signRecipe → finalizeRecipe, with one difference: only DUST is balanced. The relay adds
 // and proves the DUST that pays the fee and never supplies coins. The DUST spend is proved by the relay's own proof
 // server (the facade's provingServerUrl).
+//
+// The fee the DUST spend declares is max(floor, m × estimate) (fee-policy.ts). The wallet SDK declares the fee of the
+// transaction at the latest block's price, times its `feeBlocksMargin` (an exponent in blocks), plus its
+// `additionalFeeOverhead`; both are read from the facade's one `costParameters` object at each call. The relay keeps
+// the margin at 0 and, for each transaction, sets the overhead to the declared fee minus the estimate. Every fee
+// computation runs inside the server's one-at-a-time queue.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -22,14 +28,21 @@ import { ShieldedWallet } from '@midnightntwrk/wallet-sdk-shielded';
 import { createKeystore, PublicKey, UnshieldedWallet } from '@midnightntwrk/wallet-sdk-unshielded-wallet';
 
 import type { RelayConfig } from './config.ts';
-import type { FeeMargin } from './fee-margin.ts';
+import {
+  declaredFee,
+  dustText,
+  isFeeRefusal,
+  retriesAfter,
+  SubmissionRefused,
+  submitWithFeeFallback,
+  type FeePolicy,
+} from './fee-policy.ts';
 import { errorText, log, redact } from './log.ts';
-import { nodeRefusal, refusalText } from './node-refusal.ts';
+import { nodeRefusal, refusalText, type NodeRefusal } from './node-refusal.ts';
 import { scaleCompactHex } from './scale.ts';
 
 const STATE_FILE = 'wallet-state.json';
 const STATE_FORMAT = 'umbra-evm-relay-wallet-state';
-const SPECK_PER_DUST = 10n ** 15n;
 
 /** A failure the HTTP layer maps to a status code; `message` and `fields` are safe to return to the caller. */
 export class RelayError extends Error {
@@ -90,10 +103,20 @@ function progressOf(w: WalletProgress): Record<string, string | boolean> {
   }
 }
 
-function dustText(specks: bigint): string {
-  const whole = specks / SPECK_PER_DUST;
-  const frac = (specks % SPECK_PER_DUST).toString().padStart(15, '0').replace(/0+$/, '');
-  return frac === '' ? whole.toString() : `${whole}.${frac}`;
+/** The TTL a balancing intent gets: the caller's, when it lies between 15 s and `txTtlMs` from now; otherwise
+ *  `txTtlMs` from now (node 2.1 refuses longer windows, and one within ~10 s is already expired). */
+export function ttlFor(asked: Date | undefined, txTtlMs: number, now = Date.now()): Date {
+  if (asked && asked.getTime() >= now + 15_000 && asked.getTime() <= now + txTtlMs) return asked;
+  return new Date(now + txTtlMs);
+}
+
+type AnyLedgerTransaction = ledger.Transaction<ledger.Signaturish, ledger.Proofish, ledger.Bindingish>;
+
+/** The fee a transaction's DUST spends declare: the sum of their `vFee`. */
+export function declaredFeeOf(tx: AnyLedgerTransaction): bigint {
+  let sum = 0n;
+  for (const intent of tx.intents?.values() ?? []) for (const spend of intent.dustActions?.spends ?? []) sum += spend.vFee;
+  return sum;
 }
 
 function deriveRoleSeeds(seed: Uint8Array) {
@@ -120,7 +143,68 @@ export interface BalanceResult {
   finalized: Uint8Array;
   txHash: string;
   identifiers: string[];
+  /** The TTL of the relay's balancing intent. */
+  ttl: Date;
+  /** The wallet SDK's fee for the transaction with the relay's DUST spend, at the price it was balanced at, no margin. */
   estimatedFeeSpecks: bigint;
+  /** What the relay's DUST spend declares, and pays if the transaction is included: max(floor, ⌈m × estimate⌉). */
+  declaredFeeSpecks: bigint;
+  /** `m`, in thousandths. */
+  multiplierMilli: number;
+}
+
+/** A balanced transaction, from its balancing until it is submitted or its TTL has passed: the proved input it was
+ *  balanced from (to balance it again after a refusal for the fee) and the caller's TTL wish. */
+interface Kept {
+  unbound: Uint8Array;
+  askedTtl: Date | undefined;
+  balance: Omit<BalanceResult, 'finalized'>;
+  timer: NodeJS.Timeout;
+}
+
+/** One submission the node refused for its fee. */
+export interface FeeAttempt {
+  txHash: string;
+  feeMultiplier: number;
+  declaredFeeSpecks: string;
+  node: NodeRefusal;
+}
+
+export interface SubmitResult {
+  txId: string;
+  /** The transaction the node accepted: the one posted, or one balanced again after refusals for the fee. */
+  txHash: string;
+  /** How the relay balanced it, when this relay did. */
+  balance: Omit<BalanceResult, 'finalized'> | undefined;
+  declaredFeeSpecks: bigint;
+  /** The submissions refused for their fee before this one. */
+  feeAttempts: FeeAttempt[];
+}
+
+type Recipe = Awaited<ReturnType<WalletFacade['balanceUnboundTransaction']>>;
+
+/** The fee the recipe's balancing transaction (unproven) declares. */
+function declaredInRecipe(recipe: Recipe): bigint {
+  const part = recipe.balancingTransaction;
+  if (!part) return 0n;
+  return declaredFeeOf(ledger.Transaction.deserialize('signature', 'pre-proof', 'pre-binding', part.serialize()));
+}
+
+function redactedRefusal(r: NodeRefusal): NodeRefusal {
+  return { ...r, message: redact(r.message), ...(r.data === undefined ? {} : { data: redact(r.data) }) };
+}
+
+/** The 502 for a submission the node refused, with its answer and the refusals for the fee before it. */
+function refusedError(error: unknown, node: NodeRefusal | undefined, feeAttempts: FeeAttempt[]): RelayError {
+  const fields: Record<string, unknown> = {};
+  if (node) fields.node = node;
+  if (feeAttempts.length > 0) fields.feeAttempts = feeAttempts;
+  return new RelayError(
+    502,
+    `the node refused the transaction: ${node ? refusalText(node) : errorText(error)}`,
+    undefined,
+    Object.keys(fields).length > 0 ? fields : undefined,
+  );
 }
 
 export class RelayWallet {
@@ -128,15 +212,18 @@ export class RelayWallet {
   #subscription: Rx.Subscription | undefined;
   #saveTimer: NodeJS.Timeout | undefined;
   #progressTimer: NodeJS.Timeout | undefined;
-  #unsubmitted = new Map<string, NodeJS.Timeout>();
+  #kept = new Map<string, Kept>();
+  /** The facade's cost parameters: the same object the dust wallet reads at each fee computation. */
+  readonly #cost: { feeBlocksMargin: number; additionalFeeOverhead: bigint };
   /** Resolves when the last submitted transaction has settled for the next DUST spend; never rejects. */
   #settled: Promise<void> = Promise.resolve();
   readonly startedAt = new Date();
   readonly restoredFromDisk: boolean;
-  /** The fee margin every DUST spend is balanced with. */
-  readonly feeMargin: FeeMargin;
+  readonly feePolicy: FeePolicy;
   syncedAt: Date | undefined;
-  stats = { balanced: 0, submitted: 0, refused: 0, failed: 0 };
+  /** `feeRefusals`: submissions the node refused for their fee; `feeRetries`: transactions balanced again and
+   *  submitted after one; `acceptedAfterFeeRetry`: transactions the node accepted after at least one. */
+  stats = { balanced: 0, submitted: 0, refused: 0, failed: 0, feeRefusals: 0, feeRetries: 0, acceptedAfterFeeRetry: 0 };
 
   private readonly cfg: RelayConfig;
   private readonly facade: WalletFacade;
@@ -149,17 +236,18 @@ export class RelayWallet {
     signSegment: (payload: Uint8Array) => Promise<ledger.Signature>,
     coinPublicKey: string,
     restored: boolean,
-    feeMargin: FeeMargin,
+    cost: { feeBlocksMargin: number; additionalFeeOverhead: bigint },
   ) {
     this.cfg = cfg;
-    this.feeMargin = feeMargin;
+    this.feePolicy = cfg.feePolicy;
+    this.#cost = cost;
     this.facade = facade;
     this.signSegment = signSegment;
     this.coinPublicKey = coinPublicKey;
     this.restoredFromDisk = restored;
   }
 
-  static async open(cfg: RelayConfig, feeMargin: FeeMargin): Promise<RelayWallet> {
+  static async open(cfg: RelayConfig): Promise<RelayWallet> {
     const keys = deriveRoleSeeds(cfg.seed);
     const networkId = cfg.networkId;
     const coinPublicKey = ledger.ZswapSecretKeys.fromSeed(keys[Roles.Zswap]).coinPublicKey;
@@ -168,12 +256,13 @@ export class RelayWallet {
     mkdirSync(cfg.stateDir, { recursive: true, mode: 0o700 });
     const snapshot = readSnapshot(cfg.stateDir, networkId, coinPublicKey);
 
+    const cost = { feeBlocksMargin: 0, additionalFeeOverhead: 0n };
     const configuration = {
       networkId,
       indexerClientConnection: { indexerHttpUrl: cfg.indexerHttpUrl, indexerWsUrl: cfg.indexerWsUrl },
       provingServerUrl: new URL(cfg.proofServerUrl),
       relayURL: new URL(cfg.nodeWsUrl),
-      costParameters: { feeBlocksMargin: feeMargin.blocks },
+      costParameters: cost,
       txHistoryStorage: new NoOpTransactionHistoryStorage(),
     };
 
@@ -217,7 +306,7 @@ export class RelayWallet {
     await facade.start({ shielded: keys[Roles.Zswap], unshielded: keys[Roles.NightExternal], dust: keys[Roles.Dust] });
 
     const signSegment = (payload: Uint8Array) => unshieldedKeystore.signDataAsync(payload);
-    const wallet = new RelayWallet(cfg, facade, signSegment, coinPublicKey, restoredParts.shielded && restoredParts.unshielded && restoredParts.dust, feeMargin);
+    const wallet = new RelayWallet(cfg, facade, signSegment, coinPublicKey, restoredParts.shielded && restoredParts.unshielded && restoredParts.dust, cost);
     wallet.#subscription = facade.state().subscribe({
       next: (s) => {
         wallet.#latest = s;
@@ -402,16 +491,30 @@ export class RelayWallet {
     return Date.now() - started;
   }
 
-  /** Waits until the wallet's DUST covers the fee (the dust view lags the chain by a sync cycle; Passport's
-   *  waitForDustFeeBudget). Gives up at the configured wait or 10 s before the TTL, whichever is first. */
-  async #waitForDust(handle: Parameters<WalletFacade['estimateTransactionFee']>[0], ttl: Date): Promise<bigint> {
+  /** Runs `fn` with the facade's `additionalFeeOverhead` set to `overhead`, and sets it back to 0. */
+  async #withOverhead<T>(overhead: bigint, fn: () => Promise<T>): Promise<T> {
+    this.#cost.additionalFeeOverhead = overhead;
+    try {
+      return await fn();
+    } finally {
+      this.#cost.additionalFeeOverhead = 0n;
+    }
+  }
+
+  /** The estimate (the SDK's fee at the latest block's price, no margin), once the wallet's DUST covers the fee to
+   *  declare at `multiplierMilli` (the dust view lags the chain by a sync cycle; Passport's waitForDustFeeBudget).
+   *  Gives up at the configured wait or 10 s before the TTL, whichever is first. */
+  async #waitForDust(handle: Parameters<WalletFacade['estimateTransactionFee']>[0], ttl: Date, multiplierMilli: number): Promise<bigint> {
     const deadline = Math.min(Date.now() + this.cfg.dustWaitMs, ttl.getTime() - 10_000);
     let waited = false;
     for (;;) {
       try {
-        const fee = await this.facade.estimateTransactionFee(handle, { ttl });
+        const estimate = await this.#withOverhead(0n, () => this.facade.estimateTransactionFee(handle, { ttl }));
+        // The same estimate with the overhead of the fee to declare fails while the DUST cannot cover that fee.
+        const overhead = declaredFee(this.feePolicy, estimate, multiplierMilli) - estimate;
+        await this.#withOverhead(overhead, () => this.facade.estimateTransactionFee(handle, { ttl }));
         if (waited) log('info', 'enough DUST for the fee now');
-        return fee;
+        return estimate;
       } catch (e) {
         if (!/insufficient funds|could not balance dust/i.test(errorText(e))) {
           throw new RelayError(422, `the fee cannot be estimated: ${errorText(e)}`);
@@ -424,21 +527,57 @@ export class RelayWallet {
     }
   }
 
-  /** Balances DUST only, signs, proves the DUST spend and binds. Nothing is spent unless this returns: every failure
-   *  after balancing gives the reservation back. */
-  async balance(bytes: Uint8Array, ttl: Date): Promise<BalanceResult> {
+  /**
+   * Balances DUST only at multiplier `multiplierMilli` (the policy's start by default), signs, proves the DUST spend
+   * and binds. Nothing is spent unless this returns: every failure after balancing gives the reservation back. The
+   * proved input is kept until the transaction is submitted or its TTL has passed.
+   */
+  async balance(bytes: Uint8Array, askedTtl: Date | undefined, multiplierMilli = this.feePolicy.startMilli): Promise<BalanceResult> {
     parseTransaction(bytes, 'Unbound');
     this.#requireSynced();
+    const ttl = ttlFor(askedTtl, this.cfg.txTtlMs);
     // No facade.validateTransaction here: it checks against a ledger state built from the ledger parameters alone,
     // with no contracts in it, so it refuses every contract call ("call to non-existant contract"). The node is the
     // judge; a refused transaction pays no fee, and its DUST is released below.
     const handle = this.facade.adoptTransaction(bytes, 'Unbound');
-    const estimatedFeeSpecks = await this.#waitForDust(handle, ttl);
-    let recipe: Awaited<ReturnType<WalletFacade['balanceUnboundTransaction']>>;
-    try {
-      recipe = await this.facade.balanceUnboundTransaction(handle, { ttl, tokenKindsToBalance: ['dust'] });
-    } catch (e) {
-      throw new RelayError(422, `the transaction cannot be balanced: ${errorText(e)}`);
+    let estimate = await this.#waitForDust(handle, ttl, multiplierMilli);
+    // The estimate and the balance each price at the indexer's latest block. If a block with another price came in
+    // between, the recipe declares max(floor, m × the old estimate) plus the change; it is balanced again (before any
+    // proof) at the new price, at most twice.
+    let recipe: Recipe;
+    for (let attempt = 1; ; attempt++) {
+      const overhead = declaredFee(this.feePolicy, estimate, multiplierMilli) - estimate;
+      try {
+        recipe = await this.#withOverhead(overhead, () => this.facade.balanceUnboundTransaction(handle, { ttl, tokenKindsToBalance: ['dust'] }));
+      } catch (e) {
+        throw new RelayError(422, `the transaction cannot be balanced: ${errorText(e)}`);
+      }
+      let declared: bigint;
+      try {
+        declared = declaredInRecipe(recipe);
+      } catch (e) {
+        await this.facade.revert(recipe, 'relay: balancing did not complete').catch((r) =>
+          log('warn', 'revert after a failed balancing failed', { error: errorText(r) }));
+        throw new RelayError(502, `the balanced transaction cannot be read: ${errorText(e)}`);
+      }
+      const priced = declared - overhead;
+      if (declared === declaredFee(this.feePolicy, priced, multiplierMilli)) {
+        estimate = priced;
+        break;
+      }
+      if (attempt === 3) {
+        log('warn', 'the fee price kept moving while balancing; declaring the last balance', {
+          estimatedFeeSpecks: priced,
+          declaredFeeSpecks: declared,
+          feeMultiplier: multiplierMilli / 1000,
+        });
+        estimate = priced;
+        break;
+      }
+      log('info', 'the fee price moved while balancing; balancing again', { estimatedFeeSpecks: estimate, pricedFeeSpecks: priced });
+      await this.facade.revert(recipe, 'relay: balanced again at the latest price').catch((r) =>
+        log('warn', 'revert after a failed balancing failed', { error: errorText(r) }));
+      estimate = priced;
     }
     let signed: Awaited<ReturnType<WalletFacade['signRecipe']>>;
     try {
@@ -458,11 +597,18 @@ export class RelayWallet {
     try {
       const out = finalized.serialize();
       const tx = parseTransaction(out, 'Finalized');
-      const txHash = tx.transactionHash();
-      const identifiers = tx.identifiers();
+      const result: BalanceResult = {
+        finalized: out,
+        txHash: tx.transactionHash(),
+        identifiers: tx.identifiers(),
+        ttl,
+        estimatedFeeSpecks: estimate,
+        declaredFeeSpecks: declaredFeeOf(tx),
+        multiplierMilli,
+      };
       this.stats.balanced++;
-      this.#scheduleRevert(txHash, finalized, ttl);
-      return { finalized: out, txHash, identifiers, estimatedFeeSpecks };
+      this.#keep(bytes, askedTtl, result, finalized);
+      return result;
     } catch (e) {
       await this.facade.revertTransaction(finalized, 'relay: balancing did not complete').catch((r) =>
         log('warn', 'revert after a failed balancing failed', { error: errorText(r) }));
@@ -471,51 +617,106 @@ export class RelayWallet {
     }
   }
 
-  /** A balanced transaction that is never submitted through the relay keeps its DUST reserved; once its TTL has passed
-   *  it can no longer be included, so the reservation is given back. */
-  #scheduleRevert(txHash: string, finalized: Parameters<WalletFacade['revertTransaction']>[0], ttl: Date): void {
-    const ms = Math.max(0, ttl.getTime() - Date.now()) + 30_000;
+  /** Keeps a balanced transaction's input until it is submitted. One that is never submitted through the relay keeps
+   *  its DUST reserved; once its TTL has passed it can no longer be included, so the reservation is given back. */
+  #keep(unbound: Uint8Array, askedTtl: Date | undefined, result: BalanceResult, finalized: Parameters<WalletFacade['revertTransaction']>[0]): void {
+    const { finalized: _bytes, ...balance } = result;
+    const txHash = result.txHash;
+    const ms = Math.max(0, result.ttl.getTime() - Date.now()) + 30_000;
     const timer = setTimeout(() => {
-      this.#unsubmitted.delete(txHash);
+      this.#kept.delete(txHash);
       this.facade.revertTransaction(finalized, 'relay: balanced but not submitted before its TTL').then(
         () => log('info', 'released the DUST of a balanced transaction that was not submitted', { txHash }),
         (e) => log('warn', 'could not release an unsubmitted transaction', { txHash, error: errorText(e) }),
       );
     }, ms);
     timer.unref();
-    this.#unsubmitted.set(txHash, timer);
+    this.#kept.set(txHash, { unbound, askedTtl, balance, timer });
   }
 
-  async submit(bytes: Uint8Array): Promise<string> {
-    const tx = parseTransaction(bytes, 'Finalized');
+  /** Takes a kept transaction out (it is being submitted): its release timer stops. */
+  #take(txHash: string): Kept | undefined {
+    const kept = this.#kept.get(txHash);
+    if (kept) {
+      clearTimeout(kept.timer);
+      this.#kept.delete(txHash);
+    }
+    return kept;
+  }
+
+  /**
+   * Submits a finalized transaction. If the node refuses it for its fee and this relay balanced it, the same proved
+   * input is balanced again at the next multiplier (doubled, up to the cap; at most three times) and submitted; the
+   * user's proofs are not made again. Any other refusal is answered at once.
+   */
+  async submit(bytes: Uint8Array, rid?: string): Promise<SubmitResult> {
+    const posted = parseTransaction(bytes, 'Finalized');
     this.#requireSynced();
-    const txHash = tx.transactionHash();
-    const handle = this.facade.adoptTransaction(bytes, 'Finalized');
-    const timer = this.#unsubmitted.get(txHash);
+    const kept = this.#take(posted.transactionHash());
+    interface Candidate {
+      tx: AnyLedgerTransaction;
+      bytes: Uint8Array;
+      txHash: string;
+      balance: Kept['balance'] | undefined;
+    }
+    const declaredOf = (c: Candidate) => c.balance?.declaredFeeSpecks ?? declaredFeeOf(c.tx);
+    const attemptOf = (r: { tx: Candidate; error: unknown }): FeeAttempt => ({
+      txHash: r.tx.txHash,
+      feeMultiplier: (r.tx.balance?.multiplierMilli ?? 0) / 1000,
+      declaredFeeSpecks: declaredOf(r.tx).toString(),
+      node: redactedRefusal(nodeRefusal(r.error)!),
+    });
     try {
-      const id = await this.facade.submitTransaction(handle);
-      if (timer) {
-        clearTimeout(timer);
-        this.#unsubmitted.delete(txHash);
-      }
+      const r = await submitWithFeeFallback<Candidate>({
+        first: { tx: posted, bytes, txHash: posted.transactionHash(), balance: kept?.balance },
+        retries: kept ? retriesAfter(this.feePolicy, kept.balance.multiplierMilli) : [],
+        // The facade gives the DUST back itself when the failure proves that no block holds the transaction (the node
+        // refused it, or it was never sent); otherwise the DUST stays booked until sync or the TTL settles it.
+        submit: (c) => this.facade.submitTransaction(this.facade.adoptTransaction(c.bytes, 'Finalized')),
+        isFeeRefusal: (e, c) => isFeeRefusal(nodeRefusal(e), c.tx),
+        onFeeRefusal: (c, e, retriesLeft) => {
+          this.stats.feeRefusals++;
+          log('warn', 'refused for its fee', {
+            rid,
+            txHash: c.txHash,
+            feeMultiplier: c.balance ? c.balance.multiplierMilli / 1000 : null,
+            declaredFeeSpecks: declaredOf(c),
+            node: refusalText(redactedRefusal(nodeRefusal(e)!)),
+            retriesLeft,
+          });
+        },
+        rebalance: async (multiplierMilli) => {
+          this.stats.feeRetries++;
+          await this.settled();
+          const b = await this.balance(kept!.unbound, kept!.askedTtl, multiplierMilli);
+          this.#take(b.txHash);
+          const { finalized: _bytes, ...balance } = b;
+          log('info', 'balanced again for the fee', {
+            rid,
+            txHash: b.txHash,
+            feeMultiplier: multiplierMilli / 1000,
+            estimatedFeeSpecks: b.estimatedFeeSpecks,
+            declaredFeeSpecks: b.declaredFeeSpecks,
+          });
+          return { tx: parseTransaction(b.finalized, 'Finalized'), bytes: b.finalized, txHash: b.txHash, balance };
+        },
+      });
       this.stats.submitted++;
-      this.#settled = this.#settleAfter(id);
-      return id;
-    } catch (e) {
-      // The facade gives the DUST back itself when the failure proves that no block holds the transaction (the node
-      // refused it, or it was never sent); otherwise the DUST stays booked until sync or the TTL settles it.
-      if (timer) {
-        clearTimeout(timer);
-        this.#unsubmitted.delete(txHash);
-      }
-      const refusal = nodeRefusal(e);
-      if (!refusal) throw new RelayError(502, `the node refused the transaction: ${errorText(e)}`);
-      const node = {
-        ...refusal,
-        message: redact(refusal.message),
-        ...(refusal.data === undefined ? {} : { data: redact(refusal.data) }),
+      if (r.refusedForFee.length > 0) this.stats.acceptedAfterFeeRetry++;
+      this.#settled = this.#settleAfter(r.txId);
+      return {
+        txId: r.txId,
+        txHash: r.accepted.txHash,
+        balance: r.accepted.balance,
+        declaredFeeSpecks: declaredOf(r.accepted),
+        feeAttempts: r.refusedForFee.map(attemptOf),
       };
-      throw new RelayError(502, `the node refused the transaction: ${refusalText(node)}`, undefined, { node });
+    } catch (e) {
+      if (!(e instanceof SubmissionRefused)) throw e;
+      const found = nodeRefusal(e.refusal);
+      const attempts = (e.refusedForFee as { tx: Candidate; error: unknown }[]).map(attemptOf);
+      if (attempts.length > 1) log('warn', 'refused for its fee at every multiplier', { rid, attempts: attempts.length });
+      throw refusedError(e.refusal, found && redactedRefusal(found), attempts);
     }
   }
 

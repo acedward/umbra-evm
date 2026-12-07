@@ -1,5 +1,6 @@
 // A CftToken deploy and register from cft-client (midnight-js 5.0.1, ledger-v9 1.0.2, Compact 0.36.1, the user's proof
-// server 9.0.2), balanced and submitted by the relay: both are accepted. Needs the localnet and cft-client's build.
+// server 9.0.2), balanced and submitted by the relay: both are accepted, and each DUST spend declares the default
+// policy's fee, max(20 DUST, 1.8 × estimate). Needs the localnet and cft-client's build.
 
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -8,7 +9,8 @@ import { after, before, describe, it } from 'node:test';
 
 import { bundleDriver, runDriver } from './helpers/driver.ts';
 import { GENESIS_SEED, localnet } from './helpers/env.ts';
-import { dust, waitForTx } from './helpers/indexer.ts';
+import { DEFAULT_FLOOR_SPECKS, declaredIn, expectedFee } from './helpers/fees.ts';
+import { dust, includedTx } from './helpers/indexer.ts';
 import { startRelay, workDir, type RelayProcess } from './helpers/relay-process.ts';
 
 const env = localnet();
@@ -84,9 +86,29 @@ describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the
     assert.equal(r.transactions.length, 2);
     const indexed = [];
     for (const t of r.transactions) {
-      const x = await waitForTx(env!.indexerHttp, { identifier: t.txId });
+      const x = await includedTx(env!.indexerHttp, t.txId);
       assert.equal(x.status, 'SUCCESS');
-      indexed.push({ ...t, feeDust: dust(x.feeSpecks), height: x.height });
+      assert.equal(x.hash, t.txHash, 'the transaction balanced is the one included');
+      const balanced = relay.lines.filter((l) => l.msg === 'balanced' && l.txHash === t.txHash);
+      assert.equal(balanced.length, 1, `one balance of ${t.txHash}`);
+      const b = balanced[0]!;
+      assert.equal(b.feeMultiplier, 1.8);
+      const estimate = BigInt(String(b.estimatedFeeSpecks));
+      const declared = BigInt(String(b.declaredFeeSpecks));
+      assert.equal(declared, expectedFee(DEFAULT_FLOOR_SPECKS, 1_800, estimate));
+      assert.equal(declaredIn(x.raw), declared, 'the DUST spend on chain declares what the relay logged');
+      assert.ok(x.feeSpecks <= declared, 'the fee paid is at most the fee declared');
+      const submitted = relay.lines.filter((l) => l.msg === 'submitted' && l.txHash === t.txHash);
+      assert.equal(submitted.length, 1);
+      assert.equal(submitted[0]!.feeRetries, 0);
+      indexed.push({
+        ...t,
+        feeDust: dust(x.feeSpecks),
+        estimatedFeeDust: dust(estimate),
+        declaredFeeDust: dust(declared),
+        floorApplies: declared === DEFAULT_FLOOR_SPECKS,
+        height: x.height,
+      });
     }
     results.indexed = indexed;
   });

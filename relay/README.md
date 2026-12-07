@@ -16,13 +16,15 @@ All bodies are JSON. A transaction is hex-encoded bytes.
 
 | Route | Request | Answer |
 |---|---|---|
-| `POST /balance` | `{ "tx": <proved, unbound transaction>, "ttl"?: <ISO time> }` | `{ "tx": <finalized transaction>, "txHash", "identifiers", "estimatedFeeSpecks", "ttl" }` |
-| `POST /submit` | `{ "tx": <finalized transaction> }` | `{ "txId" }` |
-| `POST /relay` | as `/balance` | `{ "txId", "txHash", "identifiers", "estimatedFeeSpecks", "ttl", "balanceMs", "totalMs" }` |
-| `GET /status` | none | Sync state and each wallet's sync position (`progress`), addresses, NIGHT, DUST and shielded balances, coin counts, relay counters, the fee margin and indexer request counts. It never returns keys. |
+| `POST /balance` | `{ "tx": <proved, unbound transaction>, "ttl"?: <ISO time> }` | `{ "tx": <finalized transaction>, "txHash", "identifiers", "estimatedFeeSpecks", "declaredFeeSpecks", "feeMultiplier", "ttl" }` |
+| `POST /submit` | `{ "tx": <finalized transaction> }` | `{ "txId", "txHash", "declaredFeeSpecks", "feeRetries" }`, and for a transaction this relay balanced also `"identifiers", "ttl", "estimatedFeeSpecks", "feeMultiplier"`; after refusals for the fee also `"feeAttempts"` |
+| `POST /relay` | as `/balance` | as `/submit`, plus `"balanceMs", "totalMs"` |
+| `GET /status` | none | Sync state and each wallet's sync position (`progress`), addresses, NIGHT, DUST and shielded balances, coin counts, relay counters (with the fee retries), the fee policy (`feePolicy`) and indexer request counts. It never returns keys. |
 
 - `/balance`, `/submit` and `/relay` take one transaction at a time, in arrival order. `/submit` and `/relay` answer
   after the node includes the transaction, which takes 15 to 20 seconds on a 6-second-block network.
+- Fees: see [Fees](#fees). The `txId` and `txHash` of a `/submit` or `/relay` answer are those of the transaction the
+  node accepted, which differs from the one posted when the relay balanced it again after a refusal for the fee.
 - After the relay submits a transaction, the next balancing waits until the indexer has a later block and the
   wallet's DUST roots equal that block's (at most 20 seconds). The wallet SDK proves a DUST spend with the wallet's
   current DUST trees but dates it with the indexer's latest block. Balanced while the relay's own previous
@@ -42,7 +44,8 @@ All bodies are JSON. A transaction is hex-encoded bytes.
   - `502`: the node refused the transaction. When the node said why, the answer's `node` field holds its answer: the
     JSON-RPC error's `code` (1010 for an invalid transaction), `message` and `data` (for example
     `Custom error: 104`), or `kind` and `message` for a refusal on the transaction's status stream. `error` repeats
-    the code and message.
+    the code and message. After refusals for the fee, `feeAttempts` lists each refused submission (`txHash`,
+    `feeMultiplier`, `declaredFeeSpecks`, `node`).
   - `503`: the wallet is not synced, or its DUST is still pending. The answer includes `Retry-After`.
 
 `page/src/relay-provider.ts` implements midnight-js's `walletProvider.balanceTx` and `midnightProvider.submitTx`
@@ -70,17 +73,13 @@ Environment variables:
 | `RELAY_CORS_ORIGINS` | none | Comma-separated page origins that may call the relay from a browser, for example `http://localhost:5173` |
 | `RELAY_TX_TTL_MS` | `60000` | The longest TTL of a DUST spend |
 | `RELAY_DUST_WAIT_MS` | `30000` | How long a request waits for pending DUST before it gets 503 |
-| `RELAY_FEE_BLOCKS_MARGIN` | from the ledger | A fixed fee margin in blocks, from 0 to 20. The relay refuses a larger value. |
+| `RELAY_FEE_FLOOR_DUST` | `20` | The least fee a DUST spend declares, in DUST (0 or more, up to 15 decimals) |
+| `RELAY_FEE_MULTIPLIER` | `1.8` | `m` of the first balance: the fee declared is `max(floor, m × estimate)`. Above 0 and at most the cap, up to 3 decimals. A value below 1 makes the first submission short of the fee, which tests use to exercise the fallback. |
+| `RELAY_FEE_MULTIPLIER_CAP` | `10` | The largest `m` a fallback reaches; above 0 and at most 10 |
 | `RELAY_MAX_BODY_BYTES` | `8388608` | The largest request body |
 | `RELAY_SAVE_INTERVAL_MS` | `60000` | How often the wallet state is saved |
 
-A DUST spend declares the transaction's fee at the price after `n` blocks of the largest price rise the ledger allows
-per block (the facade's `feeBlocksMargin`), and it pays all that it declares. At start-up the relay reads that rise
-from the ledger parameters of the indexer's latest block and takes the most blocks that keep the declared fee within
-1.8 times the current fee, at most 20: on Preprod, where the price can rise about 4.6 % a block, 13 blocks, about
-1.79 times the fee. `RELAY_FEE_BLOCKS_MARGIN` fixes `n` instead. If the relay cannot read the rise, it logs why and
-exits with code 3; a configuration it refuses exits with code 2. `/status` reports the margin in use (`feeMargin`:
-`blocks`, `factor`, `maxPriceAdjustment` and `source`).
+The relay checks every setting at start and exits with code 2, naming the setting, when it refuses one.
 
 Until the wallet is synced, the relay logs each wallet's sync position once a minute (`sync progress`). A first sync
 on a public network streams every shielded and DUST ledger event from the network's start, which can take hours. The
@@ -93,6 +92,34 @@ The logs are JSON lines on stdout. They never contain the mnemonic, a key, the t
 URL. An endpoint is logged by its scheme, host and port only. `/status` counts the indexer requests (HTTP requests,
 WebSocket connections and messages), whatever the URLs' query. `RELAY_STATE_DIR/wallet-state.json` (mode 600) holds the three wallets'
 synced state and no key material. On restart, the relay resumes from that file.
+
+## Fees
+
+A DUST spend pays all the fee it declares. The relay declares `max(floor, m × estimate)`, where `estimate` is the
+wallet SDK's fee for the transaction with the relay's DUST spend, at the price of the indexer's latest block, with no
+margin, and `m` starts at `RELAY_FEE_MULTIPLIER`. With the defaults: 20 DUST, or 1.8 times the estimate when that is
+more. The wallet SDK prices the transaction with its proofs erased, so a transaction whose proofs are a large part of
+its size gets less than `m` times its real fee.
+
+If the node refuses a submission for its fee, the relay balances the same proved input again with `m` doubled, up to
+`RELAY_FEE_MULTIPLIER_CAP`, and submits that, inside the same `/submit` or `/relay` request: 1.8, 3.6, 7.2, then 10,
+at most three retries. The user's proofs are not made again; only the relay's DUST spend is proved again. A refusal is
+for the fee when the node's transaction pool answers JSON-RPC 1010 with `Custom error: 138` (the ledger's balance
+check) and no token other than DUST is overspent in the transaction. Every other refusal is answered at once with
+502. The relay can balance again only a transaction it balanced itself and still holds: from `/balance` until it is
+submitted or its DUST is released after the TTL, in the running process.
+
+The wallet SDK declares its estimate times a margin in blocks (`feeBlocksMargin`) plus a fixed overhead
+(`additionalFeeOverhead`), both read from the facade's configuration at each fee computation. The relay keeps the
+margin at 0 and sets the overhead for each transaction to the fee it declares minus the estimate. It reads the
+declared fee back from the balanced (not yet proved) transaction; if the price changed between the estimate and the
+balance, it balances again at the new price, at most twice.
+
+The log shows each step: `balanced` (`estimatedFeeSpecks`, `declaredFeeSpecks`, `feeMultiplier`), `refused for its
+fee` (the multiplier, the declared fee, the node's answer, the retries left), `balanced again for the fee`, and
+`submitted` (`feeRetries`). `/status` counts `feeRefusals` (submissions refused for their fee), `feeRetries`
+(transactions balanced again and submitted) and `acceptedAfterFeeRetry`, and reports the policy (`feePolicy`: `floorDust`,
+`multiplier`, `multiplierCap`, `steps`).
 
 ## Run
 
@@ -109,7 +136,8 @@ RELAY_PROOF_SERVER=… RELAY_STATE_DIR=… RELAY_PORT=… RELAY_CORS_ORIGINS=…
 `npm test` runs every `test/*.test.ts`, one file at a time, because the localnet suites share the genesis wallet.
 
 - `test/offline.test.ts` needs no network. It covers loopback-only binding, the mnemonic forms, the env file,
-  redaction, origins, the fee margin and the node's refusal in a 502 answer.
+  redaction, origins, the fee policy and its settings, which refusals are for the fee, the fallback's steps, and the
+  node's refusal in a 502 answer.
 - The other suites need the localnet in `test/localnet/` (see its README) with its two proof servers, the relay's and
   the user's. Give them the ports through `AA00083_RUN_ENV=<path to run.env>`. Inside a container on the compose
   network, use `TEST_NODE_URL`, `TEST_INDEXER_HTTP`, `TEST_INDEXER_WS`, `TEST_RELAY_PROOF_SERVER` and
@@ -117,6 +145,10 @@ RELAY_PROOF_SERVER=… RELAY_STATE_DIR=… RELAY_PORT=… RELAY_CORS_ORIGINS=…
   - `relay.test.ts`: the four relay scenarios (accepted, refused bytes, two at once, the token), `/status`, CORS,
     the state on disk, an unsynced wallet, the node's refusal in a 502 answer, and the logs. It deploys and calls a
     counter (`test/fixtures/counter.compact`, compiled with Compact 0.36.1 into `TEST_FIXTURES_DIR`).
+  - `fee-policy.test.ts`: the fee declared with the default policy, read from the DUST spend; the fallback (a relay
+    started with floor 0 and `m` 0.5: the first submissions are refused for their fee, a later step is accepted, and a
+    midnight-js call through the page's providers gets the accepted transaction's id and result); a refusal for
+    another reason answered at once.
   - `passport-account.test.ts`: deploys a Passport account (15 transactions) through the relay, with the user's
     proof server. It needs Passport built from `passport-port/` in `TEST_PASSPORT_DIR`.
   - `proof-server-browser.test.ts`: a page at `http://localhost:<port>` in headless Chromium sends midnight-js's
@@ -136,9 +168,9 @@ synced relay, it deploys one Passport account from a fresh software key (`test/p
 - The indexer reports all 15 transactions as accepted.
 - The account has exactly one device (the key's address) and its maintenance authority is retired.
 - The relay wallet's DUST fell by the fees its DUST spends declared (`vFee` of each `DustSpendProcessed` event the
-  indexer reports for the 15 transactions), allowing for the DUST its NIGHT generated meanwhile. The wallet declares
-  a fee with the relay's fee margin above the transaction's fee, and the spend pays what it declares; the indexer's
-  `fee` of each transaction is reported beside it.
+  indexer reports for the 15 transactions), allowing for the DUST its NIGHT generated meanwhile. The relay declares
+  `max(floor, m × estimate)` (see [Fees](#fees)), and the spend pays what it declares; the indexer's `fee` of each
+  transaction is reported beside it.
 - A read of the account with the same key, from a new process (`test/passport/read-account.ts`), finds that device.
 
 `test/preprod/contract-calls.ts`, also outside `npm test`, deploys the counter fixture and calls `increment`, then

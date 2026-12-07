@@ -1,8 +1,10 @@
 // The relay's HTTP interface:
 //   POST /balance  {"tx": hex of a proved, unbound transaction, "ttl"?: ISO time}  → {"tx": hex of the finalized one, …}
-//   POST /submit   {"tx": hex of a finalized transaction}                          → {"txId": …}
+//   POST /submit   {"tx": hex of a finalized transaction}                          → {"txId": …, "txHash": …, …}
 //   POST /relay    {"tx": hex of a proved, unbound transaction, "ttl"?: ISO time}  → {"txId": …, …}
 //   GET  /status   the wallet's addresses, balances and sync state, and the indexer request count; never a key.
+// A submission the node refuses for its fee is balanced again and resubmitted inside the same request (wallet.ts); the
+// answer names the transaction the node accepted.
 // One transaction at a time: every POST runs inside one queue. A request whose Origin is not configured is refused
 // (a browser on another site could otherwise post a "simple" request without a preflight); POSTs must be JSON.
 
@@ -10,9 +12,10 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import type { RelayConfig } from './config.ts';
+import { policyStatus } from './fee-policy.ts';
 import { indexerCounts } from './indexer-counter.ts';
 import { errorText, log } from './log.ts';
-import { RelayError, type RelayWallet } from './wallet.ts';
+import { RelayError, type BalanceResult, type RelayWallet, type SubmitResult } from './wallet.ts';
 
 /** Promise-chain mutex: the relay balances one transaction at a time. */
 class SerialQueue {
@@ -91,18 +94,32 @@ export interface RelayServer {
   close(): Promise<void>;
 }
 
+/** What an answer says of a balance: the fee estimate, the fee declared and the multiplier. */
+function feeFields(b: Omit<BalanceResult, 'finalized'>) {
+  return {
+    estimatedFeeSpecks: b.estimatedFeeSpecks.toString(),
+    declaredFeeSpecks: b.declaredFeeSpecks.toString(),
+    feeMultiplier: b.multiplierMilli / 1000,
+  };
+}
+
+/** The answer to a submission: the accepted transaction, how it was balanced (when this relay balanced it) and the
+ *  submissions refused for their fee before it. */
+function submitAnswer(r: SubmitResult) {
+  return {
+    txId: r.txId,
+    txHash: r.txHash,
+    ...(r.balance ? { identifiers: r.balance.identifiers, ttl: r.balance.ttl.toISOString(), ...feeFields(r.balance) } : {}),
+    declaredFeeSpecks: r.declaredFeeSpecks.toString(),
+    feeRetries: r.feeAttempts.length,
+    ...(r.feeAttempts.length > 0 ? { feeAttempts: r.feeAttempts } : {}),
+  };
+}
+
 export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<RelayServer> {
   const queue = new SerialQueue();
   const tokenDigest = cfg.token === undefined ? undefined : digest(cfg.token);
   let nextRequest = 1;
-
-  /** The TTL the balancing intent gets: the caller's, when it lies between 15 s and the configured TTL from now;
-   *  otherwise the configured TTL (node 2.1.0 refuses longer windows, and one within ~10 s is already expired). */
-  const ttlFor = (asked: Date | undefined): Date => {
-    const now = Date.now();
-    if (asked && asked.getTime() >= now + 15_000 && asked.getTime() <= now + cfg.txTtlMs) return asked;
-    return new Date(now + cfg.txTtlMs);
-  };
 
   const handle = async (req: IncomingMessage, res: ServerResponse, rid: string): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://relay.invalid');
@@ -134,7 +151,7 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
       return send(res, 200, {
         ...wallet.status(),
         relay: { ...wallet.stats, queue: queue.length, proofServer: 'own (configured)', tokenRequired: !!tokenDigest },
-        feeMargin: wallet.feeMargin,
+        feePolicy: policyStatus(wallet.feePolicy),
         indexerRequests: { ...indexerCounts },
       });
     }
@@ -152,21 +169,20 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
       const startedAt = Date.now();
       log('info', 'start', { rid, route: url.pathname, bytes: bytes.length, queuedMs: startedAt - queuedAt });
       if (route === 'POST /submit') {
-        const txId = await wallet.submit(bytes);
-        log('info', 'submitted', { rid, txId, ms: Date.now() - startedAt });
-        return { txId };
+        const r = await wallet.submit(bytes, rid);
+        log('info', 'submitted', { rid, txId: r.txId, txHash: r.txHash, feeMultiplier: r.balance ? r.balance.multiplierMilli / 1000 : null, declaredFeeSpecks: r.declaredFeeSpecks, feeRetries: r.feeAttempts.length, ms: Date.now() - startedAt });
+        return submitAnswer(r);
       }
       // The previous transaction's block settles first; the TTL counts from after that wait.
       const settleWaitMs = await wallet.settled();
-      const ttl = ttlFor(asked);
-      const b = await wallet.balance(bytes, ttl);
+      const b = await wallet.balance(bytes, asked);
       const balanceMs = Date.now() - startedAt;
       log('info', 'balanced', {
         rid,
         txHash: b.txHash,
-        estimatedFeeSpecks: b.estimatedFeeSpecks,
-        ttl: ttl.toISOString(),
-        ttlLeftMs: ttl.getTime() - Date.now(),
+        ...feeFields(b),
+        ttl: b.ttl.toISOString(),
+        ttlLeftMs: b.ttl.getTime() - Date.now(),
         ms: balanceMs,
         settleWaitMs,
       });
@@ -175,21 +191,14 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
           tx: bytesToHex(b.finalized),
           txHash: b.txHash,
           identifiers: b.identifiers,
-          estimatedFeeSpecks: b.estimatedFeeSpecks.toString(),
-          ttl: ttl.toISOString(),
+          ...feeFields(b),
+          ttl: b.ttl.toISOString(),
         };
       }
-      const txId = await wallet.submit(b.finalized);
-      log('info', 'submitted', { rid, txId, ms: Date.now() - startedAt, ttlLeftMs: ttl.getTime() - Date.now() });
-      return {
-        txId,
-        txHash: b.txHash,
-        identifiers: b.identifiers,
-        estimatedFeeSpecks: b.estimatedFeeSpecks.toString(),
-        ttl: ttl.toISOString(),
-        balanceMs,
-        totalMs: Date.now() - startedAt,
-      };
+      const r = await wallet.submit(b.finalized, rid);
+      const ttl = r.balance?.ttl ?? b.ttl;
+      log('info', 'submitted', { rid, txId: r.txId, txHash: r.txHash, feeMultiplier: r.balance ? r.balance.multiplierMilli / 1000 : null, declaredFeeSpecks: r.declaredFeeSpecks, feeRetries: r.feeAttempts.length, ms: Date.now() - startedAt, ttlLeftMs: ttl.getTime() - Date.now() });
+      return { ...submitAnswer(r), balanceMs, totalMs: Date.now() - startedAt };
     });
     send(res, 200, result);
   };

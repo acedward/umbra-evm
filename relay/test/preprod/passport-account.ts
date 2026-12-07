@@ -143,7 +143,7 @@ const before0 = await relayIdle(10_000);
 await delay(30_000);
 const before = await relayIdle(10_000);
 const atCap = before.balances.dustSpecks === before0.balances.dustSpecks;
-results.relayBefore = { at: before.at, dustSpecks: before.balances.dustSpecks, dustSpecks30sEarlier: before0.balances.dustSpecks, atCap, coins: before.coins, relay: before.relay, feeMargin: before.feeMargin ?? null, indexerRequests: before.indexerRequests };
+results.relayBefore = { at: before.at, dustSpecks: before.balances.dustSpecks, dustSpecks30sEarlier: before0.balances.dustSpecks, atCap, coins: before.coins, relay: before.relay, feePolicy: before.feePolicy ?? null, indexerRequests: before.indexerRequests };
 say(`relay before: ${before.balances.dust} DUST (${atCap ? 'at its cap' : 'still growing'}), ${before.coins.dustAvailable} DUST coins`);
 
 // Deploy.
@@ -197,7 +197,7 @@ const check2 =
   deploy.onChain.deviceCount === '1' && deploy.onChain.deviceEntryAtCounter0 === true && deploy.onChain.authority.committee === 0;
 
 // 3. The relay's DUST fell by the fees its spends declared. A DUST spend pays the fee it declares (`vFee`), which the
-// wallet sets with a margin above the transaction's fee, so the indexer's `fee` is the lower figure. A DUST coin
+// relay sets to max(floor, m × the wallet SDK's estimate), so the indexer's `fee` is the lower figure. A DUST coin
 // generates linearly from its NIGHT while it is below its cap, so the drop at `after` is the declared fees less what
 // was generated meanwhile: since the first spend when the wallet sat at its cap, else since the `before` reading. The
 // rate is measured over the next minute, when nothing is spent. The tolerance allows 15 s of that rate (a spend is
@@ -247,8 +247,8 @@ results.dust = {
   regeneratedSinceFirstSpendDust: regenerated,
   impliedSpendDust: implied,
   declaredFeesDust: dust(declaredSpecks),
-  // Each transaction's declared fee beside the indexer's `fee`, and their ratio: about the margin's factor while the
-  // fee price holds between balancing and inclusion, lower if it rose, higher if it fell.
+  // Each transaction's declared fee beside the indexer's `fee`, and their ratio: the floor over the fee, or about `m`
+  // while the fee price holds between balancing and inclusion (lower if it rose, higher if it fell).
   declaredPerTransaction: declared.map((d) => ({
     ...d,
     vFeeDust: dust(d.vFeeSpecks),
@@ -256,7 +256,7 @@ results.dust = {
     declaredOverIndexerFee: dust(d.vFeeSpecks) / dust(d.indexerFeeSpecks),
   })),
   indexerFeesDust: dust(feeSpecks),
-  feeMargin: before.feeMargin ?? null,
+  feePolicy: before.feePolicy ?? null,
   toleranceDust: tolerance,
   relayCountersBefore: before.relay,
   relayCountersAfter: after.relay,

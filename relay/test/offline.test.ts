@@ -1,21 +1,31 @@
 // Relay tests that need no chain: the configuration rules (loopback only, secrets, origins), the log redaction, the
-// decoding of the DUST roots the indexer reports, and the fee margin.
+// decoding of the DUST roots the indexer reports, the fee policy and its settings, the refusal for the fee and the
+// fallback, and the node's answer to a refused transaction.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { LedgerParameters } from '@midnightntwrk/ledger-v9';
 import { ScaleBigInt } from '@midnightntwrk/wallet-sdk-address-format';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 
 import { ConfigError, loadConfig, loopbackHost, parseEnvFile, parseOrigin, seedFromSecret } from '../src/config.ts';
-import { FEE_BLOCKS_MARGIN_MAX, feeMargin, readMaxPriceAdjustment } from '../src/fee-margin.ts';
+import {
+  declaredFee,
+  DEFAULT_FEE_POLICY,
+  feeSteps,
+  isFeeRefusal,
+  MAX_FEE_RETRIES,
+  OVERSPEND_CUSTOM_ERROR,
+  policyStatus,
+  retriesAfter,
+  SPECK_PER_DUST,
+  SubmissionRefused,
+  submitWithFeeFallback,
+} from '../src/fee-policy.ts';
 import { redact, registerSecret } from '../src/log.ts';
 import { nodeRefusal, refusalText } from '../src/node-refusal.ts';
 import { scaleCompactHex } from '../src/scale.ts';
@@ -142,113 +152,219 @@ describe("the indexer's DUST roots (SCALE compact)", () => {
   });
 });
 
-/** An indexer stand-in that answers every GraphQL request with `body`. */
-async function fakeIndexer(body: unknown): Promise<{ url: string; requests: () => number; close: () => Promise<void> }> {
-  let requests = 0;
-  const server: Server = createServer((req, res) => {
-    requests++;
-    req.resume();
-    req.on('end', () => {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(body));
+describe('the fee policy: max(floor, m × estimate)', () => {
+  const D = SPECK_PER_DUST;
+  const P = DEFAULT_FEE_POLICY;
+
+  it('declares the 20 DUST floor for an estimate whose 1.8 times is below it, and 1.8 times the estimate above it', () => {
+    assert.equal(P.floorSpecks, 20n * D);
+    assert.equal(declaredFee(P, 0n, 1_800), 20n * D);
+    // A Passport deploy wave on Preprod: 8.60381 DUST → 1.8 × = 15.486858, below the floor.
+    assert.equal(declaredFee(P, 8_603_810_000_000_000n, 1_800), 20n * D);
+    assert.equal(declaredFee(P, 11_111_111_111_111_111n, 1_800), 20n * D);
+    // 1.8 × 11.111111111111112 DUST = 20.0000000000000016 DUST: above the floor, rounded up to the speck.
+    assert.equal(declaredFee(P, 11_111_111_111_111_112n, 1_800), 20_000_000_000_000_002n);
+    assert.equal(declaredFee(P, 100n * D, 1_800), 180n * D);
+    assert.equal(declaredFee(P, 100n * D, 10_000), 1_000n * D);
+  });
+  it('rounds m × estimate up to the next speck, and takes a floor of 0', () => {
+    const zero = { ...P, floorSpecks: 0n };
+    assert.equal(declaredFee(zero, 1n, 1_800), 2n);
+    assert.equal(declaredFee(zero, 10n, 1_800), 18n);
+    assert.equal(declaredFee(zero, 1_000n, 500), 500n);
+    assert.equal(declaredFee(zero, 999n, 500), 500n);
+  });
+  it('steps 1.8 → 3.6 → 7.2 → 10 by default: three retries, the last capped at 10', () => {
+    assert.deepEqual(feeSteps(P), [1_800, 3_600, 7_200, 10_000]);
+    assert.deepEqual(retriesAfter(P, 1_800), [3_600, 7_200, 10_000]);
+    assert.deepEqual(retriesAfter(P, 7_200), [10_000]);
+    assert.deepEqual(retriesAfter(P, 10_000), []);
+    assert.deepEqual(policyStatus(P), { floorDust: '20', floorSpecks: '20000000000000000', multiplier: 1.8, multiplierCap: 10, steps: [1.8, 3.6, 7.2, 10] });
+  });
+  it('never takes more than three retries, and none from the cap', () => {
+    assert.deepEqual(feeSteps({ ...P, startMilli: 500 }), [500, 1_000, 2_000, 4_000]);
+    assert.deepEqual(feeSteps({ ...P, startMilli: 100 }), [100, 200, 400, 800]);
+    assert.deepEqual(feeSteps({ ...P, startMilli: 1_800, capMilli: 5_000 }), [1_800, 3_600, 5_000]);
+    assert.deepEqual(feeSteps({ ...P, startMilli: 10_000 }), [10_000]);
+    assert.equal(MAX_FEE_RETRIES, 3);
+    for (let start = 1; start <= 10_000; start += 37) assert.ok(feeSteps({ ...P, startMilli: start }).length <= 4);
+  });
+  it('reads the three settings, and takes the defaults when they are unset', () => {
+    assert.deepEqual(loadConfig(BASE).feePolicy, P);
+    assert.deepEqual(
+      loadConfig({ ...BASE, RELAY_FEE_FLOOR_DUST: '0', RELAY_FEE_MULTIPLIER: '0.5', RELAY_FEE_MULTIPLIER_CAP: '4' }).feePolicy,
+      { floorSpecks: 0n, startMilli: 500, capMilli: 4_000 },
+    );
+    assert.equal(loadConfig({ ...BASE, RELAY_FEE_FLOOR_DUST: '0.000000000000001' }).feePolicy.floorSpecks, 1n);
+    assert.equal(loadConfig({ ...BASE, RELAY_FEE_FLOOR_DUST: '12.5' }).feePolicy.floorSpecks, 12_500_000_000_000_000n);
+    assert.equal(loadConfig({ ...BASE, RELAY_FEE_MULTIPLIER: '10' }).feePolicy.startMilli, 10_000);
+  });
+  const refused: [string, Record<string, string>, RegExp][] = [
+    ['a negative floor', { RELAY_FEE_FLOOR_DUST: '-1' }, /^RELAY_FEE_FLOOR_DUST must be a number of DUST of 0 or more/],
+    ['a floor that is not a number', { RELAY_FEE_FLOOR_DUST: '20 DUST' }, /^RELAY_FEE_FLOOR_DUST /],
+    ['a floor below a speck', { RELAY_FEE_FLOOR_DUST: '0.0000000000000001' }, /^RELAY_FEE_FLOOR_DUST .*at most 15 decimals/],
+    ['a start above the cap', { RELAY_FEE_MULTIPLIER: '5', RELAY_FEE_MULTIPLIER_CAP: '4' }, /^RELAY_FEE_MULTIPLIER \(5\) must not be above RELAY_FEE_MULTIPLIER_CAP \(4\)/],
+    ['a start above the default cap', { RELAY_FEE_MULTIPLIER: '11' }, /^RELAY_FEE_MULTIPLIER \(11\) must not be above RELAY_FEE_MULTIPLIER_CAP \(10\)/],
+    ['a start of 0', { RELAY_FEE_MULTIPLIER: '0' }, /^RELAY_FEE_MULTIPLIER must be above 0/],
+    ['a negative start', { RELAY_FEE_MULTIPLIER: '-1.8' }, /^RELAY_FEE_MULTIPLIER must be a multiplier/],
+    ['a cap above 10', { RELAY_FEE_MULTIPLIER_CAP: '10.001' }, /^RELAY_FEE_MULTIPLIER_CAP must be above 0 and at most 10/],
+    ['a cap of 100', { RELAY_FEE_MULTIPLIER_CAP: '100' }, /^RELAY_FEE_MULTIPLIER_CAP must be above 0 and at most 10/],
+    ['a cap of 0', { RELAY_FEE_MULTIPLIER_CAP: '0' }, /^RELAY_FEE_MULTIPLIER_CAP must be above 0 and at most 10/],
+    ['a multiplier with four decimals', { RELAY_FEE_MULTIPLIER: '1.8001' }, /^RELAY_FEE_MULTIPLIER must be a multiplier.*at most 3 decimals/],
+  ];
+  for (const [what, settings, message] of refused) {
+    it(`refuses ${what}, naming the setting`, () => {
+      assert.throws(() => loadConfig({ ...BASE, ...settings }), (e: unknown) => e instanceof ConfigError && message.test(e.message));
     });
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}/api/v4/graphql`,
-    requests: () => requests,
-    close: () => new Promise<void>((r) => server.close(() => r())),
-  };
-}
-
-describe('the fee margin', () => {
-  // Preprod's largest price rise per block (its latest block's ledger parameters, which equal the ledger's initial
-  // parameters): about 4.6 %.
-  const PREPROD = LedgerParameters.initialParameters().maxPriceAdjustment();
-
-  it("gives 13 blocks for Preprod's price rise, about 1.79 times the fee", () => {
-    assert.ok(Math.abs(PREPROD - 1.046) < 0.001, `Preprod's rise per block is ${PREPROD}`);
-    const m = feeMargin(PREPROD);
-    assert.equal(m.blocks, 13);
-    assert.equal(m.source, 'ledger');
-    assert.ok(m.factor > 1.79 && m.factor <= 1.8, `factor ${m.factor}`);
-    assert.ok(PREPROD ** 14 > 1.8, 'one block more would pass 1.8');
-  });
-  it('caps a tiny price rise, and a ledger that allows none, at 20 blocks', () => {
-    assert.equal(FEE_BLOCKS_MARGIN_MAX, 20);
-    assert.equal(feeMargin(1.0001).blocks, 20);
-    assert.equal(feeMargin(1).blocks, 20);
-    assert.equal(feeMargin(1).factor, 1);
-  });
-  it('declares at most 1.8 times the fee for any rise', () => {
-    for (const f of [1.001, 1.01, 1.03, 1.046, 1.1, 1.5, 1.8, 2, 10]) {
-      const m = feeMargin(f);
-      assert.ok(m.factor <= 1.8 + 1e-12 && (m.blocks === 20 || f ** (m.blocks + 1) > 1.8), `rise ${f}: ${m.blocks} blocks`);
-    }
-  });
-  it('takes RELAY_FEE_BLOCKS_MARGIN from 0 to 20 as given', () => {
-    for (const n of [0, 5, 20]) {
-      const m = feeMargin(PREPROD, n);
-      assert.deepEqual([m.blocks, m.source], [n, 'RELAY_FEE_BLOCKS_MARGIN']);
-      assert.equal(m.factor, PREPROD ** n);
-    }
-    assert.equal(loadConfig(BASE).feeBlocksMargin, undefined);
-    assert.equal(loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: '20' }).feeBlocksMargin, 20);
-    assert.equal(loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: '0' }).feeBlocksMargin, 0);
-  });
-  it('refuses RELAY_FEE_BLOCKS_MARGIN above 20', () => {
-    for (const v of ['21', '100']) {
-      assert.throws(() => loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: v }), (e: unknown) => e instanceof ConfigError && /RELAY_FEE_BLOCKS_MARGIN must be between 0 and 20/.test(e.message));
-    }
-    assert.throws(() => loadConfig({ ...BASE, RELAY_FEE_BLOCKS_MARGIN: '1.5' }), ConfigError);
-    assert.throws(() => feeMargin(PREPROD, 21));
-  });
-  it('the service exits with code 2 before reading the chain when RELAY_FEE_BLOCKS_MARGIN=21', async () => {
-    const { code, raw } = await runRelayToExit({ PATH: process.env.PATH ?? '', ...BASE, RELAY_FEE_BLOCKS_MARGIN: '21' });
-    assert.equal(code, 2);
-    const line = JSON.parse(raw.at(-1)!);
-    assert.equal(line.msg, 'configuration refused');
-    assert.match(line.error, /RELAY_FEE_BLOCKS_MARGIN must be between 0 and 20/);
-  });
-  it('refuses a price rise that is not a factor of 1 or more', () => {
-    for (const f of [Number.NaN, 0.95, 0, -1, Number.POSITIVE_INFINITY]) assert.throws(() => feeMargin(f));
-  });
-  it("reads the rise from the ledger parameters of the indexer's latest block", async () => {
-    const hex = Buffer.from(LedgerParameters.initialParameters().serialize()).toString('hex');
-    const indexer = await fakeIndexer({ data: { block: { height: 42, protocolVersion: 22000, ledgerParameters: hex } } });
-    try {
-      assert.deepEqual(await readMaxPriceAdjustment(indexer.url), { maxPriceAdjustment: PREPROD, height: 42 });
-      assert.equal(indexer.requests(), 1);
-    } finally {
-      await indexer.close();
-    }
-  });
-  it('throws when the indexer gives no ledger parameters, after trying again', async () => {
-    const indexer = await fakeIndexer({ data: { block: null } });
-    try {
-      await assert.rejects(readMaxPriceAdjustment(indexer.url, 2), /no ledger parameters/);
-      assert.equal(indexer.requests(), 2);
-    } finally {
-      await indexer.close();
-    }
-  });
-  it('the service exits with code 3 before syncing when it cannot read the rise', async () => {
-    const indexer = await fakeIndexer({ data: { block: { height: 1, ledgerParameters: 'not hex' } } });
-    try {
-      const { code, raw } = await runRelayToExit({
-        PATH: process.env.PATH ?? '',
-        ...BASE,
-        RELAY_INDEXER_HTTP: indexer.url,
-        RELAY_STATE_DIR: mkdtempSync(path.join(tmpdir(), 'relay-margin-')),
-      }, 60_000);
-      assert.equal(code, 3);
+  }
+  for (const [what, settings, message] of [refused[0]!, refused[3]!, refused[7]!]) {
+    it(`the service exits with code 2 before reading the chain for ${what}`, async () => {
+      const { code, raw } = await runRelayToExit({ PATH: process.env.PATH ?? '', ...BASE, ...settings });
+      assert.equal(code, 2);
       const line = JSON.parse(raw.at(-1)!);
-      assert.match(line.msg, /largest fee price rise per block/);
-      assert.ok(!raw.some((l) => /wallet synced|listening/.test(l)), 'it never synced or listened');
-    } finally {
-      await indexer.close();
+      assert.equal(line.msg, 'configuration refused');
+      assert.match(line.error, message);
+    });
+  }
+});
+
+describe('a refusal for the fee, and the fallback', () => {
+  const dust = { tag: 'dust' };
+  const night = { tag: 'unshielded', raw: '00' };
+  /** A refused transaction as far as the classification reads it: its segments and imbalances. */
+  const tx = (imbalances: Record<number, [{ tag: string }, bigint][]>) => ({
+    intents: new Map(Object.keys(imbalances).filter((k) => k !== '0').map((k) => [Number(k), {}])),
+    imbalances: (segment: number) => {
+      const entries = imbalances[segment];
+      if (!entries) throw new Error(`segment ${segment} is not valid`);
+      return new Map(entries);
+    },
+  });
+  const onlyDust = tx({ 0: [], 1: [], 2: [[dust, 5n]] });
+  const pool = (custom: number) => ({ code: 1010, message: `1010: Invalid Transaction: Custom error: ${custom}`, data: `Custom error: ${custom}` });
+
+  it("is the pool's 1010 with custom error 138 when no token other than DUST is overspent", () => {
+    assert.equal(OVERSPEND_CUSTOM_ERROR, 138);
+    assert.equal(isFeeRefusal(pool(138), onlyDust), true);
+    assert.equal(isFeeRefusal({ code: 1010, message: '1010: Invalid Transaction: Custom error: 138' }, onlyDust), true);
+    assert.equal(isFeeRefusal(pool(138), tx({ 0: [[night, 3n]], 1: [[dust, -1n]] })), true);
+  });
+  it('is not any other refusal: another code, another custom error, the status stream, an overspent token', () => {
+    for (const custom of [104, 170, 228, 1380, 13, 183, 194]) assert.equal(isFeeRefusal(pool(custom), onlyDust), false, `custom error ${custom}`);
+    assert.equal(isFeeRefusal({ code: 1012, message: '1012: Transaction is temporarily banned' }, onlyDust), false);
+    assert.equal(isFeeRefusal({ code: 1014, message: '1014: Priority is too low: Custom error: 138' }, onlyDust), false);
+    assert.equal(isFeeRefusal({ message: 'Transaction is invalid and was rejected by the node' }, onlyDust), false);
+    assert.equal(isFeeRefusal(undefined, onlyDust), false);
+    assert.equal(isFeeRefusal(pool(138), tx({ 0: [[night, -1n]], 1: [[dust, 5n]] })), false, 'NIGHT overspent in the guaranteed segment');
+    assert.equal(isFeeRefusal(pool(138), tx({ 0: [], 1: [[{ tag: 'shielded', raw: '01' } as { tag: string }, -7n]] })), false);
+    const unreadable = { intents: new Map([[1, {}]]), imbalances: () => { throw new Error('bad segment'); } };
+    assert.equal(isFeeRefusal(pool(138), unreadable), false, 'imbalances that cannot be read');
+  });
+
+  /** A node stand-in: refuses each transaction whose declared fee is below `fee` with 1010 / 138, or with `other`. */
+  function node(fee: bigint, other?: { code: number; message: string }) {
+    const submitted: { declared: bigint }[] = [];
+    return {
+      submitted,
+      submit: async (t: { declared: bigint }) => {
+        submitted.push(t);
+        if (other) throw Object.assign(new Error(other.message), other);
+        if (t.declared < fee) throw Object.assign(new Error('refused'), pool(138));
+        return `id-${t.declared}`;
+      },
+    };
+  }
+  const classify = (e: unknown) => isFeeRefusal(e as { code?: number; message: string; data?: string }, onlyDust);
+
+  it('balances again with m doubled after each refusal for the fee, until the node accepts', async () => {
+    const estimate = 100n;
+    const n = node(500n);
+    const rebalanced: number[] = [];
+    const seen: number[] = [];
+    const r = await submitWithFeeFallback({
+      first: { declared: declaredFee({ ...DEFAULT_FEE_POLICY, floorSpecks: 0n }, estimate, 1_800) },
+      retries: retriesAfter(DEFAULT_FEE_POLICY, 1_800),
+      submit: n.submit,
+      isFeeRefusal: classify,
+      rebalance: async (milli) => {
+        rebalanced.push(milli);
+        return { declared: declaredFee({ ...DEFAULT_FEE_POLICY, floorSpecks: 0n }, estimate, milli) };
+      },
+      onFeeRefusal: (_t, _e, left) => seen.push(left),
+    });
+    assert.deepEqual(rebalanced, [3_600, 7_200]);
+    assert.deepEqual(n.submitted.map((t) => t.declared), [180n, 360n, 720n]);
+    assert.equal(r.txId, 'id-720');
+    assert.deepEqual(r.accepted, { declared: 720n });
+    assert.equal(r.refusedForFee.length, 2);
+    assert.deepEqual(seen, [3, 2]);
+  });
+  it('stops after three retries, with the last refusal and all four refused submissions', async () => {
+    const n = node(10_000n);
+    const rebalanced: number[] = [];
+    await assert.rejects(
+      submitWithFeeFallback({
+        first: { declared: 180n },
+        retries: retriesAfter(DEFAULT_FEE_POLICY, 1_800),
+        submit: n.submit,
+        isFeeRefusal: classify,
+        rebalance: async (milli) => {
+          rebalanced.push(milli);
+          return { declared: BigInt(milli / 10) };
+        },
+      }),
+      (e: unknown) => e instanceof SubmissionRefused && e.refusedForFee.length === 4 && (e.refusal as { code: number }).code === 1010,
+    );
+    assert.deepEqual(rebalanced, [3_600, 7_200, 10_000]);
+    assert.equal(n.submitted.length, 4);
+  });
+  it('answers any other refusal at once: no second balance, no second submission', async () => {
+    for (const other of [
+      { code: 1010, message: '1010: Invalid Transaction: Custom error: 228', data: 'Custom error: 228' },
+      { code: 1010, message: '1010: Invalid Transaction: Custom error: 104', data: 'Custom error: 104' },
+      { code: 1012, message: '1012: Transaction is temporarily banned' },
+    ]) {
+      const n = node(0n, other);
+      let rebalanced = 0;
+      await assert.rejects(
+        submitWithFeeFallback({
+          first: { declared: 180n },
+          retries: retriesAfter(DEFAULT_FEE_POLICY, 1_800),
+          submit: n.submit,
+          isFeeRefusal: classify,
+          rebalance: async () => {
+            rebalanced++;
+            return { declared: 0n };
+          },
+        }),
+        (e: unknown) => e instanceof SubmissionRefused && e.refusedForFee.length === 0 && (e.refusal as { message: string }).message === other.message,
+      );
+      assert.equal(rebalanced, 0, other.message);
+      assert.equal(n.submitted.length, 1, other.message);
     }
+  });
+  it('does not retry a transaction it has no input for (no retries left)', async () => {
+    const n = node(500n);
+    await assert.rejects(
+      submitWithFeeFallback({ first: { declared: 180n }, retries: [], submit: n.submit, isFeeRefusal: classify, rebalance: async () => assert.fail('no balance') }),
+      (e: unknown) => e instanceof SubmissionRefused && e.refusedForFee.length === 1,
+    );
+    assert.equal(n.submitted.length, 1);
+  });
+  it('ends with the failure of a new balance (for example not enough DUST)', async () => {
+    const n = node(500n);
+    await assert.rejects(
+      submitWithFeeFallback({
+        first: { declared: 180n },
+        retries: [3_600],
+        submit: n.submit,
+        isFeeRefusal: classify,
+        rebalance: async () => {
+          throw new Error('the relay wallet has not enough DUST for the fee');
+        },
+      }),
+      /not enough DUST/,
+    );
   });
 });
 

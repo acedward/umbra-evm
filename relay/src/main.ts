@@ -2,6 +2,7 @@
 // installed before the wallet SDK is loaded, so every indexer request the SDK makes is counted.
 
 import { ConfigError, loadConfig, originOf, type RelayConfig } from './config.ts';
+import { policyStatus } from './fee-policy.ts';
 import { installIndexerCounter } from './indexer-counter.ts';
 import { errorText, log } from './log.ts';
 
@@ -14,7 +15,6 @@ try {
 }
 
 installIndexerCounter(cfg.indexerHttpUrl, cfg.indexerWsUrl);
-const { feeMargin, readMaxPriceAdjustment } = await import('./fee-margin.ts');
 const { RelayWallet } = await import('./wallet.ts');
 const { startServer } = await import('./server.ts');
 
@@ -30,20 +30,10 @@ log('info', 'starting', {
   corsOrigins: cfg.corsOrigins,
   txTtlMs: cfg.txTtlMs,
   dustWaitMs: cfg.dustWaitMs,
+  feePolicy: policyStatus(cfg.feePolicy),
 });
 
-// The fee margin follows from the ledger's largest price rise per block; without it the relay does not start.
-let margin: ReturnType<typeof feeMargin>;
-try {
-  const read = await readMaxPriceAdjustment(cfg.indexerHttpUrl);
-  margin = feeMargin(read.maxPriceAdjustment, cfg.feeBlocksMargin);
-  log('info', 'fee margin', { ...margin, height: read.height });
-} catch (e) {
-  log('error', "cannot read the ledger's largest fee price rise per block from the indexer; not starting", { error: errorText(e) });
-  process.exit(3);
-}
-
-const wallet = await RelayWallet.open(cfg, margin);
+const wallet = await RelayWallet.open(cfg);
 cfg.seed.fill(0);
 const server = await startServer(cfg, wallet);
 
