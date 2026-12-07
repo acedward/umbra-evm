@@ -1,20 +1,20 @@
-// midnight-js's wallet and submission providers, backed by the relay (spec FR-008, FR-011).
+// midnight-js's wallet and submission providers, backed by the relay's two steps: `/balance` and `/submit`.
 //
-// Browser-safe: `fetch` only, no Node imports, no dependency. The page (P4, P5) and the Node test scripts (P1, P3) use
-// it the same way. It does not import midnight-js or the ledger, so one copy serves every midnight-js version: the
-// caller passes the ledger's own deserializer for finalized transactions and wraps the results with its midnight-js:
+// Browser-safe: `fetch` only, no Node imports, no dependency. The page and the Node test scripts use it the same way.
+// It does not import midnight-js or the ledger: the caller passes the ledger's own deserializer for finalized
+// transactions and wraps the results with midnight-js 5.0.1's ledger-9 providers:
 //
 //   import * as ledger from '@midnightntwrk/ledger-v9';
-//   import { createMidnightProvider, createWalletProvider } from '@midnight-ntwrk/midnight-js-types';
+//   import { createLedger9MidnightProvider, createLedger9WalletProvider } from '@midnight-ntwrk/midnight-js-types';
 //   const relay = { url: 'http://127.0.0.1:<port>', token };
-//   const walletProvider = createWalletProvider(relayWalletProvider({
+//   const walletProvider = createLedger9WalletProvider(relayWalletProvider({
 //     ...relay,
-//     coinPublicKey, encryptionPublicKey,            // the page's own keys (FR-006), hex
+//     coinPublicKey, encryptionPublicKey,            // the page's own keys, hex
 //     deserializeFinalized: (b) => ledger.Transaction.deserialize('signature', 'proof', 'binding', b),
 //   }));
-//   const midnightProvider = createMidnightProvider(relaySubmitter(relay));
+//   const midnightProvider = createLedger9MidnightProvider(relaySubmitter(relay));
 //
-// The relay adds DUST only; it never supplies coins (spec decisions 7 and 8).
+// The relay adds DUST only; it never supplies coins.
 
 export interface RelayOptions {
   /** The relay's base URL, e.g. `http://127.0.0.1:12345`. */
@@ -154,7 +154,7 @@ export interface RelayWalletProviderOptions<F> extends RelayOptions {
   deserializeFinalized: (bytes: Uint8Array) => F;
 }
 
-/** The current-era wallet provider midnight-js's `createWalletProvider` wraps: `balanceTx` posts to `/balance`. */
+/** The wallet provider midnight-js's `createLedger9WalletProvider` wraps: `balanceTx` posts to `/balance`. */
 export function relayWalletProvider<U extends SerializableTransaction, F>(options: RelayWalletProviderOptions<F>) {
   const client = relayClient(options);
   return {
@@ -167,7 +167,7 @@ export function relayWalletProvider<U extends SerializableTransaction, F>(option
   };
 }
 
-/** The current-era submitter midnight-js's `createMidnightProvider` wraps: `submitTx` posts to `/submit`. */
+/** The submitter midnight-js's `createLedger9MidnightProvider` wraps: `submitTx` posts to `/submit`. */
 export function relaySubmitter(options: RelayOptions) {
   const client = relayClient(options);
   return (tx: SerializableTransaction): Promise<string> => client.submit(tx.serialize());
