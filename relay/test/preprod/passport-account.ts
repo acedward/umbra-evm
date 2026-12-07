@@ -16,7 +16,7 @@
 //   PAGE_HOST_BLOCKFROST_PROJECT_ID         the client side's own indexer key (this script stands in for the page and
 //                                           its host), from the environment or else from TEST_SECRETS_ENV_FILE
 //   TEST_USER_PROOF_SERVER                  the user's proof server (proves the activation circuit)
-//   TEST_PASSPORT_DIR                       Passport PR 188's build, with its compiled keys
+//   TEST_PASSPORT_DIR                       Passport built from passport-port/ (Compact 0.36.1), with its keys
 //   TEST_WORK_DIR                           a new directory for this run: bundles, logs, results, the key file
 //   TEST_NETWORK_ID                         default `preprod`
 //   TEST_MAX_LOAD                           optional: each proof waits until the host's five-minute load average is

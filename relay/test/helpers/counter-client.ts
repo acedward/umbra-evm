@@ -1,12 +1,13 @@
-// A client of the relay with no wallet, on Passport's pins (midnight-js 5.0.0-rc.2, ledger-v9 1.0.0-rc.5): it builds
-// and proves transactions of the counter contract (Compact 0.35.0) with the user's proof server and leaves balancing
-// and submission to the relay through page/src/relay-provider.ts.
+// A client of the relay with no wallet (midnight-js 5.0.1, ledger-v9 1.0.2): it builds and proves transactions of the
+// counter contract (Compact 0.36.1) with the user's proof server and leaves balancing and submission to the relay
+// through page/src/relay-provider.ts.
 
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 
 import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import {
   createUnprovenCallTx,
   createUnprovenDeployTx,
@@ -14,9 +15,13 @@ import {
 } from '@midnight-ntwrk/midnight-js-contracts';
 import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { NodeZkConfigProvider, nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { createMidnightProvider, createWalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import {
+  createLedger9MidnightProvider,
+  createLedger9WalletProvider,
+  type SerializedContractState,
+} from '@midnight-ntwrk/midnight-js-types';
+import { createMidnightProviders } from '@midnight-ntwrk/midnight-js-utils';
 import * as ledger from '@midnightntwrk/ledger-v9';
 
 import { relaySubmitter, relayWalletProvider, type RelayOptions } from '../../../page/src/relay-provider.ts';
@@ -24,7 +29,6 @@ import type { TestEnv } from './env.ts';
 import { memoryPrivateStateProvider } from './memory-private-state.ts';
 
 (globalThis as { WebSocket?: unknown }).WebSocket = WebSocket;
-setNetworkId('undeployed' as never);
 
 /** A client key pair the relay never sees the secret of (the page derives its own, FR-006). */
 export function clientKeys() {
@@ -44,33 +48,39 @@ export async function counterModule(env: TestEnv) {
   return { dir, mod, compiled };
 }
 
+function publicData(env: TestEnv) {
+  return indexerPublicDataProvider({ queryURL: env.indexerHttp, subscriptionURL: env.indexerWs, webSocket: WebSocket as any });
+}
+
 /** midnight-js providers whose wallet and submission are the relay's; `submitted` records every id the relay returns. */
-export async function counterProviders(env: TestEnv, relay: RelayOptions, proofServer = env.userProofServer) {
+export async function counterProviders(env: TestEnv, relay: RelayOptions, proofServer = env.userProofServer, networkId = 'undeployed') {
   const { dir } = await counterModule(env);
   const keys = clientKeys();
   const submitted: string[] = [];
   const submit = relaySubmitter(relay);
+  const zkConfigProvider = new NodeZkConfigProvider<string>(dir);
   return {
     submitted,
     keys,
-    providers: {
+    providers: createMidnightProviders({
       privateStateProvider: memoryPrivateStateProvider(),
-      publicDataProvider: indexerPublicDataProvider(env.indexerHttp, env.indexerWs),
-      zkConfigProvider: new NodeZkConfigProvider(dir),
-      proofProvider: httpClientProofProvider(proofServer, await nodeZkConfigRegistry(env.fixturesDir)),
-      walletProvider: createWalletProvider(
+      publicDataProvider: publicData(env),
+      zkConfigProvider,
+      proofProvider: httpClientProofProvider({ url: proofServer, zkConfigProvider }),
+      walletProvider: createLedger9WalletProvider(
         relayWalletProvider({
           ...relay,
           ...keys,
           deserializeFinalized: (b: Uint8Array) => ledger.Transaction.deserialize('signature', 'proof', 'binding', b),
-        }) as never,
+        }),
       ),
-      midnightProvider: createMidnightProvider(async (tx) => {
+      midnightProvider: createLedger9MidnightProvider(async (tx) => {
         const id = await submit(tx);
         submitted.push(id);
-        return id as never;
+        return id;
       }),
-    } as any,
+      config: { networkId, ttlSeconds: 3600 },
+    } as any) as any,
   };
 }
 
@@ -101,8 +111,8 @@ export async function provedIncrement(env: TestEnv, relay: RelayOptions, address
     circuitId: 'increment',
   } as any);
   const t0 = Date.now();
-  const proved: any = await providers.proofProvider.proveTx({ version: 'v9', tx: unproven.private.unprovenTx });
-  return { bytes: proved.tx.serialize() as Uint8Array, proveMs: Date.now() - t0 };
+  const proved = await providers.proofProvider.proveTx(unproven.private.unprovenTx);
+  return { bytes: proved.serialize() as Uint8Array, proveMs: Date.now() - t0 };
 }
 
 /** The bytes of a valid but unproven transaction (a counter deploy before proving). */
@@ -116,8 +126,10 @@ export async function unprovenDeployBytes(env: TestEnv, relay: RelayOptions): Pr
 /** The counter's value on chain. */
 export async function counterValue(env: TestEnv, address: string): Promise<bigint> {
   const { mod } = await counterModule(env);
-  const pdp = indexerPublicDataProvider(env.indexerHttp, env.indexerWs);
-  const state: any = await pdp.queryContractState(address);
-  if (!state) throw new Error(`no contract state at ${address}`);
+  const read = await publicData(env).queryContractState(address as any);
+  if (!read) throw new Error(`no contract state at ${address}`);
+  const serialized = read.contractState;
+  if (serialized.era !== 'v9') throw new Error(`the contract state at ${address} is ${serialized.era}, not v9`);
+  const state = (serialized as SerializedContractState<'v9'>).deserialize({ v9: ContractState });
   return BigInt(mod.ledger(state.data).round);
 }

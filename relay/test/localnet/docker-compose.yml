@@ -1,19 +1,23 @@
 # Local Midnight network for the relay tests: node, indexer and proof server.
 #
-# It is Passport PR 188's localnet (midnightntwrk/passport @ c20d05d, contract/infra/docker-compose.yml and its
-# macOS override) with the same images and node preset, changed for a shared host:
+# Midnight node 2.1.101 (the release Preprod runs) with its dev preset, the indexer release that supports it
+# (4.4.101) and proof server 9.0.2, set up for a shared host:
 #   - a bridge network; each port is published on 127.0.0.1 only, on a port you choose;
+#   - the node's p2p stays inside its container: it listens on 127.0.0.1 only, has no bootnodes and no mDNS, and its
+#     p2p and metrics ports are not published, so it never meets another network's peers;
+#   - no container restarts by itself (restart "no"): after a host reboot none of them can take a port first;
 #   - node and indexer data in directories you create (on mn-nvme on pop-os), owned by your user;
 #   - node and indexer run as your user, so you can delete their data without root;
-#   - the proof server is limited to 20 GB of memory.
+#   - the proof server is limited to 6 CPUs and 20 GB of memory.
 #
 # Every variable is required. See README.md in this directory.
 
-name: aa00083-p1
+name: aa00083-r
 
 services:
   node:
-    image: 'midnightntwrk/midnight-node:2.1.0-rc.4@sha256:9040c346c27f569b72dfbbad9420cf38fc7cc6a13b38adf814a925bbe9311678'
+    image: 'midnightntwrk/midnight-node:2.1.101@sha256:0c1ad548d523c1109aa1f16daab1bf72dcb78c7e17b8a8c6d97424ad0eba7b8a'
+    restart: 'no'
     user: '${AA00083_UID:?set AA00083_UID to your uid}:${AA00083_GID:?set AA00083_GID to your gid}'
     cap_drop:
       - ALL
@@ -27,6 +31,12 @@ services:
           create_host_path: false
     ports:
       - '127.0.0.1:${AA00083_NODE_PORT:?set AA00083_NODE_PORT to a free port}:9944'
+    # The dev preset's arguments, given in full (arguments given here replace the preset's list), without
+    # --prometheus-external, and with p2p on the container's loopback only and no mDNS.
+    command:
+      ['--dev', '--node-key', '0000000000000000000000000000000000000000000000000000000000000001', '--rpc-external',
+       '--rpc-cors=all', '--state-pruning', 'archive', '--blocks-pruning', 'archive',
+       '--listen-addr', '/ip4/127.0.0.1/tcp/30333', '--no-mdns']
     environment:
       CFG_PRESET: 'dev'
       SIDECHAIN_BLOCK_BENEFICIARY: '04bcf7ad3be7a5c790460be82a713af570f22e0f801f6659ab8e84a52be6969e'
@@ -45,7 +55,8 @@ services:
       start_period: 5s
 
   indexer:
-    image: 'ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-b5e6c809@sha256:ecfec6a26b9f8f89b7531e8f7c390f841661fb079bdf0bc57fa2cf8bb3f99c2f'
+    image: 'midnightntwrk/indexer-standalone:4.4.101@sha256:119f35db548ba1c390845f215bb1e928e73038bef7c315825aee0461bd54499d'
+    restart: 'no'
     user: '${AA00083_UID}:${AA00083_GID}'
     cap_drop:
       - ALL
@@ -82,11 +93,13 @@ services:
         condition: service_healthy
 
   proof-server:
-    image: 'midnightntwrk/proof-server:9.0.0-rc.8@sha256:2666c7bd7b4517f8ad135565387f98d14347a9ac715c6c466d4a8a852b545ecf'
+    image: 'midnightntwrk/proof-server:9.0.2@sha256:787ef99db4b4706eb14d94ad389ca45f1c09bcdf740afecb01899bfbda63dc64'
+    restart: 'no'
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    cpus: 6
     mem_limit: 20g
     ports:
       - '127.0.0.1:${AA00083_PROOF_PORT:?set AA00083_PROOF_PORT to a free port}:6300'

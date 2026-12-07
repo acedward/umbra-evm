@@ -9,13 +9,12 @@ export interface TestEnv {
   indexerWs: string;
   relayProofServer: string;
   userProofServer: string;
-  /** The stock proof server (9.0.2), when the stack runs one. */
-  stockProofServer: string | undefined;
-  /** The build area's compiled fixtures (the counter contract), with a node_modules link to the relay's. */
+  /** The build area's compiled fixtures (the counter contract, Compact 0.36.1), with a node_modules link to the
+   *  relay's. */
   fixturesDir: string;
-  /** Passport PR 188's build, with compiled keys (P1.3 step 2). */
+  /** Passport PR 188 built with passport-port/ (Compact 0.36.1), with its proving keys. */
   passportDir: string;
-  /** cft-client's build (P1.4). */
+  /** cft-client's build. */
   cftClientDir: string;
   /** Where the relay keeps its wallet state and the tests their logs. */
   workDir: string;
@@ -35,8 +34,8 @@ const BUILD = '/media/eddie/mn-nvme/00083-passport-cft-dapp';
 export function localnet(): TestEnv | undefined {
   const e = process.env;
   const dirs = {
-    fixturesDir: e.TEST_FIXTURES_DIR ?? `${BUILD}/relay-fixtures`,
-    passportDir: e.TEST_PASSPORT_DIR ?? `${BUILD}/passport`,
+    fixturesDir: e.TEST_FIXTURES_DIR ?? `${BUILD}/relay-fixtures-0.36`,
+    passportDir: e.TEST_PASSPORT_DIR ?? `${BUILD}/passport-0.36`,
     cftClientDir: e.TEST_CFT_CLIENT_DIR ?? `${BUILD}/cft-client`,
     workDir: e.TEST_WORK_DIR ?? `${BUILD}/relay-test-work`,
   };
@@ -47,7 +46,6 @@ export function localnet(): TestEnv | undefined {
       indexerWs: e.TEST_INDEXER_WS!,
       relayProofServer: e.TEST_RELAY_PROOF_SERVER!,
       userProofServer: e.TEST_USER_PROOF_SERVER!,
-      stockProofServer: e.TEST_STOCK_PROOF_SERVER,
       ...dirs,
     };
   }
@@ -64,7 +62,6 @@ export function localnet(): TestEnv | undefined {
     indexerWs: `ws://127.0.0.1:${port('AA00083_INDEXER_PORT')}/api/v4/graphql/ws`,
     relayProofServer: `http://127.0.0.1:${port('AA00083_PROOF_PORT')}`,
     userProofServer: `http://127.0.0.1:${port('AA00083_USER_PROOF_PORT')}`,
-    stockProofServer: p.has('AA00083_STOCK_PROOF_PORT') ? `http://127.0.0.1:${p.get('AA00083_STOCK_PROOF_PORT')}` : undefined,
     ...dirs,
   };
 }

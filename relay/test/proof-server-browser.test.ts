@@ -1,8 +1,8 @@
-// Plan P1.5 step 2: does the user's proof server answer a browser's cross-origin requests? A page served at
+// Does the user's proof server (9.0.2) answer a browser's cross-origin requests? A page served at
 // http://localhost:<port> in headless Chromium posts midnight-js's /check and /prove requests to the proof server with
 // fetch (application/octet-stream, so the browser sends a CORS preflight first); the proved call then goes to the relay
-// and must land. Run against the stock proof server (9.0.2) and Passport's (9.0.0-rc.8). Needs the localnet, the
-// compiled counter and a Chromium (TEST_CHROMIUM, or Playwright's cached headless shell).
+// and must land. Needs the localnet, the compiled counter and a Chromium (TEST_CHROMIUM, or Playwright's cached
+// headless shell).
 
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -76,54 +76,47 @@ describe("the user's proof server answers a browser page's cross-origin requests
     if (run) writeFileSync(path.join(run, 'results.json'), JSON.stringify(results, null, 2));
   });
 
-  const servers = [
-    ['stock 9.0.2', () => env?.stockProofServer],
-    ['Passport 9.0.0-rc.8', () => env?.userProofServer],
-  ] as const;
+  it('preflight, /prove from http://localhost:<port>, and the call lands through the relay', async () => {
+    const bridge = await proofBridge(browser, env!.userProofServer);
+    try {
+      const headers = await corsHeaders(env!.userProofServer, bridge.origin);
+      assert.equal(headers.preflight.status.split(' ')[0], '200');
+      assert.equal(headers.preflight.allowOrigin, bridge.origin);
+      assert.match(headers.preflight.allowHeaders ?? '', /content-type/i);
+      assert.match(headers.preflight.allowMethods ?? '', /POST/);
 
-  for (const [label, url] of servers) {
-    it(`${label}: preflight, /prove from http://localhost:<port>, and the call lands through the relay`, { skip: url() ? false : `no ${label} proof server` }, async () => {
-      const bridge = await proofBridge(browser, url()!);
-      try {
-        const headers = await corsHeaders(url()!, bridge.origin);
-        assert.equal(headers.preflight.status.split(' ')[0], '200');
-        assert.equal(headers.preflight.allowOrigin, bridge.origin);
-        assert.match(headers.preflight.allowHeaders ?? '', /content-type/i);
-        assert.match(headers.preflight.allowMethods ?? '', /POST/);
-
-        const before = await client.counterValue(env!, counter);
-        const inc = await client.provedIncrement(env!, relayOpts, counter, bridge.url);
-        assert.ok(bridge.exchanges.length > 0, 'the proof requests went through the page');
-        for (const x of bridge.exchanges) {
-          assert.equal(x.error, undefined, `${x.route}: ${x.error}`);
-          assert.equal(x.status, 200, x.route);
-          assert.equal(x.allowOrigin, bridge.origin, x.route);
-        }
-        const r = await fetch(`${relay.url}/relay`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
-          body: JSON.stringify({ tx: hex(inc.bytes) }),
-        });
-        const j = (await r.json()) as Record<string, any>;
-        assert.equal(r.status, 200, JSON.stringify(j));
-        const t = await waitForTx(env!.indexerHttp, { identifier: j.txId });
-        assert.equal(t.status, 'SUCCESS');
-        assert.equal(await client.counterValue(env!, counter), before + 1n);
-        results[label] = {
-          proofServer: url(),
-          pageOrigin: bridge.origin,
-          headers,
-          exchanges: bridge.exchanges,
-          browserNetwork: bridge.events
-            .filter((e) => String(e.response?.url ?? '').startsWith(url()!))
-            .map((e) => ({ type: e.type, url: e.response.url, status: `${e.response.status} ${e.response.statusText}`.trim() })),
-          proveMs: inc.proveMs,
-          txId: j.txId,
-          feeDust: dust(t.feeSpecks),
-        };
-      } finally {
-        await bridge.close();
+      const before = await client.counterValue(env!, counter);
+      const inc = await client.provedIncrement(env!, relayOpts, counter, bridge.url);
+      assert.ok(bridge.exchanges.length > 0, 'the proof requests went through the page');
+      for (const x of bridge.exchanges) {
+        assert.equal(x.error, undefined, `${x.route}: ${x.error}`);
+        assert.equal(x.status, 200, x.route);
+        assert.equal(x.allowOrigin, bridge.origin, x.route);
       }
-    });
-  }
+      const r = await fetch(`${relay.url}/relay`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({ tx: hex(inc.bytes) }),
+      });
+      const j = (await r.json()) as Record<string, any>;
+      assert.equal(r.status, 200, JSON.stringify(j));
+      const t = await waitForTx(env!.indexerHttp, { identifier: j.txId });
+      assert.equal(t.status, 'SUCCESS');
+      assert.equal(await client.counterValue(env!, counter), before + 1n);
+      results.proofServer = {
+        url: env!.userProofServer,
+        pageOrigin: bridge.origin,
+        headers,
+        exchanges: bridge.exchanges,
+        browserNetwork: bridge.events
+          .filter((e) => String(e.response?.url ?? '').startsWith(env!.userProofServer))
+          .map((e) => ({ type: e.type, url: e.response.url, status: `${e.response.status} ${e.response.statusText}`.trim() })),
+        proveMs: inc.proveMs,
+        txId: j.txId,
+        feeDust: dust(t.feeSpecks),
+      };
+    } finally {
+      await bridge.close();
+    }
+  });
 });

@@ -1,6 +1,6 @@
-// The relay on a Passport localnet (plan P1, testing section): user story 5's four scenarios, the status and log
-// rules, CORS, the state on disk, and P1.3 step 1 (a small Compact 0.35.0 contract deployed and called through the
-// relay). Needs the localnet of test/localnet/ (see its README) and the compiled counter; skipped without them.
+// The relay on a localnet: user story 5's four scenarios, the status and log rules, CORS, the state on disk, the node's
+// refusal in the answer, and a small Compact 0.36.1 contract deployed and called through the relay. Needs the localnet
+// of test/localnet/ (see its README) and the compiled counter; skipped without them.
 //
 // Only one relay may use the genesis wallet at a time: the suites run one file at a time (--test-concurrency=1).
 
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { HDWallet, Roles } from '@midnightntwrk/wallet-sdk-hd';
 import { generateMnemonic } from '@scure/bip39';
@@ -148,7 +149,7 @@ describe('the relay on the localnet', { skip }, () => {
     results.cors = { preflight: pre.status, otherOriginPreflight: otherPre.status, otherOriginGet: otherGet.status };
   });
 
-  it('P1.3 step 1: a Compact 0.35.0 contract deployed through the two-step path (/balance, /submit)', async () => {
+  it('a Compact 0.36.1 contract deployed through the two-step path (/balance, /submit)', async () => {
     const a = await client.deployCounter(env!, relayOpts);
     assert.equal(a.status, 'SucceedEntirely');
     const ta = await waitForTx(env!.indexerHttp, { identifier: a.txId });
@@ -187,6 +188,36 @@ describe('the relay on the localnet', { skip }, () => {
       estimatedFeeDust: dust(BigInt(r.json.estimatedFeeSpecks)),
       height: t.height,
     };
+  });
+
+  it("a transaction the node refuses gets 502 with the node's code and message", async () => {
+    assert.ok(counterA, 'needs the deployed counter');
+    // A finalized call submitted once, and again after a block holds it: the node refuses the second send.
+    const inc = await client.provedIncrement(env!, relayOpts, counterA);
+    const balanced = await post(relay, '/balance', { tx: hex(inc.bytes) });
+    assert.equal(balanced.status, 200, JSON.stringify(balanced.json));
+    const first = await post(relay, '/submit', { tx: balanced.json.tx });
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    const t = await waitForTx(env!.indexerHttp, { identifier: first.json.txId });
+    assert.equal(t.status, 'SUCCESS');
+    const again = await post(relay, '/submit', { tx: balanced.json.tx });
+    assert.equal(again.status, 502, JSON.stringify(again.json));
+    const node = again.json.node as { code?: unknown; message?: unknown; data?: unknown };
+    assert.ok(node && typeof node === 'object', `the answer carries the node's refusal: ${JSON.stringify(again.json)}`);
+    assert.equal(typeof node.code, 'number');
+    assert.equal(typeof node.message, 'string');
+    assert.match(again.json.error, /^the node refused the transaction: /);
+    assert.ok(String(again.json.error).includes(String(node.code)), again.json.error);
+    // The relay is idle again: the first send's record ends once the indexer reports it, and the refused send booked
+    // nothing.
+    let idle = await relay.status(TOKEN);
+    for (const deadline = Date.now() + 60_000; (idle.pendingTransactions !== 0 || idle.coins.dustPending !== 0) && Date.now() < deadline; ) {
+      await delay(1_000);
+      idle = await relay.status(TOKEN);
+    }
+    assert.equal(idle.pendingTransactions, 0);
+    assert.equal(idle.coins.dustPending, 0);
+    results.nodeRefusal = { txId: first.json.txId, height: t.height, status: again.status, answer: again.json };
   });
 
   it('scenario 2: random bytes and an unproven transaction get 400, and nothing is spent', async () => {

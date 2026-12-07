@@ -1,4 +1,4 @@
-// Counts the relay's requests to the indexer (questions file Q1: Blockfrost's indexer is paid per request). The wallet
+// Counts the relay's requests to the indexer (Blockfrost's indexer is paid per request). The wallet
 // SDK reads the indexer with the global `fetch` (GraphQL queries) and the global `WebSocket` (graphql-ws
 // subscriptions), so both are wrapped here, before the SDK is loaded. Only URLs under the indexer's two base URLs
 // (scheme, host and path; the query, which carries the project id, is ignored) are counted; the node's WebSocket is not.

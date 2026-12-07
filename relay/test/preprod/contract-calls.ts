@@ -1,6 +1,6 @@
 // Which contract calls a network accepts through a running relay, from two client stacks:
-//   counter  a Compact 0.35.0 counter on the relay's own packages (midnight-js 5.0.0-rc.2, ledger-v9 1.0.0-rc.5; the
-//            fixture of test/relay.test.ts): deployed through POST /balance and /submit, then one `increment` through
+//   counter  a Compact 0.36.1 counter on the relay's test packages (midnight-js 5.0.1, ledger-v9 1.0.2; the fixture
+//            of test/relay.test.ts): deployed through POST /balance and /submit, then one `increment` through
 //            POST /relay;
 //   cft      a CftToken on cft-client's stack (Compact 0.36.1, midnight-js 5.0.1, ledger-v9 1.0.2): deployed, then
 //            `register` called (test/cft/deploy-token.ts).
@@ -15,8 +15,8 @@
 //   TEST_INDEXER_HTTP, TEST_INDEXER_WS      the indexer's URLs, without a key
 //   PAGE_HOST_BLOCKFROST_PROJECT_ID         the client side's own indexer key, from the environment or else from
 //                                           TEST_SECRETS_ENV_FILE
-//   TEST_USER_PROOF_SERVER                  proves the counter's circuit (a proof server for Compact 0.35.0)
-//   TEST_STOCK_PROOF_SERVER                 proves the CftToken's circuits (the stock 9.0.2)
+//   TEST_USER_PROOF_SERVER                  proves every circuit, the counter's and the CftToken's (proof server
+//                                           9.0.2)
 //   TEST_FIXTURES_DIR                       the compiled counter (test/fixtures/counter.compact), with its keys
 //   TEST_CFT_CLIENT_DIR                     cft-client's build, with its keys
 //   TEST_WORK_DIR                           a new directory for this run: bundle, logs, results
@@ -29,7 +29,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { createUnprovenCallTx, deployContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 
 import { parseEnvFile } from '../../src/config.ts';
 import { counterModule, counterProviders } from '../helpers/counter-client.ts';
@@ -54,9 +53,8 @@ const only = e.TEST_ONLY?.trim();
 if (only !== undefined && only !== 'counter' && only !== 'cft') throw new Error('TEST_ONLY is `counter` or `cft`');
 const runCounter = only !== 'cft';
 const runCft = only !== 'counter';
-const userProofServer = runCounter ? need('TEST_USER_PROOF_SERVER') : '';
+const userProofServer = need('TEST_USER_PROOF_SERVER');
 const fixturesDir = runCounter ? need('TEST_FIXTURES_DIR') : '';
-const stockProofServer = runCft ? need('TEST_STOCK_PROOF_SERVER') : '';
 const cftClientDir = runCft ? need('TEST_CFT_CLIENT_DIR') : '';
 
 const key =
@@ -67,7 +65,6 @@ if (key) process.env.INDEXER_PROJECT_ID = key;
 if (token) process.env.RELAY_BEARER_TOKEN = token;
 const indexer = keyedIndexer(indexerHttp, indexerWs);
 (globalThis as { WebSocket?: unknown }).WebSocket = indexer.WebSocket;
-setNetworkId(networkId as never);
 
 if (existsSync(path.join(work, 'results.json'))) throw new Error(`${work} already holds a run: use a new directory`);
 mkdirSync(work, { recursive: true });
@@ -156,23 +153,9 @@ async function relayIdle(timeoutMs = 180_000): Promise<Record<string, unknown>> 
   }
 }
 
-/** The midnight-js indexer provider (rc.2) on the keyed URLs; a dropped HTTP response is retried, as Passport's client does. */
+/** The midnight-js indexer provider on the keyed URLs. */
 function keyedPublicDataProvider(): any {
-  const pdp: any = indexerPublicDataProvider(indexer.httpUrl, indexer.wsUrl, indexer.WebSocket as never);
-  for (const name of ['watchForTxData', 'watchForDeployTxData']) {
-    const fn = pdp[name].bind(pdp);
-    pdp[name] = async (...a: unknown[]) => {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          return await fn(...a);
-        } catch (err) {
-          if (attempt > 3 || !/Premature close/.test(String(err))) throw err;
-          await delay(500 * attempt);
-        }
-      }
-    };
-  }
-  return pdp;
+  return indexerPublicDataProvider({ queryURL: indexer.httpUrl, subscriptionURL: indexer.wsUrl, webSocket: indexer.WebSocket as any });
 }
 
 const results: Record<string, any> = { networkId, startedAt: new Date().toISOString(), parts: only ?? 'counter, cft' };
@@ -184,9 +167,9 @@ if (runCounter) {
   const env = { fixturesDir, userProofServer, indexerHttp: indexer.httpUrl, indexerWs: indexer.wsUrl } as TestEnv;
   const relay = { url: relayUrl, token };
   const { compiled } = await counterModule(env);
-  const { providers, submitted } = await counterProviders(env, relay, userProofServer);
+  const { providers, submitted } = await counterProviders(env, relay, userProofServer, networkId);
   providers.publicDataProvider = keyedPublicDataProvider();
-  const counter: Record<string, any> = { stack: 'Compact 0.35.0, midnight-js 5.0.0-rc.2, ledger-v9 1.0.0-rc.5', proofServer: userProofServer };
+  const counter: Record<string, any> = { stack: 'Compact 0.36.1, midnight-js 5.0.1, ledger-v9 1.0.2', proofServer: userProofServer };
   results.counter = counter;
 
   say('counter: deploy (POST /balance, POST /submit)');
@@ -205,10 +188,10 @@ if (runCounter) {
     circuitId: 'increment',
   } as any);
   const t1 = Date.now();
-  const proved: any = await providers.proofProvider.proveTx({ version: 'v9', tx: unproven.private.unprovenTx });
+  const proved: any = await providers.proofProvider.proveTx(unproven.private.unprovenTx);
   const proveMs = Date.now() - t1;
   const t2 = Date.now();
-  const r = await relayFetch('/relay', { tx: hex(proved.tx.serialize()) });
+  const r = await relayFetch('/relay', { tx: hex(proved.serialize()) });
   counter.increment = { proveMs, relayMs: Date.now() - t2, relayStatus: r.status, relayAnswer: r.json };
   if (r.status === 200) counter.increment.indexed = await indexedTx(r.json.txId);
   say(`counter: increment answered ${r.status}${counter.increment.indexed ? ` ${counter.increment.indexed.status} at block ${counter.increment.indexed.height}` : `: ${JSON.stringify(r.json)}`}`);
@@ -218,7 +201,7 @@ if (runCounter) {
 }
 
 if (runCft) {
-  const cft: Record<string, any> = { stack: 'Compact 0.36.1, midnight-js 5.0.1, ledger-v9 1.0.2', proofServer: stockProofServer };
+  const cft: Record<string, any> = { stack: 'Compact 0.36.1, midnight-js 5.0.1, ledger-v9 1.0.2', proofServer: userProofServer };
   results.cft = cft;
   const driver = bundleDriver({
     entry: 'cft/deploy-token.ts',
@@ -229,7 +212,7 @@ if (runCft) {
   say('cft: deploy, then register');
   const r: any = await runDriver(
     driver,
-    { relayUrl, indexerHttp, indexerWs, userProofServer: stockProofServer, cftClientDir, workDir: work, networkId },
+    { relayUrl, indexerHttp, indexerWs, userProofServer, cftClientDir, workDir: work, networkId },
     path.join(work, 'cft-driver.log'),
   );
   cft.driver = r;

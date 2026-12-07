@@ -1,6 +1,6 @@
 // A headless Chromium driven over the DevTools protocol, and a "proof bridge" that sends midnight-js's proof-server
 // requests through a page in it: the page, served at http://localhost:<port>, posts each request to the proof server
-// with fetch, cross-origin, exactly as the dApp page will (plan P1.5 step 2). midnight-js in Node points its proof
+// with fetch, cross-origin, exactly as the dApp page will. midnight-js in Node points its proof
 // provider at the bridge; the bridge hands each payload to the page and returns the page's answer.
 
 import { spawn, type ChildProcess } from 'node:child_process';

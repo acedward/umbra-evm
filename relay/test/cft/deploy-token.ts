@@ -1,8 +1,7 @@
-// Does a transaction built and proved with cft-client's stack (midnight-js 5.0.1, ledger-v9 1.0.2, Compact 0.36.1) pass
-// through the relay, which runs Passport's (wallet-sdk-facade 5.0.0-rc.0, ledger-v9 1.0.0-rc.5)? A CftToken is deployed
-// and the deployer registers with it; the client has no wallet, so the relay balances and submits both (POST /balance
-// with 1.0.2's unbound bytes, the relay's finalized bytes read back by 1.0.2, POST /submit). The register circuit is
-// proved by the user's proof server given in the arguments (the stock 9.0.2, cft-client's own).
+// A CftToken from cft-client (midnight-js 5.0.1, ledger-v9 1.0.2, Compact 0.36.1) deployed through the relay, and the
+// deployer's `register` call with it. The client has no wallet, so the relay balances and submits both (POST /balance
+// with the unbound bytes, the relay's finalized bytes read back with ledger-v9, POST /submit). The circuits are proved
+// by the user's proof server given in the arguments.
 //
 // Bundled by test/cft-token.test.ts and test/preprod/contract-calls.ts with esbuild (`--alias:@cft=<cft-client>`,
 // packages external) into a directory whose node_modules is cft-client's own, so the driver and cft-client's code share
@@ -101,7 +100,6 @@ const providers: any = createMidnightProviders({
         finalizedBytes: answer.tx.length,
         txHash: answer.txHash,
       };
-      // The relay's finalized bytes (ledger-v9 rc.5), read back by this client's 1.0.2.
       return ledger.Transaction.deserialize('signature', 'proof', 'binding', answer.tx);
     },
   } as any),
@@ -128,8 +126,8 @@ const deployed: any = await deployContract(providers, {
   initialPrivateState: {},
 } as any);
 const deployMs = Date.now() - t0;
-// The register call is recorded whatever the node answers: on a node whose contract runtime is older than the
-// client's, the node can refuse it after the relay has balanced it (see test/cft-token.test.ts).
+// The register call is recorded whatever the node answers: a refusal after the relay has balanced it is reported with
+// the relay's answer (test/cft-token.test.ts requires it to be accepted).
 const t1 = Date.now();
 let register: Record<string, unknown>;
 try {

@@ -1,4 +1,5 @@
-// One Passport account, PR 188 as it is, deployed through the relay, on the localnet or on Preprod.
+// One Passport account (PR 188 built with passport-port/, Compact 0.36.1), deployed through the relay, on the localnet
+// or on Preprod.
 //
 // PR 188 has no evm_k256 deploy path, so: CustodyAccount.deployDormant with an EvmK256Device of a
 // SoftwareEvmWallet, then callTx.activate_initial_device_with_evm_k256(...device.activationArgs(salt)). 14 deploy
@@ -6,9 +7,9 @@
 // The client has no wallet: every transaction is balanced and submitted by the relay (page/src/relay-provider.ts);
 // the activation's circuit is proved by the "user's" proof server given on the command line.
 //
-// Bundled with esbuild by helpers/driver.ts (`passportBundle`: `@passport` is <passport>/contract, `@passport-stack` the
-// stack file for the tree's midnight-js version, packages external) into a directory whose node_modules is Passport's
-// own, so this driver, Passport's client and its compiled contract share one copy of every package. Prints one line
+// Bundled with esbuild by helpers/driver.ts (`passportBundle`: `@passport` is <passport>/contract, packages external)
+// into a directory whose node_modules is Passport's own, so this driver, Passport's client and its compiled contract
+// share one copy of every package. Prints one line
 // `RESULT {json}`; a run that stops part way prints `PARTIAL {json}` (the transactions accepted so far, the step it
 // stopped in and the error) and exits 1.
 //
@@ -29,12 +30,11 @@ import { Contract, ledger as accountLedger } from '@passport/src/wallet/contract
 import { generateEncKeyPair } from '@passport/src/wallet/inbox.ts';
 import { EvmK256Device, SoftwareEvmWallet } from '@passport/src/wallet/signer-evm-k256.ts';
 import { makeWitnesses } from '@passport/src/wallet/witnesses.ts';
-import { contractState, passportProviders, stack } from '@passport-stack';
 
 import { relayClient } from '../../../page/src/relay-provider.ts';
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 import { memoryPrivateStateProvider } from '../helpers/memory-private-state.ts';
-import { gateProofsOnLoad } from './stack.ts';
+import { contractState, gateProofsOnLoad, passportProviders, stack } from './stack.ts';
 
 // As Passport's src/node/wallet.ts: fresh sockets per indexer request, and `ws` for GraphQL subscriptions.
 const cjsRequire = createRequire(import.meta.url);

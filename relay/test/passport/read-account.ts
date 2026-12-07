@@ -23,10 +23,10 @@ import {
   restoreEvmK256Device,
 } from '@passport/src/wallet/signer-evm-k256.ts';
 import { makeWitnesses } from '@passport/src/wallet/witnesses.ts';
-import { contractState, passportProviders, stack } from '@passport-stack';
 
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 import { memoryPrivateStateProvider } from '../helpers/memory-private-state.ts';
+import { contractState, passportProviders, stack } from './stack.ts';
 
 const cjsRequire = createRequire(import.meta.url);
 const http = cjsRequire('node:http') as typeof import('node:http');

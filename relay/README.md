@@ -5,15 +5,10 @@ proved, unbalanced transaction. The relay adds the DUST spend from its own walle
 proof server, signs, and submits the transaction. It never adds NIGHT or tokens, and it never proves the page's
 circuits: the user's proof server does that.
 
-It runs on Passport's versions: wallet-sdk-facade 5.0.0-rc.0 and ledger-v9 1.0.0-rc.5. It also reads and balances
-transactions built with midnight-js 5.0.1 and ledger-v9 1.0.2, and those clients read its answer back
-(`test/cft-token.test.ts`). On the localnet's node (2.1.0-rc.4), a CftToken deploy built that way is accepted. A
-CftToken `register` call is balanced by the relay and then refused by that node with `Custom error: 104` (the
-contract's on-chain program failed when the node ran it). On Preprod (node 2.1.101), the same deploy and `register`
-are both accepted, and a contract call built with Passport's versions (Compact 0.35.0, midnight-js 5.0.0-rc.2) is
-refused with `Custom error: 104` (`test/preprod/contract-calls.ts`). A Passport account built from
-`passport-port/` (Compact 0.36.1, midnight-js 5.0.1) is deployed and activated on Preprod through this relay: 15
-transactions, all accepted (`test/preprod/passport-account.ts`).
+It runs on wallet-sdk 2.0.1's packages: wallet-sdk-facade 5.0.1, dust-wallet 5.1.0 and ledger-v9 1.0.2. Its tests'
+clients are on the same line: midnight-js 5.0.1, compact-runtime 0.21.0 and contracts compiled with Compact 0.36.1
+(the counter fixture, cft-client's CftToken, and Passport built from `passport-port/`). Proof server 9.0.2 proves both
+the relay's DUST spends and the clients' circuits.
 
 ## Routes
 
@@ -35,14 +30,19 @@ All bodies are JSON. A transaction is hex-encoded bytes.
   error 170). The TTL counts from after this wait.
 - The DUST spend expires at `ttl`. The relay uses the caller's `ttl` if it is 15 seconds to `RELAY_TX_TTL_MS` ahead.
   Otherwise it uses `RELAY_TX_TTL_MS`. A balanced transaction must be submitted before then. If the transaction is not
-  submitted through the relay, the relay releases its DUST 30 seconds after the TTL.
+  submitted through the relay, the relay releases its DUST 30 seconds after the TTL. When the node refuses a
+  submitted transaction, the wallet gives its DUST back if the refusal proves that no block holds it; otherwise the
+  DUST stays booked until the wallet's sync or the TTL settles it.
 - The relay answers with these error codes:
   - `400`: the bytes are not a proved, unbound (or for `/submit`, finalized) ledger-9 transaction. Nothing is spent.
   - `401`: the bearer token is missing or wrong.
   - `403`: the `Origin` is not in `RELAY_CORS_ORIGINS`.
   - `415`: the POST body is not `application/json`.
   - `422`: the wallet cannot balance the transaction.
-  - `502`: the node refused the transaction.
+  - `502`: the node refused the transaction. When the node said why, the answer's `node` field holds its answer: the
+    JSON-RPC error's `code` (1010 for an invalid transaction), `message` and `data` (for example
+    `Custom error: 104`), or `kind` and `message` for a refusal on the transaction's status stream. `error` repeats
+    the code and message.
   - `503`: the wallet is not synced, or its DUST is still pending. The answer includes `Retry-After`.
 
 `page/src/relay-provider.ts` implements midnight-js's `walletProvider.balanceTx` and `midnightProvider.submitTx`
@@ -109,31 +109,25 @@ RELAY_PROOF_SERVER=… RELAY_STATE_DIR=… RELAY_PORT=… RELAY_CORS_ORIGINS=…
 `npm test` runs every `test/*.test.ts`, one file at a time, because the localnet suites share the genesis wallet.
 
 - `test/offline.test.ts` needs no network. It covers loopback-only binding, the mnemonic forms, the env file,
-  redaction and origins.
-- The other suites need the localnet in `test/localnet/` (see its README) with its three proof servers. Give them the
-  ports through `AA00083_RUN_ENV=<path to run.env>`. Inside a container on the compose network, use `TEST_NODE_URL`,
-  `TEST_INDEXER_HTTP`, `TEST_INDEXER_WS`, `TEST_RELAY_PROOF_SERVER`, `TEST_USER_PROOF_SERVER` and
-  `TEST_STOCK_PROOF_SERVER`. Without a localnet, these suites are skipped.
+  redaction, origins, the fee margin and the node's refusal in a 502 answer.
+- The other suites need the localnet in `test/localnet/` (see its README) with its two proof servers, the relay's and
+  the user's. Give them the ports through `AA00083_RUN_ENV=<path to run.env>`. Inside a container on the compose
+  network, use `TEST_NODE_URL`, `TEST_INDEXER_HTTP`, `TEST_INDEXER_WS`, `TEST_RELAY_PROOF_SERVER` and
+  `TEST_USER_PROOF_SERVER`. Without a localnet, these suites are skipped.
   - `relay.test.ts`: the four relay scenarios (accepted, refused bytes, two at once, the token), `/status`, CORS,
-    the state on disk, an unsynced wallet, and the logs. It deploys and calls a Compact 0.35.0 counter
-    (`test/fixtures/counter.compact`, compiled into `TEST_FIXTURES_DIR`).
-  - `passport-account.test.ts`: deploys a Passport account (15 transactions) through the relay, with Passport's
-    proof server (9.0.0-rc.8) as the user's. A second case checks that the stock proof server (9.0.2) refuses the
-    activation proof of this Compact 0.35.0 build (`k = 15 is too small for the given circuit`). It needs Passport's
-    build in `TEST_PASSPORT_DIR`.
+    the state on disk, an unsynced wallet, the node's refusal in a 502 answer, and the logs. It deploys and calls a
+    counter (`test/fixtures/counter.compact`, compiled with Compact 0.36.1 into `TEST_FIXTURES_DIR`).
+  - `passport-account.test.ts`: deploys a Passport account (15 transactions) through the relay, with the user's
+    proof server. It needs Passport built from `passport-port/` in `TEST_PASSPORT_DIR`.
   - `proof-server-browser.test.ts`: a page at `http://localhost:<port>` in headless Chromium sends midnight-js's
-    proof requests to each proof server. It needs `TEST_CHROMIUM` or Playwright's cached headless shell. In a
+    proof requests to the user's proof server. It needs `TEST_CHROMIUM` or Playwright's cached headless shell. In a
     container, also set `TEST_CHROMIUM_NO_SANDBOX=1`.
-  - `cft-token.test.ts`: deploys a CftToken and calls `register`, built on cft-client's stack (midnight-js 5.0.1,
-    ledger-v9 1.0.2) and proved by the stock proof server. The deploy must be accepted. The `register` call must be
-    balanced, then either accepted or refused by the node with `Custom error: 104`. It needs cft-client's build in
-    `TEST_CFT_CLIENT_DIR`.
+  - `cft-token.test.ts`: deploys a CftToken and calls `register` (cft-client), proved by the user's proof server.
+    Both must be accepted. It needs cft-client's build in `TEST_CFT_CLIENT_DIR`.
 
 The Passport and cft-client drivers (`test/passport/`, `test/cft/`) are bundled with esbuild into a directory whose
 `node_modules` links to that project's own, so the driver and the project's code share one copy of every package. The
-Passport drivers' version-specific part (the providers, the network id, the contract-state read) is in
-`test/passport/stack-rc.ts` for Passport's own pins (midnight-js 5.0.0-rc.2) and in `test/passport/stack-5.ts` for
-midnight-js 5.0.1; the bundle takes the one that matches the Passport tree's `midnight-js-contracts`.
+Passport drivers' providers and contract-state read are in `test/passport/stack.ts`.
 
 `test/preprod/passport-account.ts` is not part of `npm test`, because it spends Preprod DUST. Against a running,
 synced relay, it deploys one Passport account from a fresh software key (`test/passport/deploy-account.ts` with
@@ -147,9 +141,8 @@ synced relay, it deploys one Passport account from a fresh software key (`test/p
   `fee` of each transaction is reported beside it.
 - A read of the account with the same key, from a new process (`test/passport/read-account.ts`), finds that device.
 
-`test/preprod/contract-calls.ts`, also outside `npm test`, deploys a Compact 0.35.0 counter on the relay's own
-packages and calls `increment`, then deploys a CftToken on cft-client's stack and calls `register`, all through a
-running relay. It records each transaction's indexer result and block, and each refusal with the relay's answer.
+`test/preprod/contract-calls.ts`, also outside `npm test`, deploys the counter fixture and calls `increment`, then
+deploys a CftToken (cft-client) and calls `register`, all through a running relay. It records each transaction's indexer result and block, and each refusal with the relay's answer.
 
 The script headers list their settings. The indexer key is the client side's own setting
 (`PAGE_HOST_BLOCKFROST_PROJECT_ID`). The drivers receive the key and the relay token through the environment, never

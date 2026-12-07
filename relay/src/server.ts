@@ -211,7 +211,7 @@ export function startServer(cfg: RelayConfig, wallet: RelayWallet): Promise<Rela
       if (e instanceof RelayError && e.retryAfterSeconds !== undefined) {
         res.setHeader('Retry-After', String(e.retryAfterSeconds));
       }
-      send(res, status, { error: message });
+      send(res, status, { ...(e instanceof RelayError ? e.fields : undefined), error: message });
     });
   });
   server.requestTimeout = 0;

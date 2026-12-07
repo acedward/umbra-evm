@@ -1,5 +1,5 @@
-// The small contract of the relay's localnet test (plan P1.3 step 1): one public counter, one circuit, no witness, no
-// coin. Compiled with Compact 0.35.0 and --feature-zkir-v3, as Passport PR 188 compiles its contracts.
+// The small contract of the relay's localnet test: one public counter, one circuit, no witness, no coin. Compiled with
+// Compact 0.36.1: `compact compile +0.36.1 test/fixtures/counter.compact <TEST_FIXTURES_DIR>/counter`.
 pragma language_version >= 0.17.0;
 
 import CompactStandardLibrary;

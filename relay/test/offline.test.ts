@@ -17,6 +17,7 @@ import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 import { ConfigError, loadConfig, loopbackHost, parseEnvFile, parseOrigin, seedFromSecret } from '../src/config.ts';
 import { FEE_BLOCKS_MARGIN_MAX, feeMargin, readMaxPriceAdjustment } from '../src/fee-margin.ts';
 import { redact, registerSecret } from '../src/log.ts';
+import { nodeRefusal, refusalText } from '../src/node-refusal.ts';
 import { scaleCompactHex } from '../src/scale.ts';
 import { runRelayToExit } from './helpers/relay-process.ts';
 
@@ -248,5 +249,55 @@ describe('the fee margin', () => {
     } finally {
       await indexer.close();
     }
+  });
+});
+
+describe("the node's answer to a refused transaction", () => {
+  // The wallet SDK's rejection, as `Effect.runPromise` produces it with wallet-sdk-capabilities 4.0.1 and effect 3.22:
+  // a FiberFailure whose cause (under a registered symbol) fails with the facade's SubmissionError, whose cause is the
+  // node client's SubmissionError, whose cause is polkadot.js's RpcError.
+  function rejection(nodeError: unknown): Error {
+    const e = new Error('Transaction submission error');
+    e.name = '(FiberFailure) SubmissionError';
+    Object.defineProperty(e, Symbol.for('effect/Runtime/FiberFailure/Cause'), {
+      value: {
+        _tag: 'Fail',
+        error: {
+          _tag: 'SubmissionError',
+          message: 'Transaction submission error',
+          cause: { _tag: 'SubmissionError', message: 'Transaction submission failed', cause: nodeError },
+        },
+      },
+    });
+    return e;
+  }
+  const rpcError = (message: string, code: number, data?: string) => Object.assign(new Error(message), { name: 'RpcError', code, data });
+
+  it('finds the pool refusal: its code, message and data', () => {
+    const r = nodeRefusal(rejection(rpcError('1010: Invalid Transaction: Custom error: 104', 1010, 'Custom error: 104')));
+    assert.deepEqual(r, { code: 1010, message: '1010: Invalid Transaction: Custom error: 104', data: 'Custom error: 104' });
+    assert.equal(refusalText(r!), '1010: Invalid Transaction: Custom error: 104');
+  });
+
+  it('finds it in a bare SubmissionError and in an AggregateError too', () => {
+    const bare = { _tag: 'SubmissionError', message: 'x', cause: { _tag: 'SubmissionError', cause: rpcError('1012: Transaction is temporarily banned', 1012) } };
+    assert.equal(nodeRefusal(bare)?.code, 1012);
+    const aggregate = new AggregateError([rejection(rpcError('1014: Priority is too low', 1014)), new Error('release failed')], 'both');
+    assert.equal(nodeRefusal(aggregate)?.code, 1014);
+  });
+
+  it('reports a refusal from the status stream by its kind', () => {
+    const r = nodeRefusal(rejection({ _tag: 'TransactionInvalidError', message: 'Transaction is invalid and was rejected by the node' }));
+    assert.deepEqual(r, { kind: 'TransactionInvalidError', message: 'Transaction is invalid and was rejected by the node' });
+    assert.equal(refusalText(r!), 'TransactionInvalidError: Transaction is invalid and was rejected by the node');
+  });
+
+  it('finds nothing in an error without a node answer, and ignores string codes', () => {
+    assert.equal(nodeRefusal(new Error('timeout')), undefined);
+    assert.equal(nodeRefusal(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })), undefined);
+    assert.equal(nodeRefusal(undefined), undefined);
+    const loop: Record<string, unknown> = { message: 'loop' };
+    loop.cause = loop;
+    assert.equal(nodeRefusal(loop), undefined);
   });
 });

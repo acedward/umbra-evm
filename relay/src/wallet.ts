@@ -1,4 +1,4 @@
-// The relay's wallet: one wallet-sdk facade (Passport PR 188's pins: facade 5.0.0-rc.0, ledger-v9 1.0.0-rc.5), built as
+// The relay's wallet: one wallet-sdk facade (wallet-sdk 2.0.1's set: facade 5.0.1, ledger-v9 1.0.2), built as
 // Passport's contract/src/node/wallet.ts builds its funding wallet, plus a snapshot of the synced state on disk.
 //
 // Balancing follows Passport's balanceTx path (wallet.ts:223-239): adoptTransaction(bytes, 'Unbound') →
@@ -15,29 +15,33 @@ import * as ledger from '@midnightntwrk/ledger-v9';
 import { NoOpTransactionHistoryStorage } from '@midnightntwrk/wallet-sdk-abstractions';
 import { MidnightBech32m } from '@midnightntwrk/wallet-sdk-address-format';
 import { DustWallet } from '@midnightntwrk/wallet-sdk-dust-wallet';
-import { WalletFacade, type FacadeState } from '@midnightntwrk/wallet-sdk-facade';
+import { isAwaiting, WalletFacade, type FacadeState } from '@midnightntwrk/wallet-sdk-facade';
 import { HDWallet, Roles } from '@midnightntwrk/wallet-sdk-hd';
 import { ShieldedWallet } from '@midnightntwrk/wallet-sdk-shielded';
 import { createKeystore, PublicKey, UnshieldedWallet } from '@midnightntwrk/wallet-sdk-unshielded-wallet';
 
 import type { RelayConfig } from './config.ts';
 import type { FeeMargin } from './fee-margin.ts';
-import { errorText, log } from './log.ts';
+import { errorText, log, redact } from './log.ts';
+import { nodeRefusal, refusalText } from './node-refusal.ts';
 import { scaleCompactHex } from './scale.ts';
 
 const STATE_FILE = 'wallet-state.json';
 const STATE_FORMAT = 'umbra-evm-relay-wallet-state';
 const SPECK_PER_DUST = 10n ** 15n;
 
-/** A failure the HTTP layer maps to a status code; `message` is safe to return to the caller. */
+/** A failure the HTTP layer maps to a status code; `message` and `fields` are safe to return to the caller. */
 export class RelayError extends Error {
   override readonly name = 'RelayError';
   readonly status: number;
   readonly retryAfterSeconds: number | undefined;
-  constructor(status: number, message: string, retryAfterSeconds?: number) {
+  /** More fields of the answer's body, beside `error`. */
+  readonly fields: Record<string, unknown> | undefined;
+  constructor(status: number, message: string, retryAfterSeconds?: number, fields?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.fields = fields;
   }
 }
 
@@ -158,7 +162,7 @@ export class RelayWallet {
     const keys = deriveRoleSeeds(cfg.seed);
     const networkId = cfg.networkId;
     const coinPublicKey = ledger.ZswapSecretKeys.fromSeed(keys[Roles.Zswap]).coinPublicKey;
-    const unshieldedKeystore = createKeystore({ kind: 'schnorr', secret: keys[Roles.NightExternal] }, networkId as never);
+    const unshieldedKeystore = createKeystore({ kind: 'schnorr', secret: keys[Roles.NightExternal] }, networkId);
 
     mkdirSync(cfg.stateDir, { recursive: true, mode: 0o700 });
     const snapshot = readSnapshot(cfg.stateDir, networkId, coinPublicKey);
@@ -174,39 +178,39 @@ export class RelayWallet {
 
     const restoredParts = { shielded: false, unshielded: false, dust: false };
     const facade = await WalletFacade.init({
-      configuration: configuration as never,
+      configuration,
       shielded: (c) => {
         if (snapshot) {
           const r = ShieldedWallet(c).tryRestore(snapshot.shielded);
           if (r._tag === 'Right') {
             restoredParts.shielded = true;
-            return r.right as never;
+            return r.right;
           }
           log('warn', 'shielded snapshot unreadable; syncing from the start', { error: errorText(r.left) });
         }
-        return ShieldedWallet(c).startWithSeed(keys[Roles.Zswap]) as never;
+        return ShieldedWallet(c).startWithSeed(keys[Roles.Zswap]);
       },
       unshielded: (c) => {
         if (snapshot) {
           const r = UnshieldedWallet(c).tryRestore(snapshot.unshielded);
           if (r._tag === 'Right') {
             restoredParts.unshielded = true;
-            return r.right as never;
+            return r.right;
           }
           log('warn', 'unshielded snapshot unreadable; syncing from the start', { error: errorText(r.left) });
         }
-        return UnshieldedWallet(c).startWithPublicKey(PublicKey.fromKeyStore(unshieldedKeystore)) as never;
+        return UnshieldedWallet(c).startWithPublicKey(PublicKey.fromKeyStore(unshieldedKeystore));
       },
       dust: (c) => {
         if (snapshot) {
           const r = DustWallet(c).tryRestore(snapshot.dust);
           if (r._tag === 'Right') {
             restoredParts.dust = true;
-            return r.right as never;
+            return r.right;
           }
           log('warn', 'dust snapshot unreadable; syncing from the start', { error: errorText(r.left) });
         }
-        return DustWallet(c).startWithSeed(keys[Roles.Dust]) as never;
+        return DustWallet(c).startWithSeed(keys[Roles.Dust]);
       },
     });
     await facade.start({ shielded: keys[Roles.Zswap], unshielded: keys[Roles.NightExternal], dust: keys[Roles.Dust] });
@@ -306,7 +310,8 @@ export class RelayWallet {
         shieldedAvailable: s.shielded.availableCoins.length,
         unshieldedAvailable: s.unshielded.availableCoins.length,
       },
-      pendingTransactions: s.pending.length,
+      // Transactions the wallet balanced, finalized or submitted and still awaits an answer for.
+      pendingTransactions: s.lifecycle.filter(isAwaiting).length,
       progress: this.progress(),
     };
   }
@@ -431,9 +436,22 @@ export class RelayWallet {
     } catch (e) {
       throw new RelayError(422, `the transaction cannot be balanced: ${errorText(e)}`);
     }
+    let signed: Awaited<ReturnType<WalletFacade['signRecipe']>>;
     try {
-      const signed = await this.facade.signRecipe(recipe, this.signSegment);
-      const finalized = await this.facade.finalizeRecipe(signed);
+      signed = await this.facade.signRecipe(recipe, this.signSegment);
+    } catch (e) {
+      await this.facade.revert(recipe, 'relay: balancing did not complete').catch((r) =>
+        log('warn', 'revert after a failed balancing failed', { error: errorText(r) }));
+      throw new RelayError(502, `the DUST spend could not be proved or bound: ${errorText(e)}`);
+    }
+    // A failed finalizeRecipe gives every part of the recipe back itself.
+    let finalized: Awaited<ReturnType<WalletFacade['finalizeRecipe']>>;
+    try {
+      finalized = await this.facade.finalizeRecipe(signed);
+    } catch (e) {
+      throw new RelayError(502, `the DUST spend could not be proved or bound: ${errorText(e)}`);
+    }
+    try {
       const out = finalized.serialize();
       const tx = parseTransaction(out, 'Finalized');
       const txHash = tx.transactionHash();
@@ -442,7 +460,7 @@ export class RelayWallet {
       this.#scheduleRevert(txHash, finalized, ttl);
       return { finalized: out, txHash, identifiers, estimatedFeeSpecks };
     } catch (e) {
-      await this.facade.revert(recipe, 'relay: balancing did not complete').catch((r) =>
+      await this.facade.revertTransaction(finalized, 'relay: balancing did not complete').catch((r) =>
         log('warn', 'revert after a failed balancing failed', { error: errorText(r) }));
       if (e instanceof RelayError) throw e;
       throw new RelayError(502, `the DUST spend could not be proved or bound: ${errorText(e)}`);
@@ -451,11 +469,11 @@ export class RelayWallet {
 
   /** A balanced transaction that is never submitted through the relay keeps its DUST reserved; once its TTL has passed
    *  it can no longer be included, so the reservation is given back. */
-  #scheduleRevert(txHash: string, finalized: { serialize(): Uint8Array }, ttl: Date): void {
+  #scheduleRevert(txHash: string, finalized: Parameters<WalletFacade['revertTransaction']>[0], ttl: Date): void {
     const ms = Math.max(0, ttl.getTime() - Date.now()) + 30_000;
     const timer = setTimeout(() => {
       this.#unsubmitted.delete(txHash);
-      this.facade.revertTransaction(finalized as never, 'relay: balanced but not submitted before its TTL').then(
+      this.facade.revertTransaction(finalized, 'relay: balanced but not submitted before its TTL').then(
         () => log('info', 'released the DUST of a balanced transaction that was not submitted', { txHash }),
         (e) => log('warn', 'could not release an unsubmitted transaction', { txHash, error: errorText(e) }),
       );
@@ -480,14 +498,20 @@ export class RelayWallet {
       this.#settled = this.#settleAfter(id);
       return id;
     } catch (e) {
+      // The facade gives the DUST back itself when the failure proves that no block holds the transaction (the node
+      // refused it, or it was never sent); otherwise the DUST stays booked until sync or the TTL settles it.
       if (timer) {
-        // The relay balanced this one: give its DUST back now rather than at the TTL.
         clearTimeout(timer);
         this.#unsubmitted.delete(txHash);
-        await this.facade.revertTransaction(handle, 'relay: the node refused the transaction').catch((r) =>
-          log('warn', 'revert after a refused submission failed', { txHash, error: errorText(r) }));
       }
-      throw new RelayError(502, `the node refused the transaction: ${errorText(e)}`);
+      const refusal = nodeRefusal(e);
+      if (!refusal) throw new RelayError(502, `the node refused the transaction: ${errorText(e)}`);
+      const node = {
+        ...refusal,
+        message: redact(refusal.message),
+        ...(refusal.data === undefined ? {} : { data: redact(refusal.data) }),
+      };
+      throw new RelayError(502, `the node refused the transaction: ${refusalText(node)}`, undefined, { node });
     }
   }
 

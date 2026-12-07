@@ -161,7 +161,7 @@ export function loadConfig(env: Env = process.env): RelayConfig {
     return v;
   };
 
-  // The relay's own Blockfrost project id (questions file Q11: one setting per component, never another's), from the
+  // The relay's own Blockfrost project id (one setting per component, never another's), from the
   // environment or else from the env file under the same name. Optional: a localnet indexer needs none.
   const projectId = env.RELAY_BLOCKFROST_PROJECT_ID?.trim() || envFile?.get('RELAY_BLOCKFROST_PROJECT_ID')?.trim() || undefined;
   if (projectId !== undefined) {
