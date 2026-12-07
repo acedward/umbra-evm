@@ -8,13 +8,16 @@ import '@fontsource/instrument-sans/500.css';
 import '@fontsource/instrument-sans/600.css';
 import './styles.css';
 
+import { CHAIN_ID, CHAIN_ID_HEX, CHAIN_NAME, NATIVE_CURRENCY } from '../../mock-umbradb/src/network.ts';
 import { bytesToHex } from '../vendor/passport/src/wallet/hex.js';
 import { CftSession } from './cft.ts';
 import { formatAmount, parseAmount } from './cft/amounts.ts';
 import { standardTokens } from './cft/standard-tokens.ts';
 import { injectedProvider, type Eip1193 } from './eip1193.ts';
 import { logMark, setupLog } from './log.ts';
-import { CREATION_TXS, holdsAccount, PageError, Session, short, tokenName, tokenSymbol, type DeploymentRecord, type Holding } from './passport.ts';
+import { CREATION_TXS, holdsAccount, PageError, Session, type DeploymentRecord, type Holding } from './passport.ts';
+import { shortAddress } from './short.ts';
+import { tokenName, tokenSymbol } from './token-names.ts';
 import {
   configSummary,
   hostTestValues,
@@ -27,7 +30,7 @@ import {
   TEST_VALUE_FIELDS,
   type Settings,
 } from './settings.ts';
-import { $, block, copyButton, drawBalances, drawReceive, setBusy, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
+import { $, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type TokenRow } from './ui.ts';
 import { CFT_KIND, PASSPORT_KIND, tokenFieldsProblem, UmbraDb } from './umbradb.ts';
 
 let settings: Settings = loadSettings();
@@ -151,7 +154,7 @@ async function connect(): Promise<Session> {
   labelStart(session.account !== undefined);
   cft = await CftSession.open(session.store, session.wallet, settings);
   provider.on?.('accountsChanged', () => location.reload());
-  $('who').textContent = short(session.evm);
+  showShort('who', session.evm);
   $('who').hidden = false;
   $('connect').textContent = 'Connected';
   block($<HTMLButtonElement>('connect'), true);
@@ -169,7 +172,7 @@ async function showEarlierAttempt(): Promise<void> {
 }
 
 function earlierText(d: DeploymentRecord): string {
-  const where = d.address ? ` (contract ${short(d.address)})` : '';
+  const where = d.address ? ` (contract ${shortAddress(d.address)})` : '';
   const why = d.error ? `: ${d.error}` : '';
   return `An earlier attempt stopped after ${d.submitted.length} of ${CREATION_TXS} transactions${where}${why}. Create account deploys a new account; the earlier one is left as it is.`;
 }
@@ -180,10 +183,10 @@ async function showAccount(changed: string[] = []): Promise<void> {
   $('start').hidden = s.record !== undefined;
   $('balances').hidden = false;
   $('evmCard').hidden = false;
-  $('acct').textContent = s.record?.address ?? 'none yet';
-  $('evm').textContent = s.evm;
-  const umbra = umbraDb();
-  $('rpc').textContent = umbra ? umbra.rpcUrl(await umbra.apiKey()) : 'set UmbraDB in Config';
+  showShort('acct', s.record?.address, 'none yet');
+  showShort('evm', s.evm);
+  await drawNetworkFields();
+  if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
   drawTable(changed);
   drawCft();
   const pending = s.record ? await s.pendingChange() : undefined;
@@ -193,10 +196,78 @@ async function showAccount(changed: string[] = []): Promise<void> {
 
 function drawTable(changed: string[] = []): void {
   if (!session) return;
-  drawBalances(session.record ? session.holdings : undefined, { busy, watched, inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, token: tokenRow(changed) });
+  drawBalances(session.record ? session.holdings : undefined, { busy, inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, token: tokenRow(changed) });
   $('netStatus').textContent = !networkAdded
     ? 'Add the UmbraDB network to your wallet, then watch your private tokens there.'
     : watched ? 'Your wallet has the network and shows these tokens.' : 'The network is in your wallet. Watch the tokens to see their balances there.';
+}
+
+/** The UmbraDB RPC URL as the page shows it: the API key cut to its first 4 characters. */
+let rpcShown = '';
+
+/** Add Network Manually: the fields of MetaMask's "Add a custom network" form, with this page's values. */
+async function drawNetworkFields(): Promise<void> {
+  const umbra = umbraDb();
+  let rpc: HTMLElement | string = 'set UmbraDB in Config';
+  rpcShown = '';
+  if (umbra) {
+    const key = await umbra.apiKey();
+    const full = umbra.rpcUrl(key);
+    const masked = new URL(full);
+    masked.searchParams.set('api-key', `${key.slice(0, 4)}...`);
+    rpcShown = masked.toString();
+    rpc = copyValue(rpcShown, full);
+  }
+  const chainId = copyValue(String(CHAIN_ID));
+  chainId.append(` (hex ${CHAIN_ID_HEX})`);
+  const fields: [string, HTMLElement | string][] = [
+    ['Network name', copyValue(CHAIN_NAME)],
+    ['Default RPC URL', rpc],
+    ['Chain ID', chainId],
+    ['Currency symbol', copyValue(NATIVE_CURRENCY.symbol)],
+    ['Block explorer URL', 'leave empty'],
+  ];
+  $('netFields').replaceChildren(...fields.flatMap(([name, value]) => {
+    const dt = document.createElement('dt');
+    dt.textContent = name;
+    const dd = document.createElement('dd');
+    dd.append(value);
+    return [dt, dd];
+  }));
+}
+
+/** Watch Tokens Manually: each token UmbraDB lists for this wallet, with MetaMask's "Custom token" fields. */
+async function drawWatchList(): Promise<void> {
+  const list = $('watchList');
+  const umbra = umbraDb();
+  if (!umbra || !session) {
+    list.textContent = 'Set UmbraDB in Config first.';
+    return;
+  }
+  try {
+    const tokens = await umbra.listTokens(session.evm);
+    if (tokens.length === 0) {
+      list.innerHTML = '<p class="hint">No tokens yet.</p>';
+      return;
+    }
+    list.replaceChildren(...tokens.map((t) => {
+      const box = document.createElement('div');
+      box.className = 'watch-token';
+      const dl = document.createElement('dl');
+      dl.className = 'kv';
+      for (const [name, value] of [['Token contract address', shortValue(t.address)], ['Token symbol', copyValue(t.symbol)], ['Token decimal', copyValue(String(t.decimals))]] as const) {
+        const dt = document.createElement('dt');
+        dt.textContent = name;
+        const dd = document.createElement('dd');
+        dd.append(value);
+        dl.append(dt, dd);
+      }
+      box.append(dl);
+      return box;
+    }));
+  } catch (e) {
+    list.textContent = `UmbraDB did not list the tokens: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 function umbraDb(): UmbraDb | undefined {
@@ -217,8 +288,8 @@ function tokenRow(changed: string[]): TokenRow | undefined {
   const t = c?.token;
   if (!c || !t) return undefined;
   return {
-    symbol: t.symbol,
-    detail: `${t.name} · ${short(t.address)}${c.registered ? '' : ' · not registered'}${watched && c.registered ? ' · in wallet' : ''}`,
+    name: t.name,
+    address: t.address,
     amount: !c.registered ? '—' : c.spendable === null ? 'unreadable' : formatAmount(c.spendable, t.decimals),
     incoming: !c.registered ? undefined : c.pending === null ? 'incoming unreadable' : c.pending > 0n ? `+ ${formatAmount(c.pending, t.decimals)} incoming` : undefined,
     changed: changed.includes(t.address),
@@ -321,7 +392,7 @@ $('create').onclick = () => run(async (ctx) => {
   op.done(0, 'connected');
   if (s.account) {
     await readBalances(op, 1);
-    op.finish(`Reconnected to account ${short(s.record!.address)}. Show the steps`);
+    op.finish(`Reconnected to account ${shortAddress(s.record!.address)}. Show the steps`);
     return;
   }
   const earlier = await s.deployment();
@@ -329,7 +400,7 @@ $('create').onclick = () => run(async (ctx) => {
   const { address } = await s.create(op);
   op.headline(`${CREATION_TXS} of ${CREATION_TXS} transactions`);
   await readBalances(op, 5);
-  op.finish(`Account ${short(address)} deployed: ${CREATION_TXS} transactions accepted. Show the steps`);
+  op.finish(`Account ${shortAddress(address)} deployed: ${CREATION_TXS} transactions accepted. Show the steps`);
 });
 
 $('fRestore').addEventListener('submit', (e) => {
@@ -518,8 +589,8 @@ function drawCft(): void {
   drawStandardTokens(t?.address);
   if (!t) return;
   $('cftTok').textContent = `${t.name} · ${t.symbol} · ${t.decimals} decimals`;
-  $('cftAddrShown').textContent = t.address;
-  $('cftAcct').textContent = c.accountId ?? 'shown after the token-key request';
+  showShort('cftAddrShown', t.address);
+  showShort('cftAcct', c.accountId, 'shown after the token-key request');
   $('bRegister').hidden = c.registered;
   // Anyone may mint a standard token: every registered account sees Mint.
   $('fMint').hidden = !c.registered;
@@ -539,8 +610,7 @@ function drawStandardTokens(inUse: string | undefined): void {
     const detail = document.createElement('span');
     detail.className = 'hint';
     detail.textContent = `${tok.symbol} · ${tok.decimals} decimals`;
-    const address = document.createElement('code');
-    address.textContent = tok.address;
+    const address = shortValue(tok.address);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'act';
@@ -615,7 +685,7 @@ $('fMint').addEventListener('submit', (e) => {
 $('bNetwork').onclick = () => run(async (ctx) => {
   const umbra = umbraDb();
   if (!umbra) throw new PageError('Set UmbraDB in Config first.');
-  const op = startOp('Add the UmbraDB network to the wallet', [{ title: 'Wallet adds the custom network', note: $('rpc').textContent ?? '' }]);
+  const op = startOp('Add the UmbraDB network to the wallet', [{ title: 'Wallet adds the custom network', note: rpcShown }]);
   ctx.current = op;
   op.state(0, 'signing', 'asking');
   await umbra.addNetwork(wallet());
@@ -642,8 +712,13 @@ $('bWatch').onclick = () => run(async (ctx) => {
   op.done(1, `${tokens.length} watched`);
   watched = tokens.length > 0;
   drawTable();
+  if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
   op.finish('Tokens watched. Show the steps');
 }, 'actErr');
+
+$('watchManual').addEventListener('toggle', () => {
+  if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
+});
 
 // ── Start ──────────────────────────────────────────────────────────────────
 

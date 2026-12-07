@@ -1,9 +1,11 @@
-// The page's cards: the running operation's steps, the balances table, and the Receive addresses. A button that
-// cannot be used for its own reason keeps it through the busy lock.
+// The page's cards: the running operation's steps, the balances table, and the Receive addresses; and the short
+// form of a long value, with its tooltip and copy button. A button that cannot be used for its own reason keeps it
+// through the busy lock.
 
 import { logMark } from './log.ts';
 import type { Holding, Op } from './passport.ts';
-import { short, tokenName, tokenSymbol } from './passport.ts';
+import { shorten } from './short.ts';
+import { tokenSymbol } from './token-names.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -110,8 +112,9 @@ const TICK = '<span class="tick" role="img" aria-label="Shielded"><svg viewBox="
 
 /** The confidential token's row, as the page shows it. */
 export interface TokenRow {
-  symbol: string;
-  detail: string;
+  name: string;
+  /** The token's contract address, shown 4...4. */
+  address: string;
   /** The spendable amount, as shown. */
   amount: string;
   /** The incoming amount line under it, if any. */
@@ -137,7 +140,10 @@ export function block(b: HTMLButtonElement, blocked: boolean): void {
 /** The busy lock: every button under the `roots` selector is disabled while `on`, then back to its own state. */
 export function setBusy(roots: string, on: boolean): void {
   document.body.dataset.busy = String(on);
-  for (const b of document.querySelectorAll<HTMLButtonElement>(roots)) b.disabled = on || b.dataset.blocked === 'true';
+  for (const b of document.querySelectorAll<HTMLButtonElement>(roots)) {
+    // A copy button copies a value already shown: it stays usable.
+    if (!b.classList.contains('copy')) b.disabled = on || b.dataset.blocked === 'true';
+  }
 }
 
 function actionButton(text: string, busy: boolean, blocked: boolean, onclick: () => void): HTMLButtonElement {
@@ -151,9 +157,18 @@ function actionButton(text: string, busy: boolean, blocked: boolean, onclick: ()
   return b;
 }
 
+/**
+ * A Passport account row's Token and Coins cells: the token's symbol over its id as first 4 and last 4 (the full id in
+ * the tooltip), and the number of unspent coins, of which `waiting` are not spendable yet.
+ */
+export function holdingCells(h: Holding): { name: string; id: string; coins: string; waiting: number } {
+  const unspent = h.coins.filter((c) => !c.spent);
+  return { name: tokenSymbol(h.colorHex), id: shorten(h.colorHex, 4), coins: String(unspent.length), waiting: unspent.filter((c) => c.mtIndex === undefined).length };
+}
+
 function messageRow(text: string): void {
   const tr = document.createElement('tr');
-  tr.innerHTML = '<td colspan="5"><small></small></td>';
+  tr.innerHTML = '<td colspan="6"><small></small></td>';
   tr.querySelector('small')!.textContent = text;
   $('rows').appendChild(tr);
 }
@@ -162,20 +177,23 @@ function messageRow(text: string): void {
  * The balances table: one row per token type the Passport account holds (`holdings`, undefined without an account),
  * then the confidential token's row.
  */
-export function drawBalances(holdings: Holding[] | undefined, opts: { busy: boolean; watched: boolean; inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; token?: TokenRow }): void {
+export function drawBalances(holdings: Holding[] | undefined, opts: { busy: boolean; inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; token?: TokenRow }): void {
   $('rows').innerHTML = '';
   if (holdings && !opts.inboxReadable) messageRow('This account\'s inbox key was not made from your wallet, so this page cannot read what it holds.');
   else if (holdings && holdings.length === 0) messageRow('No coins yet. Press Receive to see where to send them.');
   for (const h of opts.inboxReadable ? holdings ?? [] : []) {
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td><b></b><small></small></td><td>Passport account</td><td class="shd"></td><td class="amt"></td><td class="do"></td>';
-    const [nameCell, , shieldCell, amountCell, actionCell] = Array.from(tr.children) as HTMLElement[];
-    nameCell!.querySelector('b')!.textContent = tokenSymbol(h.colorHex);
-    const unspent = h.coins.filter((c) => !c.spent);
-    const waiting = unspent.filter((c) => c.mtIndex === undefined).length;
-    nameCell!.querySelector('small')!.textContent =
-      `${tokenName(h.colorHex)} · ${short(h.colorHex)} · ${unspent.length} ${unspent.length === 1 ? 'coin' : 'coins'}` +
-      `${waiting ? ` (${waiting} not yet spendable)` : ''}${opts.watched ? ' · in wallet' : ''}`;
+    tr.innerHTML = '<td class="tok"><b></b></td><td>Passport account</td><td class="shd"></td><td class="amt"></td><td class="coins"></td><td class="do"></td>';
+    const [nameCell, , shieldCell, amountCell, coinsCell, actionCell] = Array.from(tr.children) as HTMLElement[];
+    const cells = holdingCells(h);
+    nameCell!.querySelector('b')!.textContent = cells.name;
+    nameCell!.appendChild(shortValue(h.colorHex, 4));
+    coinsCell!.textContent = cells.coins;
+    if (cells.waiting) {
+      const note = document.createElement('small');
+      note.textContent = `${cells.waiting} not yet spendable`;
+      coinsCell!.appendChild(note);
+    }
     shieldCell!.innerHTML = TICK;
     amountCell!.textContent = h.balance.toString();
     if (opts.changed?.includes(h.colorHex)) amountCell!.classList.add('flash');
@@ -186,10 +204,10 @@ export function drawBalances(holdings: Holding[] | undefined, opts: { busy: bool
   if (!t) return;
   const tr = document.createElement('tr');
   tr.className = 'cft';
-  tr.innerHTML = '<td><b></b><small></small></td><td>Confidential token account</td><td class="shd"></td><td class="amt"><span class="v"></span><small></small></td><td class="do"></td>';
-  const [nameCell, , shieldCell, amountCell, actionCell] = Array.from(tr.children) as HTMLElement[];
-  nameCell!.querySelector('b')!.textContent = t.symbol;
-  nameCell!.querySelector('small')!.textContent = t.detail;
+  tr.innerHTML = '<td class="tok"><b></b></td><td>Confidential token account</td><td class="shd"></td><td class="amt"><span class="v"></span><small></small></td><td class="coins">—</td><td class="do"></td>';
+  const [nameCell, , shieldCell, amountCell, , actionCell] = Array.from(tr.children) as HTMLElement[];
+  nameCell!.querySelector('b')!.textContent = t.name;
+  nameCell!.appendChild(shortValue(t.address, 4));
   shieldCell!.innerHTML = TICK;
   amountCell!.querySelector('.v')!.textContent = t.amount;
   amountCell!.querySelector('small')!.textContent = t.incoming ?? '';
@@ -211,19 +229,18 @@ export function drawReceive(items: ReceiveItem[]): void {
   for (const item of items) {
     const d = document.createElement('div');
     d.className = 'addr';
-    d.innerHTML = '<b><i></i><span></span></b><div class="btns"></div><code></code><span class="hint"></span>';
+    d.innerHTML = '<b><i></i><span></span></b><span class="hint"></span>';
     d.querySelector<HTMLElement>('b i')!.style.background = item.color;
     d.querySelector('b span')!.textContent = item.title;
-    d.querySelector('code')!.textContent = item.value;
     d.querySelector('.hint')!.textContent = item.hint;
-    d.querySelector('.btns')!.appendChild(copyButton(item.value));
+    d.insertBefore(shortValue(item.value), d.querySelector('.hint'));
     $('addrs').appendChild(d);
   }
 }
 
-export function copyButton(text: string | (() => string)): HTMLButtonElement {
+export function copyButton(text: string | (() => string), className = 'ghost'): HTMLButtonElement {
   const b = document.createElement('button');
-  b.className = 'ghost';
+  b.className = className;
   b.type = 'button';
   b.textContent = 'Copy';
   b.onclick = () =>
@@ -236,4 +253,31 @@ export function copyButton(text: string | (() => string)): HTMLButtonElement {
       },
     );
   return b;
+}
+
+/**
+ * A long value in short form (`keep` characters each side, see short.ts), with the full value in its tooltip and in
+ * `data-full`, and a copy button that copies the full value.
+ */
+export function shortValue(value: string, keep = 6): HTMLSpanElement {
+  const span = copyValue(shorten(value, keep), value);
+  span.dataset.full = value;
+  span.querySelector('code')!.title = value;
+  return span;
+}
+
+/** `shown`, with a copy button that copies `copied` (the same text, or a value not shown in full). */
+export function copyValue(shown: string, copied: string = shown): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = 'short';
+  const code = document.createElement('code');
+  code.textContent = shown;
+  span.append(code, copyButton(copied, 'copy'));
+  return span;
+}
+
+/** Shows `value` in element `id` in short form, or `text` when there is no value. */
+export function showShort(id: string, value: string | undefined, text = ''): void {
+  if (value) $(id).replaceChildren(shortValue(value));
+  else $(id).textContent = text;
 }

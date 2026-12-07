@@ -17,6 +17,7 @@ import { startMock, type RunningMock } from '../../../mock-umbradb/src/http.ts';
 import { StubWallet } from '../evm-stub.ts';
 import {
   dumpStorage,
+  fullValue,
   hits,
   mostInWindow,
   opOutcome,
@@ -27,6 +28,7 @@ import {
   sentText,
   startHost,
   upstreamStarts,
+  waitForFullValue,
   type OpenPage,
   type RunningHost,
 } from './harness.ts';
@@ -82,7 +84,7 @@ test('restores an existing account read-only on Preprod; a reload asks for no si
     assert.equal(restored.state, 'done', restored.error);
     const restoreRequests = since(atRestore);
     assert.equal(stub.count('personal_sign'), 2);
-    assert.equal(await o.page.textContent('#acct'), account);
+    assert.equal(await fullValue(o.page, '#acct'), account);
     const rec = await records(o.page, stub.address);
     assert.equal((rec.account as { address: string }).address, account);
     const inboxReadable = (rec.account as { inboxReadable: boolean }).inboxReadable;
@@ -91,7 +93,7 @@ test('restores an existing account read-only on Preprod; a reload asks for no si
     const atReload = counts();
     await o.page.reload();
     await o.page.waitForSelector('body[data-ready="true"]');
-    await o.page.waitForFunction((a) => document.getElementById('acct')?.textContent === a, account, { timeout: 300_000 });
+    await waitForFullValue(o.page, 'acct', account, 300_000);
     const reloadRequests = since(atReload);
     assert.equal(stub.count('personal_sign'), 2, 'no new privacy-key signature after the reload');
     assert.equal(stub.count('eth_signTypedData_v4'), 0);

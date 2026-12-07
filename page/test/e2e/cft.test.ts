@@ -39,7 +39,7 @@ import { hexToBytes } from '../../vendor/passport/src/wallet/hex.js';
 import { SoftwareEvmWallet } from '../../vendor/passport/src/wallet/signer-evm-k256.js';
 import { StubWallet } from '../evm-stub.ts';
 import { deployToken } from './cft-deploy.ts';
-import { dumpStorage, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, type OpenPage, type RunningHost } from './harness.ts';
+import { dumpStorage, fullValue, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, type OpenPage, type RunningHost } from './harness.ts';
 import { startRelayForwarder, type RelayForwarder } from './relay-forwarder.ts';
 
 const enabled = process.env.E2E_PROVING === '1';
@@ -255,7 +255,7 @@ let B: { o: OpenPage; stub: StubWallet; account: string } | undefined;
 /** Use token in profile `o`: the standard token's own button, or the address field for a token of this run. */
 async function useToken(o: OpenPage, profile: string): Promise<Record<string, unknown>> {
   return operation(o, profile, 'Use a confidential token', async () => {
-    if (TOKEN!.standard) await o.page.locator(`#cftStandard li[data-address="${TOKEN!.address}"] button`).click();
+    if (TOKEN!.standard) await o.page.locator(`#cftStandard li[data-address="${TOKEN!.address}"] button.act`).click();
     else {
       await o.page.fill('#cftAddr', TOKEN!.address);
       await o.page.click('#bUseToken');
@@ -291,7 +291,7 @@ test('scenario 1: profile A uses a token the page does not deploy, and signs one
   const t = rec['cft-token'] as { address: string; name: string; symbol: string; decimals: number; metadataAuthority: string };
   assert.deepEqual([t.address, t.name, t.symbol, t.decimals], [TOKEN.address, TOKEN.name, TOKEN.symbol, TOKEN.decimals], 'read from the ledger');
   assert.notEqual(t.metadataAuthority, account, 'A did not deploy the token');
-  assert.equal(((await o.page.textContent('#cftAcct')) ?? '').trim(), account);
+  assert.equal(await fullValue(o.page, '#cftAcct'), account);
   assert.equal(((await o.page.textContent('#cftTok')) ?? '').trim(), `${TOKEN.name} · ${TOKEN.symbol} · ${TOKEN.decimals} decimals`);
   A = { o, stub, account };
 });
@@ -323,7 +323,7 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
   await useToken(o, 'B');
   assert.equal(stub.count('personal_sign'), 1);
   await operation(o, 'B', `Register with ${S}`, () => o.page.click('#bRegister'));
-  const account = ((await o.page.textContent('#cftAcct')) ?? '').trim();
+  const account = await fullValue(o.page, '#cftAcct');
   assert.match(account, /^[0-9a-f]{64}$/);
   assert.notEqual(account, A.account);
   assert.equal(await o.page.isVisible('#fMint'), true, 'B is offered Mint too');
@@ -358,7 +358,7 @@ test('scenario 4: a fresh profile with A\'s key finds the same account id and am
   const op = await useToken(o, 'A2');
   assert.equal(stub.count('personal_sign'), 1);
   assert.deepEqual([op.balances, op.submits, op.proofRequests], [0, 0, 0], 'nothing proved or submitted');
-  assert.equal(((await o.page.textContent('#cftAcct')) ?? '').trim(), A.account);
+  assert.equal(await fullValue(o.page, '#cftAcct'), A.account);
   assert.deepEqual(await tokenRow(o), { spendable: shown(97_500n), incoming: '', buttons: ['Send:enabled'] });
   evidence.restoredProfile = { sameAccount: true, spendable: '97500', shown: shown(97_500n) };
 });

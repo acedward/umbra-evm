@@ -139,6 +139,22 @@ td.amt { font-family: var(--display); font-weight: 700; font-size: 18px; }
 td.amt small { font-family: var(--mono); font-weight: 400; }
 td small { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 td.flash { animation: flash 1.2s; }
+th.coins, td.coins { text-align: right; padding-left: 16px; font-variant-numeric: tabular-nums; }
+td.tok b { display: block; }
+td.tok .short { margin-top: 2px; } td.tok .short code { color: var(--muted); font-size: 12px; }
+/* A long value in short form: the full value in its tooltip, and a small copy button for it */
+.short { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; }
+.short code { white-space: nowrap; }
+.copy { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 11px; font-family: var(--body); line-height: 1.5; }
+.copy:hover { color: var(--ink); border-color: var(--ink); }
+/* The EVM wallet card: four ways, two buttons and two sets of manual steps */
+.evm-ways { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+.evm-ways > li::marker { color: var(--muted); font-size: 13px; }
+.manual > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+.manual .kv { margin-top: 8px; }
+.manual .how { margin: 8px 0 0; padding-left: 20px; font-size: 13px; display: grid; gap: 3px; }
+.watch-token { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.watch-token .kv { margin-top: 0; }
 @keyframes flash { from { background: color-mix(in srgb, var(--lime) 60%, transparent); } to { background: transparent; } }
 
 .groups { display: flex; flex-direction: column; gap: 22px; margin-top: 16px; }
@@ -155,7 +171,7 @@ td.flash { animation: flash 1.2s; }
 .std-tokens { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 .std-tokens li { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "name detail use" "addr addr use"; gap: 2px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .std-tokens b { grid-area: name; font-weight: 600; } .std-tokens .hint { grid-area: detail; }
-.std-tokens code { grid-area: addr; color: var(--muted); overflow-wrap: anywhere; } .std-tokens button { grid-area: use; }
+.std-tokens .short { grid-area: addr; } .std-tokens .short code { color: var(--muted); } .std-tokens button.act { grid-area: use; }
 #cftSome:not([hidden]) + #cftChoose { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .hint { font-size: 12px; color: var(--muted); }
 th.shd, td.shd { text-align: center; }
@@ -167,7 +183,7 @@ td.do button + button { margin-left: 6px; }
 .addr { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
 .addr b { font-size: 14px; display: flex; align-items: center; gap: 7px; }
 .addr b i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-.addr code { grid-column: 1; overflow-wrap: anywhere; color: var(--ink); }
+.addr .short { grid-column: 1; } .addr .short code { color: var(--ink); }
 .addr .hint { grid-column: 1 / -1; }
 .addr .btns { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; gap: 6px; }
 .err { color: var(--bad); font-weight: 500; font-size: 13px; }

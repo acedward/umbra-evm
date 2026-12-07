@@ -23,9 +23,10 @@ import { accountIdOf, requestSecrets, viewingKeyOf, type CftSecrets } from './cf
 import { formatAmount } from './cft/amounts.ts';
 import type { InjectedWallet } from './eip1193.ts';
 import { logMark } from './log.ts';
-import { PageError, explain, preflight, short, type Op } from './passport.ts';
+import { PageError, explain, preflight, type Op } from './passport.ts';
 import { nowProving, onTx, pageProviders, zkBase, type PageProviders } from './providers.ts';
 import type { Settings } from './settings.ts';
+import { shortAddress } from './short.ts';
 import { indexedDbPrivateStateProvider, type PageStore } from './storage.ts';
 
 const { Contract, ledger } = CftModule;
@@ -133,7 +134,7 @@ export class CftSession {
     const secrets = await requestSecrets(this.wallet, this.networkId);
     await this.store.setRecord('cft-keys', { network: this.networkId, skHex: bytesToHex(secrets.sk), ekHex: bytesToHex(secrets.ek) } satisfies KeysRecord);
     this.secrets = secrets;
-    op.note(i, `your token account ${short(this.accountId!)}`);
+    op.note(i, `your token account ${shortAddress(this.accountId!)}`);
     op.done(i, 'signed');
   }
 
@@ -171,7 +172,7 @@ export class CftSession {
 
   private async ledgerState(address: string): Promise<Ledger> {
     const read = await this.pp.providers.publicDataProvider.queryContractState(address);
-    if (!read) throw new PageError(`There is no contract at ${short(address)} on ${this.networkId}.`);
+    if (!read) throw new PageError(`There is no contract at ${shortAddress(address)} on ${this.networkId}.`);
     return ledger(read.contractState.deserialize({ v9: ContractState }).data);
   }
 
@@ -191,7 +192,7 @@ export class CftSession {
       } as never);
     } catch (e) {
       if (e instanceof Error && e.name === 'ContractTypeError') {
-        throw new PageError(`The contract at ${short(address)} is not a token of the build this page uses (UmbraCft). Nothing was signed.`);
+        throw new PageError(`The contract at ${shortAddress(address)} is not a token of the build this page uses (UmbraCft). Nothing was signed.`);
       }
       throw e;
     }
@@ -267,13 +268,13 @@ export class CftSession {
     try {
       await preflight(this.settings, true);
       const c = await this.contract();
-      logMark(`${circuit} on ${short(this.token!.address)}`);
+      logMark(`${circuit} on ${shortAddress(this.token!.address)}`);
       onTx({
         proving: () => op.state(i, 'proving', 'proving'),
         balanced: () => op.state(i, 'fees', 'adding fee'),
         submitted: (txId) => {
           op.state(i, 'sent', 'submitted');
-          op.note(i, `${note} · tx ${short(txId)}`);
+          op.note(i, `${note} · tx ${shortAddress(txId)}`);
         },
       });
       nowProving(circuit);
@@ -316,7 +317,7 @@ export class CftSession {
     const recipient = to?.trim() ? cleanHex32(to) : this.accountId!;
     if (!recipient) throw new PageError('A token account id is 64 hex characters.');
     if (!(await this.isRegistered(recipient))) throw new PageError('That token account is not registered with this token. Nothing was proved or submitted.');
-    const txId = await this.call(op, 0, 'mint', `${formatAmount(amount, token.decimals)} ${token.symbol} to ${recipient === this.accountId ? 'you' : short(recipient)}`, (c) => c.callTx.mint(hexToBytes(recipient), amount));
+    const txId = await this.call(op, 0, 'mint', `${formatAmount(amount, token.decimals)} ${token.symbol} to ${recipient === this.accountId ? 'you' : shortAddress(recipient)}`, (c) => c.callTx.mint(hexToBytes(recipient), amount));
     if (recipient === this.accountId && this.pending !== null) await this.saveKnown({ ...(await this.known()), pending: (this.pending + amount).toString() });
     return txId;
   }
@@ -341,7 +342,7 @@ export class CftSession {
     }
     if (!(await this.isRegistered(recipient))) throw new PageError('That token account is not registered with this token. Nothing was proved or submitted.');
     const before = this.spendable;
-    const txId = await this.call(op, 0, 'transfer', `${formatAmount(amount, token.decimals)} ${token.symbol} to ${short(recipient)}`, (c) => c.callTx.transfer(hexToBytes(recipient), amount));
+    const txId = await this.call(op, 0, 'transfer', `${formatAmount(amount, token.decimals)} ${token.symbol} to ${shortAddress(recipient)}`, (c) => c.callTx.transfer(hexToBytes(recipient), amount));
     await this.saveKnown({ ...(await this.known()), spendable: (before - amount).toString() });
     return txId;
   }

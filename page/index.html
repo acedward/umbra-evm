@@ -93,7 +93,7 @@
         </div>
         <div class="tbl-wrap">
           <table>
-            <thead><tr><th>Token</th><th>Held in</th><th class="shd">Shielded</th><th class="amt">Balance</th><th></th></tr></thead>
+            <thead><tr><th>Token</th><th>Held in</th><th class="shd">Shielded</th><th class="amt">Balance</th><th class="coins">Coins</th><th></th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
         </div>
@@ -153,11 +153,29 @@
       <section class="card" id="evmCard" hidden>
         <h3>See your balances in a EVM wallet.</h3>
         <p id="netStatus">Add the UmbraDB network to your wallet, then watch your private tokens there.</p>
-        <dl class="kv"><dt>Network RPC</dt><dd id="rpc">set UmbraDB in Config</dd></dl>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
-          <button class="act" id="bNetwork" type="button">Add network</button>
-          <button class="act" id="bWatch" type="button">Watch tokens</button>
-        </div>
+        <ol class="evm-ways">
+          <li><button class="act" id="bNetwork" type="button">Add Network Automatically</button></li>
+          <li>
+            <details class="manual" id="netManual">
+              <summary>Add Network Manually</summary>
+              <p class="hint">In MetaMask: the network menu, Add a custom network. Fill in:</p>
+              <dl class="kv" id="netFields"></dl>
+            </details>
+          </li>
+          <li><button class="act" id="bWatch" type="button">Watch Tokens Automatically</button></li>
+          <li>
+            <details class="manual" id="watchManual">
+              <summary>Watch Tokens Manually</summary>
+              <ol class="how">
+                <li>In MetaMask, select the network added above.</li>
+                <li>Open Tokens, then Import tokens, then Custom token.</li>
+                <li>For each token below, fill in its three fields.</li>
+                <li>Press Next, then Import.</li>
+              </ol>
+              <div id="watchList"></div>
+            </details>
+          </li>
+        </ol>
       </section>
 
       <!-- Config: always shown, last; closed on every load -->

@@ -11,7 +11,8 @@ At the end you fill in the results table.
 
 ## What MetaMask is asked to do
 
-MetaMask only signs. The page reads your address and asks for two wallet actions: Add network and Watch tokens.
+MetaMask only signs. The page reads your address and asks for two wallet actions: Add Network Automatically and Watch
+Tokens Automatically.
 MetaMask never sends a transaction, and your address needs no ETH: the relay pays every Midnight fee.
 
 | Request | When | What MetaMask shows |
@@ -20,8 +21,8 @@ MetaMask never sends a transaction, and your address needs no ETH: the relay pay
 | `personal_sign`, twice | Create account | "Midnight Passport account privacy key (v1)", the same text both times |
 | `eth_signTypedData_v4`, twice | Send of a token held in the Passport account | A "Midnight Passport" request that names the recipient, the amount, the coin and the change; then one that records the change |
 | `personal_sign`, once | The first Use token | "Midnight confidential token keys", with the network and your address |
-| `wallet_addEthereumChain` | Add network | The network "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency UMBRA |
-| `wallet_switchEthereumChain` and `wallet_watchAsset` | Watch tokens | A switch to that network, then one request per token to add it |
+| `wallet_addEthereumChain` | Add Network Automatically | The network "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency UMBRA |
+| `wallet_switchEthereumChain` and `wallet_watchAsset` | Watch Tokens Automatically | A switch to that network, then one request per token to add it |
 
 ## Two layouts
 
@@ -266,13 +267,14 @@ this story uses UmbraCFT-A. The page shows and takes amounts in UmbraCFT-A, with
 
 ## Story 4: the balances in MetaMask
 
-30. With account A, find the card "See your balances in a EVM wallet." Its Network RPC line is
-    `http://127.0.0.1:<MOCK_PORT>/?api-key=<key>`.
+30. With account A, find the card "See your balances in a EVM wallet." Open Add Network Manually: its Default RPC URL
+    is `http://127.0.0.1:<MOCK_PORT>/?api-key=<key>`, shown with the key cut to its first 4 characters; its Copy
+    button copies the whole URL. The same item lists the other fields of MetaMask's "Add a custom network" form.
 
-31. Press Add network. MetaMask shows "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency UMBRA and that
-    RPC URL. Approve. The page ends with "Network added."
+31. Press Add Network Automatically. MetaMask shows "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency
+    UMBRA and that RPC URL. Approve. The page ends with "Network added."
 
-32. Press Watch tokens. MetaMask asks to switch to the network: approve. Then it asks to add each token: the
+32. Press Watch Tokens Automatically. MetaMask asks to switch to the network: approve. Then it asks to add each token: the
     confidential token's symbol, UmbraCFT-A, and the symbol of the Passport account's token. Approve each. The page
     ends with "Tokens watched."
 

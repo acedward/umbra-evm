@@ -31,7 +31,7 @@ import { dirname } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { StubWallet } from '../evm-stub.ts';
-import { dumpStorage, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, type OpenPage, type RunningHost } from './harness.ts';
+import { dumpStorage, fullValue, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, waitForFullValue, type OpenPage, type RunningHost } from './harness.ts';
 
 const enabled = process.env.E2E_PROVING === '1';
 const skip = !enabled && 'set E2E_PROVING=1';
@@ -137,7 +137,7 @@ test('story 1 scenario 1: a new account, 15 transactions through the relay; scen
   assert.equal(relayCalls(o, '/submit'), CREATION_TXS);
   assert.equal(relayCalls(o, '/balance'), CREATION_TXS);
   assert.match((await o.page.textContent('#opSummary')) ?? '', new RegExp(`deployed: ${CREATION_TXS} transactions accepted`));
-  const address = ((await o.page.textContent('#acct')) ?? '').trim();
+  const address = await fullValue(o.page, '#acct');
   assert.match(address, /^[0-9a-f]{64}$/);
   const rec = await records(o.page, stub.address);
   const deployment = rec.deployment as { state: string; address: string; submitted: string[] };
@@ -152,7 +152,7 @@ test('story 1 scenario 1: a new account, 15 transactions through the relay; scen
   // Scenario 4: the page opened again shows the account without deploying or signing.
   const submits = relayCalls(o, '/submit');
   await o.page.reload();
-  await o.page.waitForFunction((a) => document.getElementById('acct')?.textContent === a, address, { timeout: 120_000 });
+  await waitForFullValue(o.page, 'acct', address, 120_000);
   assert.equal(stub.count('personal_sign'), 2);
   assert.equal(relayCalls(o, '/submit'), submits);
   account = { o, stub, address };
@@ -173,7 +173,7 @@ test('story 2 scenario 1: the deposit script deposits 5; the page shows the coin
 
   // The encryption key the user gives the sender, from Receive.
   await o.page.click('#bReceive');
-  const shown = await o.page.$$eval('#addrs .addr', (els) => els.map((e) => [e.querySelector('b span')!.textContent, e.querySelector('code')!.textContent]));
+  const shown = await o.page.$$eval('#addrs .addr', (els) => els.map((e) => [e.querySelector('b span')!.textContent, (e.querySelector('.short') as HTMLElement).dataset.full!]));
   const encKey = shown.find(([t]) => t === 'Account encryption key')![1]!;
   assert.equal(shown.find(([t]) => t === 'Passport account address')![1], address);
 
@@ -268,14 +268,14 @@ test('story 1 scenario 3: a deployment stopped after 3 transactions is described
     await o.page.reload();
     await o.page.waitForSelector('body[data-ready="true"]');
     await o.page.waitForFunction(() => !document.getElementById('startErr')!.hidden, undefined, { timeout: 120_000 });
-    assert.match((await o.page.textContent('#startErr')) ?? '', new RegExp(`An earlier attempt stopped after 3 of ${CREATION_TXS} transactions \\(contract ${first.address!.slice(0, 10)}…${first.address!.slice(-6)}\\)`));
+    assert.match((await o.page.textContent('#startErr')) ?? '', new RegExp(`An earlier attempt stopped after 3 of ${CREATION_TXS} transactions \\(contract ${first.address!.slice(0, 6)}\\.\\.\\.${first.address!.slice(-6)}\\)`));
 
     const before = relayCalls(o, '/submit');
     await o.page.click('#create');
     const out = await outcomeOf(o, 'Creating your Midnight account');
     assert.equal(out.state, 'done', out.error);
     assert.equal(relayCalls(o, '/submit') - before, CREATION_TXS);
-    const address = ((await o.page.textContent('#acct')) ?? '').trim();
+    const address = await fullValue(o.page, '#acct');
     assert.notEqual(address, first.address);
     const rec = await records(o.page, stub.address);
     assert.ok(JSON.stringify(rec['earlier-attempts']).includes(first.address!), 'the earlier attempt is kept');

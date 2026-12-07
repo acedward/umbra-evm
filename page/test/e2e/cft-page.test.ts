@@ -30,11 +30,18 @@ async function connect(o: OpenPage): Promise<void> {
   await o.page.waitForSelector('#cftCard', { state: 'visible' });
 }
 
-/** The listed standard tokens: address, then the row's text and its button. */
+/** The listed standard tokens: address, the row's text, the address it shows (short form and full value), and its button. */
 const listed = (o: OpenPage) =>
   o.page.$$eval('#cftStandard li', (lis) => lis.map((li) => {
-    const b = li.querySelector('button')!;
-    return { address: (li as HTMLElement).dataset.address, text: li.textContent ?? '', button: `${b.textContent}:${b.disabled ? 'disabled' : 'enabled'}` };
+    const b = li.querySelector('button.act') as HTMLButtonElement;
+    const short = li.querySelector('.short') as HTMLElement;
+    return {
+      address: (li as HTMLElement).dataset.address,
+      text: li.textContent ?? '',
+      shown: short.querySelector('code')!.textContent,
+      full: short.dataset.full,
+      button: `${b.textContent}:${b.disabled ? 'disabled' : 'enabled'}`,
+    };
   }));
 
 test('the token card shows after connect with the two standard tokens and the address field, offers no deployment, and asks for no signature', async () => {
@@ -50,7 +57,8 @@ test('the token card shows after connect with the two standard tokens and the ad
     for (const [row, t] of [[rows[0]!, TOKEN_A!], [rows[1]!, TOKEN_B!]] as const) {
       assert.ok(row.text.includes(t.name), t.name);
       assert.ok(row.text.includes(`${t.symbol} · ${t.decimals} decimals`), `${t.symbol} and its decimals`);
-      assert.ok(row.text.includes(t.address), 'its contract address');
+      assert.equal(row.shown, `${t.address.slice(0, 6)}...${t.address.slice(-6)}`, 'its contract address, 6...6');
+      assert.equal(row.full, t.address, 'the full address in the tooltip and the copy button');
       assert.equal(row.button, 'Use token:enabled');
     }
     assert.ok(rows[0]!.text.includes('6 decimals') && rows[1]!.text.includes('18 decimals'));
@@ -116,7 +124,7 @@ test('Use token refuses a malformed address with a message, and an address the i
 
 test('a standard token\'s Use token reads that address from the chain before anything is signed', async () => {
   const before = indexer.seen.length;
-  const out = await useOutcome((o) => o.page.locator(`#cftStandard li[data-address="${TOKEN_A!.address}"] button`).click());
+  const out = await useOutcome((o) => o.page.locator(`#cftStandard li[data-address="${TOKEN_A!.address}"] button.act`).click());
   assert.equal(out.state, 'stopped', 'the stand-in indexer knows no contract');
   assert.match(out.error, /There is no contract at that address on preprod\. Nothing was signed\./);
   assert.equal(out.signatures, 0);

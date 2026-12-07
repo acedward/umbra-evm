@@ -252,6 +252,23 @@ export async function records(page: Page, evmAddress: string): Promise<Record<st
   return Object.fromEntries(all.idb[`umbra-evm:${evmAddress.toLowerCase()}`]?.records ?? []);
 }
 
+/** The full value an element shows in short form (its `.short` data-full), or the element's text when it shows none. */
+export async function fullValue(page: Page, selector: string): Promise<string> {
+  return page.$eval(selector, (e) => (e.querySelector('.short') as HTMLElement | null)?.dataset.full ?? (e.textContent ?? '').trim());
+}
+
+/** Waits until element `id` shows `value` (in short form, with `value` as its full value). */
+export async function waitForFullValue(page: Page, id: string, value: string, timeout: number): Promise<void> {
+  await page.waitForFunction(
+    ([i, v]) => {
+      const e = document.getElementById(i!);
+      return ((e?.querySelector('.short') as HTMLElement | null)?.dataset.full ?? (e?.textContent ?? '').trim()) === v;
+    },
+    [id, value],
+    { timeout },
+  );
+}
+
 // ── Secrets (read by the test program only; never printed) ─────────────────
 
 const SECRETS = process.env.E2E_SECRETS_ENV_FILE?.trim() ?? '';

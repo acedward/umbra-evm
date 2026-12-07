@@ -41,14 +41,14 @@ import { logMark } from './log.ts';
 import { encKeyPairFromSignature } from './privacy-keys.ts';
 import { compiledAccount, nowProving, onTx, pageProviders, proofServerAnswers, relayStatus, type PageProviders } from './providers.ts';
 import { proofServerCommand, type Settings } from './settings.ts';
+import { shortAddress } from './short.ts';
 import { PageStore, databaseName, indexedDbPrivateStateProvider } from './storage.ts';
+import { tokenSymbol } from './token-names.ts';
 
 /** Transactions of an account's creation: the deployment, 13 maintenance updates, the activation. */
 export const CREATION_TXS = 15;
 /** Every account of a wallet uses account index 0 (a stopped deployment never got a device entry). */
 const ACCOUNT_INDEX = 0;
-
-export const short = (h: string): string => (h.length > 20 ? `${h.slice(0, 10)}…${h.slice(-6)}` : h);
 
 /** The steps an operation shows (ui.ts draws them). */
 export interface Op {
@@ -129,8 +129,6 @@ export function holdingsOf(coins: KnownCoin[]): Holding[] {
   return [...byColor.values()];
 }
 
-export const tokenSymbol = (colorHex: string): string => `S${colorHex.slice(0, 6).toUpperCase()}`;
-export const tokenName = (colorHex: string): string => `Shielded ${colorHex.slice(0, 8)}`;
 const siteOf = (colorHex: string): SiteAmount => ({ decimals: 0, symbol: tokenSymbol(colorHex) });
 
 export function explain(e: unknown): Error {
@@ -320,14 +318,14 @@ export class Session {
           void this.updateDeployment({ submitted: [...deployment.submitted] });
           op.headline(`transaction ${n} of ${CREATION_TXS}`);
           if (n === 1) {
-            op.note(2, `transaction 1 of ${CREATION_TXS} · tx ${short(txId)}`);
+            op.note(2, `transaction 1 of ${CREATION_TXS} · tx ${shortAddress(txId)}`);
             op.state(2, 'sent', 'submitted');
           } else if (n <= CREATION_TXS - 1) {
             if (n === 2) op.done(2, 'accepted');
             op.part(3, n - 1, CREATION_TXS - 2);
-            op.note(3, `transaction ${n} of ${CREATION_TXS} (${n - 1} of ${CREATION_TXS - 2} updates) · tx ${short(txId)}`);
+            op.note(3, `transaction ${n} of ${CREATION_TXS} (${n - 1} of ${CREATION_TXS - 2} updates) · tx ${shortAddress(txId)}`);
           } else {
-            op.note(4, `transaction ${n} of ${CREATION_TXS} · tx ${short(txId)}`);
+            op.note(4, `transaction ${n} of ${CREATION_TXS} · tx ${shortAddress(txId)}`);
             op.state(4, 'sent', 'submitted');
           }
         },
@@ -531,7 +529,7 @@ export class Session {
         balanced: () => op.state(1, 'fees', 'adding fee'),
         submitted: (txId) => {
           op.state(1, 'sent', 'submitted');
-          op.note(1, `to ${short(to.trim())} · tx ${short(txId)}`);
+          op.note(1, `to ${shortAddress(to.trim())} · tx ${shortAddress(txId)}`);
         },
       });
       nowProving('withdraw_shielded_with_evm_k256');
@@ -575,7 +573,7 @@ export class Session {
         balanced: () => op.state(first + 1, 'fees', 'adding fee'),
         submitted: (txId) => {
           op.state(first + 1, 'sent', 'submitted');
-          op.note(first + 1, `change ${pending.value} ${tokenSymbol(pending.colorHex)} · tx ${short(txId)}`);
+          op.note(first + 1, `change ${pending.value} ${tokenSymbol(pending.colorHex)} · tx ${shortAddress(txId)}`);
         },
       });
       nowProving('append_inbox_with_evm_k256');
