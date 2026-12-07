@@ -4,7 +4,9 @@
 `c20d05dc58ba50d862eddefd9f937e7fe394a120`) to the versions cft-client uses: Compact 0.36.1, compact-runtime 0.21.0,
 compact-js 3.0.2, midnight-js 5.0.1 and ledger-v9 1.0.2. Midnight Preprod (node 2.1.101) refuses a contract call
 built with PR 188's own versions (Compact 0.35.0, midnight-js 5.0.0-rc.2, ledger-v9 1.0.0-rc.5) with
-`Custom error: 104`, and accepts one built with these (`relay/test/preprod/contract-calls.ts`).
+`Custom error: 104`, and accepts one built with these (`relay/test/preprod/contract-calls.ts`). A Passport account
+built from this patch, deployed and activated through the relay, is accepted on Preprod: all 15 transactions
+(`relay/test/preprod/passport-account.ts`).
 
 ## Apply
 

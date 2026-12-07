@@ -11,7 +11,9 @@ transactions built with midnight-js 5.0.1 and ledger-v9 1.0.2, and those clients
 CftToken `register` call is balanced by the relay and then refused by that node with `Custom error: 104` (the
 contract's on-chain program failed when the node ran it). On Preprod (node 2.1.101), the same deploy and `register`
 are both accepted, and a contract call built with Passport's versions (Compact 0.35.0, midnight-js 5.0.0-rc.2) is
-refused with `Custom error: 104` (`test/preprod/contract-calls.ts`).
+refused with `Custom error: 104` (`test/preprod/contract-calls.ts`). A Passport account built from
+`passport-port/` (Compact 0.36.1, midnight-js 5.0.1) is deployed and activated on Preprod through this relay: 15
+transactions, all accepted (`test/preprod/passport-account.ts`).
 
 ## Routes
 
