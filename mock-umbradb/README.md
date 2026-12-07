@@ -86,7 +86,7 @@ registration; the real module computes the same amounts from the chain with the 
 
 - The kind is the registration's, version included. A registration sees only the amounts posted under its own kind.
 - A `cft-…` account has exactly one entry, without `tokenType`.
-- A `passport-…` account has one entry per token type.
+- A `passport-…` account has one entry per token type, and an empty list when it holds nothing.
 - `amount` is a decimal string.
 - `symbol` is 2 to 11 characters and `decimals` 0 to 36, the ranges MetaMask accepts.
 

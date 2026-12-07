@@ -195,8 +195,8 @@ function parseAmounts(body: unknown) {
     throw new InputError('amounts are a JSON object: kind, contractAddress, viewingKey, tokens');
   }
   const { kind, contractAddress, viewingKey, tokens } = body as Record<string, unknown>;
-  if (!Array.isArray(tokens) || tokens.length === 0 || tokens.length > 256) {
-    throw new InputError('tokens must be an array of 1 to 256 entries');
+  if (!Array.isArray(tokens) || tokens.length > 256) {
+    throw new InputError('tokens must be an array of at most 256 entries');
   }
   const posted: PostedAmount[] = tokens.map((entry: unknown) => {
     if (typeof entry !== 'object' || entry === null) {

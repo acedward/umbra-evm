@@ -53,6 +53,15 @@ test('issues one API key, registers the account once as passport-c20d05d, and po
   assert.equal(BigInt(((await res.json()) as { result: string }).result), 5n);
 });
 
+test('a new Passport account, which holds nothing yet, registers and posts an empty list', async () => {
+  const stub = StubWallet.random();
+  const umbra = new UmbraDb(mock.url, memoryStore());
+  const contract = 'ef'.repeat(32);
+  await umbra.register(PASSPORT_KIND, contract, VIEWING_KEY, stub.address);
+  await umbra.postAmounts(PASSPORT_KIND, contract, VIEWING_KEY, []);
+  assert.deepEqual(await umbra.listTokens(stub.address), []);
+});
+
 test('registers a confidential token account as cft-1e801e1 with one amount and no token type', async () => {
   const stub = StubWallet.random();
   const umbra = new UmbraDb(mock.url, memoryStore());

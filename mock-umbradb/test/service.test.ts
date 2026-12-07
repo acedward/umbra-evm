@@ -13,6 +13,9 @@ import {
   CFT_KIND,
   CFT_VIEWING_KEY,
   PASSPORT_AMOUNTS,
+  PASSPORT_CONTRACT,
+  PASSPORT_KIND,
+  PASSPORT_VIEWING_KEY,
   balanceOfData,
   issueApiKey,
   post,
@@ -79,6 +82,7 @@ describe('service', () => {
       [{ ...CFT_AMOUNTS, tokens: [{ ...token, symbol: 'TWELVECHARSX' }] }, 400],
       [{ ...CFT_AMOUNTS, tokens: [{ ...token, decimals: 37 }] }, 400],
       [{ ...CFT_AMOUNTS, tokens: [] }, 400],
+      [{ ...PASSPORT_AMOUNTS, tokens: Array.from({ length: 257 }, (_, i) => ({ ...PASSPORT_AMOUNTS.tokens[0], tokenType: i.toString(16).padStart(64, '0') })) }, 400],
       [{ ...CFT_AMOUNTS, kind: 'cft-latest' }, 400],
       // The family decides the shape whatever the version.
       [{ ...CFT_AMOUNTS, kind: 'cft-v0.4.0-alpha.5', tokens: [{ ...token, tokenType: CFT_CONTRACT }] }, 400],
@@ -88,6 +92,18 @@ describe('service', () => {
     for (const [body, status] of cases) {
       assert.equal((await post(mock, '/mock/amounts', body)).status, status, JSON.stringify(body));
     }
+  });
+
+  it('takes an empty list from a passport account that holds nothing; it replaces the earlier amounts', async () => {
+    await post(mock, '/registrations', [PASSPORT_KIND, PASSPORT_CONTRACT, PASSPORT_VIEWING_KEY, apiKey, BOB]);
+    const posted = await post(mock, '/mock/amounts', PASSPORT_AMOUNTS);
+    assert.equal(posted.status, 200);
+    const token: string = posted.json.tokens[0].address;
+    const balance = async () => BigInt((await rpc(mock, apiKey, 'eth_call', [{ to: token, data: balanceOfData(BOB) }, 'latest'])).result);
+    assert.equal(await balance(), 3n);
+    const empty = await post(mock, '/mock/amounts', { ...PASSPORT_AMOUNTS, tokens: [] });
+    assert.deepEqual([empty.status, empty.json.tokens], [200, []]);
+    assert.equal(await balance(), 0n);
   });
 
   it('answers 404 to an unknown route, 400 to a body that is not JSON, and 413 to a body over 1 MiB', async () => {
