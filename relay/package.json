@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Adds the DUST fee to a proved Midnight transaction from its own wallet, proves that part with its own proof server, and submits it",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

@@ -2,6 +2,7 @@
   "name": "umbra-cft",
   "private": true,
   "description": "UmbraCft: OpenZeppelin's ConfidentialFungibleToken with an open mint and MIP-0018 metadata",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=24"
   },

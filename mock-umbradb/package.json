@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "A mock of UmbraDB's Ethereum JSON-RPC that shows private-token balances in MetaMask; test use only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

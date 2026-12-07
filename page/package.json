@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "The dApp page: connects MetaMask, builds every Passport and confidential-token transaction in the browser, has the user's proof server prove it and the relay pay its fee; and the page's host",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

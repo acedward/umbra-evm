@@ -25,3 +25,9 @@ Every service listens on 127.0.0.1 only.
 - UmbraDB shows the balances in MetaMask as an Ethereum JSON-RPC network; this repository has a mock of it.
 
 Settings, addresses and the run layouts: [docs/deployment.md](docs/deployment.md).
+
+## Licence
+
+MIT OR Apache-2.0, at your option: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE). Vendored code
+keeps its own licence: the MIP-0018 module (`umbra-cft/contract/vendor/`, Apache-2.0, with its NOTICE) and
+Passport's source (`page/vendor/passport/`, Apache-2.0).
