@@ -7,7 +7,7 @@ read back in MetaMask through an Ethereum JSON-RPC.
 | Part | Folder | What it does |
 |---|---|---|
 | Relay | `relay/` | Adds the DUST fee to a proved transaction from its own wallet, signs, binds and submits it |
-| Page | `page/` | Connects MetaMask and asks it only for signatures; builds every Passport transaction in the browser, has the user's own proof server prove it and the relay pay its fee; shows progress and balances. Its host serves the page and the circuit files and forwards the page's indexer reads |
+| Page | `page/` | Connects MetaMask and asks it only for signatures; builds every Passport and confidential-token transaction in the browser, has the user's own proof server prove it and the relay pay its fee; shows progress and balances. Its host serves the page and the circuit files and forwards the page's indexer reads |
 | Mock UmbraDB | `mock-umbradb/` | API keys, registrations, and an Ethereum JSON-RPC that answers private-token balances |
 | Passport port | `passport-port/` | A patch that moves Passport PR 188 to Compact 0.36.1 and midnight-js 5.0.1 |
 | Docs | `docs/` | Runbooks |
