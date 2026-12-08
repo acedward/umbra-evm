@@ -329,11 +329,11 @@ export class CftSession {
     return txId;
   }
 
-  /** Claim: `sweep` moves the incoming amount into the spendable one. Step 0. */
-  async sweep(op: Op): Promise<string> {
+  /** Claim: `sweep` moves the incoming amount into the spendable one. Step `i`. */
+  async sweep(op: Op, i = 0): Promise<string> {
     const token = this.requireToken();
     if (!this.registered) throw new PageError('Register first.');
-    const txId = await this.call(op, 0, 'sweep', `${formatAmount(this.pending ?? 0n, token.decimals)} ${token.symbol} become spendable`, (c) => c.callTx.sweep());
+    const txId = await this.call(op, i, 'sweep', `${formatAmount(this.pending ?? 0n, token.decimals)} ${token.symbol} become spendable`, (c) => c.callTx.sweep());
     if (this.spendable !== null && this.pending !== null) await this.saveKnown({ registered: true, spendable: (this.spendable + this.pending).toString(), pending: '0' });
     return txId;
   }

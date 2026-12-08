@@ -2,8 +2,9 @@
 // (the network's standard tokens, and the token in use when it is not one): the name once, the short address with
 // Copy, the account's state, and one button, "Register for use" or, once registered, "Mint tokens". "Use another token
 // by its address" opens the address field. Register for use stops before any signature when the address is wrong or
-// unknown; while an operation runs, its row shows the current step and a disabled button says why. The relay, the
-// proof server and the indexer are stand-ins that record every request; MetaMask is the EIP-1193 stub.
+// unknown; while an operation runs, its row shows the current step and a disabled button says why. The balances table
+// has one row per token the account is registered for; Claim and Send on a token not in use switch to it first. The
+// relay, the proof server and the indexer are stand-ins that record every request; MetaMask is the EIP-1193 stub.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -13,7 +14,7 @@ import { standardTokens } from '../../src/cft/standard-tokens.ts';
 import { BUSY_WHY } from '../../src/ui.ts';
 import { hexToBytes } from '../../vendor/passport/src/wallet/hex.js';
 import { StubWallet } from '../evm-stub.ts';
-import { opOutcome, openPage, standIn, startHost, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
+import { opOutcome, openPage, records, standIn, startHost, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
 
 const [TOKEN_A, TOKEN_C] = standardTokens('preprod');
 /** The indexer stand-in answers a request about UmbraCFT-C after this long, so an operation on it can be watched. */
@@ -366,6 +367,113 @@ async function rowAfterConnect(spendable: string): Promise<{ buttons: string[]; 
     await o.close();
   }
 }
+
+/** The balances table's token rows as shown: address, name, short id, amounts, coins, and each button with its state. */
+const tableRows = (o: OpenPage) =>
+  o.page.$$eval('#rows tr.cft', (trs) => trs.map((tr) => ({
+    address: (tr as HTMLElement).dataset.address,
+    name: tr.querySelector('td.tok b')!.textContent,
+    id: tr.querySelector('td.tok .short code')!.textContent,
+    full: (tr.querySelector('td.tok .short') as HTMLElement).dataset.full,
+    amount: tr.querySelector('td.amt .v')!.textContent,
+    incoming: tr.querySelector('td.amt small')!.textContent,
+    coins: tr.querySelector('td.coins')!.textContent,
+    buttons: [...tr.querySelectorAll('td.do button')].map((b) => `${b.textContent}:${(b as HTMLButtonElement).disabled ? `disabled (${(b as HTMLButtonElement).title})` : 'enabled'}`),
+  })));
+
+const four = (v: string) => `${v.slice(0, 4)}...${v.slice(-4)}`;
+const AUTHORITY = 'a1f95b89e63eb790217e1b0f553c11261eb9af12d5cee505c20e85ad4f14ba6e';
+
+/** The steps of the operation card, as their titles. */
+const stepTitles = (o: OpenPage) => o.page.$$eval('#steps li .t', (ts) => ts.map((t) => t.textContent));
+
+test('the balances table has one row per token the account is registered for, in the card\'s order: the token in use as read, another as last read in this browser', async () => {
+  const stub = StubWallet.random();
+  const o = await openPage(host.url, stub);
+  try {
+    await connect(o);
+    // UmbraCFT-C in use with nothing; UmbraCFT-A registered, last read with 12 spendable (12,000,000 base units).
+    await seedRecords(o, stub, { ...TOKEN_C!, metadataAuthority: AUTHORITY }, {
+      [TOKEN_C!.address]: { registered: true, spendable: '0', pending: '0' },
+      [TOKEN_A!.address]: { registered: true, spendable: '12000000', pending: '0' },
+    });
+    const rows = await tableRows(o);
+    assert.deepEqual(rows, [
+      { address: TOKEN_A!.address, name: 'UmbraCFT-A', id: four(TOKEN_A!.address), full: TOKEN_A!.address, amount: '12', incoming: '', coins: '—', buttons: ['Send:enabled'] },
+      { address: TOKEN_C!.address, name: 'UmbraCFT-C', id: four(TOKEN_C!.address), full: TOKEN_C!.address, amount: '0', incoming: '', coins: '—', buttons: ['Send:disabled (Nothing spendable to send.)'] },
+    ], 'UmbraCFT-A, then UmbraCFT-C (the card\'s order), each name once, its amount in its own decimals');
+    // The card agrees: C in use, A as last read.
+    await openCard(o);
+    const card = await listed(o);
+    assert.deepEqual(card.map((r) => [r.address, r.state]), [[TOKEN_A!.address, 'spendable 12 · incoming 0'], [TOKEN_C!.address, 'spendable 0 · incoming 0']]);
+    assert.match(card[1]!.name, /in use$/);
+    assert.equal(stub.count('personal_sign'), 0);
+    assert.deepEqual(o.consoleErrors, []);
+  } finally {
+    await o.close();
+  }
+});
+
+test('a token not registered, or never read in this browser, has no row: an account with one token shows one row', async () => {
+  for (const known of [{ registered: false }, undefined]) {
+    const stub = StubWallet.random();
+    const o = await openPage(host.url, stub);
+    try {
+      await connect(o);
+      await seedRecords(o, stub, { ...TOKEN_C!, metadataAuthority: AUTHORITY }, {
+        [TOKEN_C!.address]: { registered: true, spendable: '7', pending: '0' },
+        ...(known ? { [TOKEN_A!.address]: known } : {}),
+      });
+      assert.deepEqual((await tableRows(o)).map((r) => [r.name, r.amount]), [['UmbraCFT-C', '7']], `UmbraCFT-A ${known ? 'not registered' : 'never read'}: no row`);
+      assert.deepEqual(o.consoleErrors, []);
+    } finally {
+      await o.close();
+    }
+  }
+});
+
+test('on the row of a token not in use, Claim and Send switch to that token first, in the same operation and with no signature', async () => {
+  const stub = StubWallet.random();
+  const o = await openPage(host.url, stub);
+  try {
+    await connect(o);
+    // UmbraCFT-A last read with 12 spendable and 5 incoming; UmbraCFT-C in use.
+    await seedRecords(o, stub, { ...TOKEN_C!, metadataAuthority: AUTHORITY }, {
+      [TOKEN_C!.address]: { registered: true, spendable: '0', pending: '0' },
+      [TOKEN_A!.address]: { registered: true, spendable: '12000000', pending: '5000000' },
+    });
+    const [a] = await tableRows(o);
+    assert.deepEqual([a!.name, a!.amount, a!.incoming, a!.buttons], ['UmbraCFT-A', '12', '+ 5 incoming', ['Claim:enabled', 'Send:enabled']], 'incoming above 0: Claim');
+    const rowA = o.page.locator(`#rows tr.cft[data-address="${TOKEN_A!.address}"]`);
+
+    // Send: the switch to UmbraCFT-A (the steps Mint tokens shows), then its Send card. The stand-in indexer knows no
+    // contract, so the switch stops at its first step: nothing is signed, UmbraCFT-C stays in use, no Send card opens.
+    await rowA.getByRole('button', { name: 'Send' }).click();
+    const sent = await opOutcome(o.page);
+    assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Switch to UmbraCFT-A');
+    assert.deepEqual(await stepTitles(o), ['Read the token', 'Sign the token-key request', 'Read balances', 'Send the amounts to UmbraDB']);
+    assert.equal(sent.state, 'stopped');
+    assert.match(sent.error, /There is no contract at that address on preprod\. Nothing was signed\./);
+    assert.equal(await o.page.isVisible('#sendCard'), false);
+    assert.equal(((await records(o.page, stub.address))['cft-token'] as { address: string }).address, TOKEN_C!.address, 'UmbraCFT-C still in use');
+    await openCard(o);
+    assert.equal((await listed(o))[0]!.step, 'Stopped: There is no contract at that address on preprod. Nothing was signed.', 'on UmbraCFT-A\'s row in the card');
+
+    // Claim: the switch, a read of the amounts from the chain, then the claim (sweep).
+    await rowA.getByRole('button', { name: 'Claim' }).click();
+    const claimed = await opOutcome(o.page);
+    assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Claim 5 UmbraCFT-A');
+    assert.deepEqual(await stepTitles(o), ['Read the token', 'Sign the token-key request', 'Read the amounts', 'Claim the incoming amount', 'Read balances', 'Send the amounts to UmbraDB']);
+    assert.equal(claimed.state, 'stopped');
+    assert.match(claimed.error, /There is no contract at that address on preprod\. Nothing was signed\./);
+    // Both rows stay, as last read.
+    assert.deepEqual((await tableRows(o)).map((r) => [r.name, r.amount, r.incoming]), [['UmbraCFT-A', '12', '+ 5 incoming'], ['UmbraCFT-C', '0', '']]);
+    assert.equal(stub.count('personal_sign'), 0);
+    assert.deepEqual(o.consoleErrors, []);
+  } finally {
+    await o.close();
+  }
+});
 
 test('Send stays disabled, saying why, after an operation while the token account has nothing to send, and is enabled with an amount; a token used by its address gets its own row', async () => {
   const empty = await rowAfterConnect('0');

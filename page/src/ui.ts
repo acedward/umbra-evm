@@ -110,7 +110,7 @@ export function startOp(title: string, labels: Step[]): RunningOp {
 
 const TICK = '<span class="tick" role="img" aria-label="Shielded"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.2 8.4l3 3 6.6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
 
-/** The confidential token's row, as the page shows it. */
+/** A confidential token's row (a token the account is registered for), as the page shows it. */
 export interface TokenRow {
   name: string;
   /** The token's contract address, shown 4...4. */
@@ -120,8 +120,6 @@ export interface TokenRow {
   /** The incoming amount line under it, if any. */
   incoming?: string;
   changed: boolean;
-  /** Whether Send is shown (a registered account), and whether it can send now. */
-  sendShown: boolean;
   canSend: boolean;
   canClaim: boolean;
   onSend(): void;
@@ -187,12 +185,13 @@ function messageRow(text: string): void {
 
 /**
  * The balances table: one row per token type the Passport account holds (`holdings`, undefined without an account),
- * then the confidential token's row.
+ * then one row per confidential token the account is registered for (`tokens`).
  */
-export function drawBalances(holdings: Holding[] | undefined, opts: { inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; token?: TokenRow }): void {
+export function drawBalances(holdings: Holding[] | undefined, opts: { inboxReadable: boolean; onSend: (h: Holding) => void; changed?: string[]; tokens: TokenRow[] }): void {
   $('rows').innerHTML = '';
   if (holdings && !opts.inboxReadable) messageRow('This account\'s inbox key was not made from your wallet, so this page cannot read what it holds.');
   else if (holdings && holdings.length === 0) messageRow('No coins yet. Press Receive to see where to send them.');
+  else if (!holdings && opts.tokens.length === 0) messageRow('No token yet: Register for use in the Confidential token card.');
   for (const h of opts.inboxReadable ? holdings ?? [] : []) {
     const tr = document.createElement('tr');
     tr.innerHTML = '<td class="tok"><b></b></td><td>Passport account</td><td class="shd"></td><td class="amt"></td><td class="coins"></td><td class="do"></td>';
@@ -212,21 +211,22 @@ export function drawBalances(holdings: Holding[] | undefined, opts: { inboxReada
     actionCell!.appendChild(actionButton('Send', () => opts.onSend(h), h.balance === 0n ? 'Nothing to send.' : undefined));
     $('rows').appendChild(tr);
   }
-  const t = opts.token;
-  if (!t) return;
-  const tr = document.createElement('tr');
-  tr.className = 'cft';
-  tr.innerHTML = '<td class="tok"><b></b></td><td>Confidential token account</td><td class="shd"></td><td class="amt"><span class="v"></span><small></small></td><td class="coins">—</td><td class="do"></td>';
-  const [nameCell, , shieldCell, amountCell, , actionCell] = Array.from(tr.children) as HTMLElement[];
-  nameCell!.querySelector('b')!.textContent = t.name;
-  nameCell!.appendChild(shortValue(t.address, 4));
-  shieldCell!.innerHTML = TICK;
-  amountCell!.querySelector('.v')!.textContent = t.amount;
-  amountCell!.querySelector('small')!.textContent = t.incoming ?? '';
-  if (t.changed) amountCell!.classList.add('flash');
-  if (t.canClaim) actionCell!.appendChild(actionButton('Claim', t.onClaim));
-  if (t.sendShown) actionCell!.appendChild(actionButton('Send', t.onSend, t.canSend ? undefined : t.canClaim ? 'Nothing spendable yet: Claim the incoming amount first.' : 'Nothing spendable to send.'));
-  $('rows').appendChild(tr);
+  for (const t of opts.tokens) {
+    const tr = document.createElement('tr');
+    tr.className = 'cft';
+    tr.dataset.address = t.address;
+    tr.innerHTML = '<td class="tok"><b></b></td><td>Confidential token account</td><td class="shd"></td><td class="amt"><span class="v"></span><small></small></td><td class="coins">—</td><td class="do"></td>';
+    const [nameCell, , shieldCell, amountCell, , actionCell] = Array.from(tr.children) as HTMLElement[];
+    nameCell!.querySelector('b')!.textContent = t.name;
+    nameCell!.appendChild(shortValue(t.address, 4));
+    shieldCell!.innerHTML = TICK;
+    amountCell!.querySelector('.v')!.textContent = t.amount;
+    amountCell!.querySelector('small')!.textContent = t.incoming ?? '';
+    if (t.changed) amountCell!.classList.add('flash');
+    if (t.canClaim) actionCell!.appendChild(actionButton('Claim', t.onClaim));
+    actionCell!.appendChild(actionButton('Send', t.onSend, t.canSend ? undefined : t.canClaim ? 'Nothing spendable yet: Claim the incoming amount first.' : 'Nothing spendable to send.'));
+    $('rows').appendChild(tr);
+  }
 }
 
 export interface ReceiveItem {

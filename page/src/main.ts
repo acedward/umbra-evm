@@ -224,16 +224,27 @@ async function showAccount(changed: string[] = []): Promise<void> {
   showShort('evm', s.evm);
   await drawNetworkFields();
   if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
-  drawTable(changed);
+  await drawTable(changed);
   await drawCft();
   const pending = s.record ? await s.pendingChange() : undefined;
   $('changeNotice').hidden = !pending;
   if (pending) $('changeText').textContent = `A change coin of ${pending.value} ${tokenSymbol(pending.colorHex)} is not recorded in your account's inbox yet. Until it is, it cannot be spent.`;
 }
 
-function drawTable(changed: string[] = []): void {
+/** Each draw of the balances table replaces the one before; an older draw that ends later draws nothing. */
+let tableDraws = 0;
+
+/**
+ * The balances table, drawn in one pass once the token rows are read (the tokens not in use from this browser's
+ * records), so the Passport account's rows are not drawn twice. `changed`: the token types and token addresses whose
+ * amounts flash.
+ */
+async function drawTable(changed: string[] = []): Promise<void> {
   if (!session) return;
-  drawBalances(session.record ? session.holdings : undefined, { inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, token: tokenRow(changed) });
+  const draw = ++tableDraws;
+  const tokens = cft ? await tokenRows(cft, changed) : [];
+  if (draw !== tableDraws || !session) return;
+  drawBalances(session.record ? session.holdings : undefined, { inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, tokens });
   $('netStatus').textContent = !networkAdded
     ? 'Add the UmbraDB network to your wallet, then watch your private tokens there.'
     : watched ? 'Your wallet has the network and shows these tokens.' : 'The network is in your wallet. Watch the tokens to see their balances there.';
@@ -320,22 +331,31 @@ function tokenAmounts(c: CftSession): string {
   return `${spendable} ${t.symbol}${incoming}`;
 }
 
-function tokenRow(changed: string[]): TokenRow | undefined {
-  const c = cft;
-  const t = c?.token;
-  if (!c || !t) return undefined;
-  return {
-    name: t.name,
-    address: t.address,
-    amount: !c.registered ? '—' : c.spendable === null ? 'unreadable' : formatAmount(c.spendable, t.decimals),
-    incoming: !c.registered ? undefined : c.pending === null ? 'incoming unreadable' : c.pending > 0n ? `+ ${formatAmount(c.pending, t.decimals)} incoming` : undefined,
-    changed: changed.includes(t.address),
-    sendShown: c.registered,
-    canSend: (c.spendable ?? 0n) > 0n,
-    canClaim: c.registered && (c.pending ?? 0n) > 0n,
-    onSend: openTokenSend,
-    onClaim: () => void claim(),
-  };
+/**
+ * The balances table's confidential-token rows: one per token of the card the account is registered for, in the card's
+ * order. The token in use shows the amounts the session read; another token, those last read in this browser.
+ */
+async function tokenRows(c: CftSession, changed: string[]): Promise<TokenRow[]> {
+  const tokens = cardTokens(c);
+  const states = await tokenStates(c, tokens);
+  return tokens.flatMap((t, i) => {
+    const k = states[i];
+    if (!k?.registered) return [];
+    const spendable = k.spendable === undefined ? undefined : BigInt(k.spendable);
+    const pending = k.pending === undefined ? undefined : BigInt(k.pending);
+    const inUse = c.token?.address === t.address;
+    return [{
+      name: t.name,
+      address: t.address,
+      amount: spendable === undefined ? 'unreadable' : formatAmount(spendable, t.decimals),
+      incoming: pending === undefined ? 'incoming unreadable' : pending > 0n ? `+ ${formatAmount(pending, t.decimals)} incoming` : undefined,
+      changed: changed.includes(t.address),
+      canSend: (spendable ?? 0n) > 0n,
+      canClaim: (pending ?? 0n) > 0n,
+      onSend: () => (inUse ? openTokenSend() : sendFrom(t)),
+      onClaim: () => void claim(t, pending ?? 0n),
+    }];
+  });
 }
 
 /**
@@ -555,20 +575,61 @@ function sendToken(text: string, to: string, fail: (m: string) => void): void {
   }, 'actErr');
 }
 
-/** Claim: the incoming amount becomes spendable (`sweep`). */
-function claim(): Promise<void> {
+/**
+ * Claim: the incoming amount (`incoming`, as the row shows it) becomes spendable (`sweep`). On a token not in use the
+ * page switches to it first (no new signature when the token key is stored) and reads its amounts from the chain.
+ */
+function claim(t: CardToken, incoming: bigint): Promise<void> {
   return run(async (ctx) => {
     const c = cft!;
-    const t = c.token!;
-    const op = tokenOp(t.address, `Claim ${formatAmount(c.pending ?? 0n, t.decimals)} ${t.symbol}`, [
+    const switching = c.token?.address !== t.address;
+    const steps: Step[] = [
+      ...(switching ? [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read the amounts', note: 'the incoming amount to claim, from the chain' }] : []),
       { title: 'Claim the incoming amount', note: 'sweep' },
       { title: 'Read balances' },
       { title: 'Send the amounts to UmbraDB' },
-    ]);
+    ];
+    const op = tokenOp(t.address, `Claim ${formatAmount(incoming, t.decimals)} ${t.symbol}`, steps);
     ctx.current = op;
-    await c.sweep(op);
-    await readBalances(op, 1, [t.address]);
+    const i = switching ? 3 : 0;
+    if (switching) {
+      await c.use(t.address, op);
+      op.state(2, 'reading', 'reading');
+      await c.read();
+      op.note(2, tokenAmounts(c));
+      op.done(2, 'read');
+      if (!c.registered) throw new PageError(`You are not registered with ${tokenLabel(t)}: Register for use first.`);
+    }
+    if (c.pending === 0n) {
+      op.skip(i, 'nothing incoming');
+      await readBalances(op, i + 1, [t.address]);
+      op.finish(`Nothing incoming to claim on ${tokenLabel(t)}. Show the steps`);
+      return;
+    }
+    await c.sweep(op, i);
+    await readBalances(op, i + 1, [t.address]);
     op.finish('Incoming amount claimed. Show the steps');
+  }, 'actErr');
+}
+
+/**
+ * Send on a token not in use: the page switches to it (no new signature when the token key is stored), reads its
+ * amounts, and opens its Send card.
+ */
+function sendFrom(t: CardToken): void {
+  void run(async (ctx) => {
+    const c = cft!;
+    const op = await switchTo(t, ctx);
+    if (!c.registered) {
+      op.finish(`Using ${tokenLabel(t)}, which you are not registered with: Register for use first. Show the steps`);
+      return;
+    }
+    if ((c.spendable ?? 0n) === 0n) {
+      op.finish(`Using ${tokenLabel(t)}: nothing spendable to send${c.pending ? '; Claim the incoming amount first' : ''}. Show the steps`);
+      return;
+    }
+    op.finish(`Using ${tokenLabel(t)}: enter the amount to send. Show the steps`);
+    openTokenSend();
   }, 'actErr');
 }
 
@@ -652,13 +713,17 @@ function stateText(k: KnownRecord | undefined, decimals: number): string {
   return `spendable ${amount(k.spendable)} · incoming ${amount(k.pending)}`;
 }
 
+/** Each token's state: the token in use as the session read it, any other as last read in this browser (no request). */
+const tokenStates = (c: CftSession, tokens: CardToken[]): Promise<(KnownRecord | undefined)[]> =>
+  Promise.all(tokens.map((t) => (t.address === c.token?.address ? inUseState(c) : c.knownFor(t.address))));
+
 /** The card: one row per token, each with his state and one button; the last read state of a token not in use. */
 async function drawCft(): Promise<void> {
   const c = cft;
   if (!c) return;
   const draw = ++cftDraws;
   const tokens = cardTokens(c);
-  const states = await Promise.all(tokens.map((t) => (t.address === c.token?.address ? inUseState(c) : c.knownFor(t.address))));
+  const states = await tokenStates(c, tokens);
   if (draw !== cftDraws) return;
   $('cftCard').hidden = false;
   const none = standardTokens(settings.networkId).length === 0;
@@ -791,6 +856,18 @@ function registerForUse(address: string, label: string, key = address): void {
   }, 'cftErr');
 }
 
+/**
+ * Switches to the token `t`, one operation: the token is read (it must be of this build), the token-key request is
+ * skipped when this browser holds the token key, and the balances are read.
+ */
+async function switchTo(t: CardToken, ctx: { current?: RunningOp }): Promise<RunningOp> {
+  const op = tokenOp(t.address, `Switch to ${tokenLabel(t)}`, [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read balances' }, { title: 'Send the amounts to UmbraDB' }]);
+  ctx.current = op;
+  await cft!.use(t.address, op);
+  await readBalances(op, 2, [t.address]);
+  return op;
+}
+
 /** Mint tokens: the amount field on the token's row; a token not in use is switched to first (no new signature). */
 function mintTokens(t: CardToken): void {
   $('cftErr').hidden = true;
@@ -800,12 +877,8 @@ function mintTokens(t: CardToken): void {
     return;
   }
   void run(async (ctx) => {
-    const op = tokenOp(t.address, `Switch to ${tokenLabel(t)}`, [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read balances' }, { title: 'Send the amounts to UmbraDB' }]);
-    ctx.current = op;
-    const c = cft!;
-    await c.use(t.address, op);
-    await readBalances(op, 2, [t.address]);
-    op.finish(c.registered ? `Using ${tokenLabel(t)}: enter the amount to mint. Show the steps` : `Using ${tokenLabel(t)}, which you are not registered with: Register for use first. Show the steps`);
+    const op = await switchTo(t, ctx);
+    op.finish(cft!.registered ? `Using ${tokenLabel(t)}: enter the amount to mint. Show the steps` : `Using ${tokenLabel(t)}, which you are not registered with: Register for use first. Show the steps`);
   }, 'cftErr');
 }
 
@@ -869,7 +942,7 @@ $('bNetwork').onclick = () => run(async (ctx) => {
   await umbra.addNetwork(wallet());
   networkAdded = true;
   op.done(0, 'added');
-  drawTable();
+  await drawTable();
   op.finish('Network added. Show the steps');
 }, 'actErr');
 
@@ -889,7 +962,7 @@ $('bWatch').onclick = () => run(async (ctx) => {
   if (n === 0) op.done(0, 'switched');
   op.done(1, `${tokens.length} watched`);
   watched = tokens.length > 0;
-  drawTable();
+  await drawTable();
   if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
   op.finish('Tokens watched. Show the steps');
 }, 'actErr');

@@ -101,8 +101,13 @@ built in the page, proved by the user's proof server and paid by the relay; Meta
 |---|---|---|
 | Register for use | The token's row, or the address field | The page checks that the contract is of the UmbraCft build (every circuit's verifier key) and reads its name, symbol and decimals; asks for the token-key request when this browser has no token key yet; then `register`s the account id and its encryption key, unless the account is registered already. An account must be registered to hold the token |
 | Mint tokens | A registered token's row | Opens the amount field on the row; on a token not in use, the page switches to it first (no signature when the token key is stored). Mint is `mint` to a registered account id (the user's own when left empty); any registered account may mint any amount |
-| Claim | The token's row in the balances table | `sweep`: the incoming amount becomes spendable |
-| Send | The token's row in the balances table | `transfer` to a registered account id; it arrives as the recipient's incoming amount |
+| Claim | The token's row in the balances table | `sweep`: the incoming amount becomes spendable. On a token not in use, the page switches to it first (no signature when the token key is stored) and reads its amounts from the chain, in the same operation |
+| Send | The token's row in the balances table | Opens the Send card for that token; on a token not in use, the page switches to it first and reads its amounts. `transfer` to a registered account id; it arrives as the recipient's incoming amount |
+
+The balances table lists, after the Passport account's rows, one row per token of the card that the account is
+registered for, in the card's order: the token in use with the amounts just read, and each other token with the
+amounts last read in this browser. A token never read in this browser, or not registered, has no row. An amount that
+arrives for a token not in use shows once the page reads that token again, after a switch to it.
 
 The page shows and takes amounts in the token's unit: 100,000 base units of UmbraCFT-A are 0.1; UmbraCFT-C has no
 decimals, so its amounts are whole numbers (100,000 base units are 100000, and "5.5" is refused). Amounts on chain are

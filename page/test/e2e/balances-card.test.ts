@@ -1,4 +1,5 @@
-// The balances card and the EVM wallet card in Chromium, proof-free. A token cell shows the token's name over its id
+// The balances card and the EVM wallet card in Chromium, proof-free. The table lists the Passport account's rows, then
+// one row per confidential token, each with its own buttons. A token cell shows the token's name over its id
 // as first 4 "..." last 4; the Coins column shows a shielded token's unspent coins and "—" for a confidential token;
 // every other address shows as first 6 "..." last 6, with the full value in its tooltip and a copy button that
 // copies the full value. The wallet card has four items: the two network ways, with MetaMask's field names for a custom
@@ -103,7 +104,7 @@ test('a shielded token row: its symbol over its id 4...4 (the full id in the too
       const { drawBalances } = (window as unknown as { pageUi: typeof import('../../src/ui.ts') }).pageUi;
       document.getElementById('balances')!.hidden = false;
       const coin = (nonce: string, mtIndex: string | undefined, spent: boolean) => ({ nonceHex: nonce.repeat(32), colorHex, value: '1', mtIndex, spent });
-      drawBalances([{ colorHex, balance: BigInt(1), coins: [coin('01', '4', false), coin('02', '3', true)] }], { inboxReadable: true, onSend: () => {} });
+      drawBalances([{ colorHex, balance: BigInt(1), coins: [coin('01', '4', false), coin('02', '3', true)] }], { inboxReadable: true, onSend: () => {}, tokens: [] });
       const tr = document.querySelector('#rows tr')!;
       const tok = tr.querySelector('td.tok')!;
       return {
@@ -126,6 +127,55 @@ test('a shielded token row: its symbol over its id 4...4 (the full id in the too
     assert.equal(row.coins, '1', 'one unspent coin (the spent one is not counted)');
     assert.ok(!row.tokText!.includes('Shielded') && !row.tokText!.includes(COLOR.slice(0, 8)) && !row.tokText!.includes('coin'), 'no "Shielded" name, longer hash or coin count in the token cell');
     assert.equal(await copied(o, '#rows td.tok'), COLOR, 'the copy button copies the full id');
+    assert.deepEqual(o.consoleErrors, []);
+  } finally {
+    await o.close();
+  }
+});
+
+test('the Passport account\'s rows first, then one row per confidential token, each with its own Claim and Send; only a changed amount flashes', async () => {
+  const ui = await uiScript();
+  const o = await openWithClipboard(StubWallet.random());
+  try {
+    await o.page.addScriptTag({ content: ui });
+    const [a, c] = ['ab'.repeat(32), 'cd'.repeat(32)];
+    const out = await o.page.evaluate(({ colorHex, a, c }) => {
+      const { drawBalances } = (window as unknown as { pageUi: typeof import('../../src/ui.ts') }).pageUi;
+      document.getElementById('balances')!.hidden = false;
+      const pressed: string[] = [];
+      const token = (name: string, address: string, amount: string, incoming: string | undefined, canSend: boolean, canClaim: boolean, changed: boolean) => ({
+        name, address, amount, incoming, changed, canSend, canClaim,
+        onSend: () => pressed.push(`${name} Send`),
+        onClaim: () => pressed.push(`${name} Claim`),
+      });
+      const coin = { nonceHex: '01'.repeat(32), colorHex, value: '3', mtIndex: '4', spent: false };
+      drawBalances([{ colorHex, balance: BigInt(3), coins: [coin] }], {
+        inboxReadable: true,
+        onSend: () => pressed.push('Passport Send'),
+        tokens: [token('UmbraCFT-A', a, '12', '+ 5 incoming', true, true, true), token('UmbraCFT-C', c, '0', undefined, false, false, false)],
+      });
+      const rows = [...document.querySelectorAll('#rows tr')].map((tr) => ({
+        held: tr.children[1]!.textContent,
+        address: (tr as HTMLElement).dataset.address,
+        name: tr.querySelector('td.tok b')!.textContent,
+        id: tr.querySelector('td.tok .short code')!.textContent,
+        amount: (tr.querySelector('td.amt .v') ?? tr.querySelector('td.amt'))!.textContent,
+        incoming: tr.querySelector('td.amt small')?.textContent ?? '',
+        coins: tr.querySelector('td.coins')!.textContent,
+        flash: tr.querySelector('td.amt')!.classList.contains('flash'),
+        buttons: [...tr.querySelectorAll('td.do button')].map((b) => `${b.textContent}:${(b as HTMLButtonElement).disabled ? `disabled (${(b as HTMLButtonElement).title})` : 'enabled'}`),
+      }));
+      for (const b of document.querySelectorAll<HTMLButtonElement>('#rows td.do button')) if (!b.disabled) b.click();
+      drawBalances(undefined, { inboxReadable: true, onSend: () => {}, tokens: [] });
+      return { rows, pressed, empty: document.getElementById('rows')!.textContent };
+    }, { colorHex: COLOR, a, c });
+    assert.deepEqual(out.rows, [
+      { held: 'Passport account', address: undefined, name: 'S5FF328', id: '5ff3...e652', amount: '3', incoming: '', coins: '1', flash: false, buttons: ['Send:enabled'] },
+      { held: 'Confidential token account', address: a, name: 'UmbraCFT-A', id: 'abab...abab', amount: '12', incoming: '+ 5 incoming', coins: '—', flash: true, buttons: ['Claim:enabled', 'Send:enabled'] },
+      { held: 'Confidential token account', address: c, name: 'UmbraCFT-C', id: 'cdcd...cdcd', amount: '0', incoming: '', coins: '—', flash: false, buttons: ['Send:disabled (Nothing spendable to send.)'] },
+    ]);
+    assert.deepEqual(out.pressed, ['Passport Send', 'UmbraCFT-A Claim', 'UmbraCFT-A Send'], 'each row\'s buttons call that row\'s actions');
+    assert.equal(out.empty, 'No token yet: Register for use in the Confidential token card.', 'no account and no token row');
     assert.deepEqual(o.consoleErrors, []);
   } finally {
     await o.close();

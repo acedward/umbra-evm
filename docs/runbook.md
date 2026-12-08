@@ -240,7 +240,9 @@ Run these steps on the computer that runs the services.
 The page deploys no token. Its Confidential token card lists the network's standard tokens, which anyone may mint;
 this story uses UmbraCFT-A. The page shows and takes amounts in UmbraCFT-A, with its 6 decimals: 0.1 UmbraCFT-A is
 100,000 base units. The other standard token, UmbraCFT-C, has no decimals: with it, type 100000 and 2500 where this
-story types 0.1 and 0.0025, and the amounts read as whole numbers.
+story types 0.1 and 0.0025, and the amounts read as whole numbers. The balances table has one row per token the
+account is registered for; Claim and Send on the row of a token not in use switch to that token first, with no
+signature.
 
 22. Open the Confidential token card: it is closed when the page loads. Find UmbraCFT-A's row: 6 decimals, the
     contract address `4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b` (shown as 453747...636b5b,
