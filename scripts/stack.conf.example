@@ -30,6 +30,10 @@ NETWORK_ID=preprod
 NODE_WS=ws://127.0.0.1:9944
 INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
 
+# Optional: an UmbraDB whose holdings the page's Check UmbraDB button compares with its own reads, e.g.
+# https://midnight-tokens.zkdojo.com/preview. The page's host forwards its holdings-rest-api; leave it empty for none.
+UMBRADB_URL=
+
 # Ports on 127.0.0.1, each from 10000 to 65535 and free. The browser uses the first four.
 PAGE_PORT=18480
 RELAY_PORT=18481

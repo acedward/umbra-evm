@@ -80,6 +80,7 @@
           <h3>Your account</h3>
           <div style="display:flex;gap:8px">
             <button class="ghost" id="bRefresh" type="button">Refresh</button>
+            <button class="ghost" id="bUmbraCheck" type="button" title="Read the balances, then ask UmbraDB for the same accounts' holdings and compare">Check UmbraDB</button>
             <button class="act" id="bReceive" type="button">Receive</button>
           </div>
         </div>
@@ -97,6 +98,16 @@
             <thead><tr><th>Token</th><th>Held in</th><th class="shd">Shielded</th><th class="amt">Balance</th><th class="coins">Coins</th><th></th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
+        </div>
+        <div id="umbraCheck" hidden style="margin-top:16px">
+          <h4 style="margin:0 0 6px">UmbraDB check</h4>
+          <p class="hint" id="umbraCheckText"></p>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Token</th><th>Held in</th><th class="amt">This page</th><th class="amt">UmbraDB</th><th>Result</th></tr></thead>
+              <tbody id="umbraCheckRows"></tbody>
+            </table>
+          </div>
         </div>
         <p class="hint" id="balHint" style="margin-top:12px">Balances come from the chain, read with your keys in this page: your Passport account's inbox and coins, and your confidential token account's encrypted amounts. With UmbraDB set, they are also sent to it, so your EVM wallet can show them.</p>
       </section>

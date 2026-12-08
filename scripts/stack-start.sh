@@ -143,7 +143,8 @@ start_node page-host "$REPO/page" "$REPO/page/host/src/main.ts" '--disable-warni
   PAGE_HOST_PORT="$PAGE_PORT" PAGE_HOST_INDEXER_HTTP="$INDEXER_HTTP" PAGE_HOST_INDEXER_WS="$INDEXER_WS" \
   PAGE_HOST_SECRETS_ENV_FILE="$SECRETS_FILE" \
   PAGE_HOST_TEST_PROOF_SERVER="http://127.0.0.1:$USER_PROOF_PORT" PAGE_HOST_TEST_RELAY="http://127.0.0.1:$RELAY_PORT" \
-  PAGE_HOST_TEST_UMBRA="http://127.0.0.1:$MOCK_PORT" PAGE_HOST_TEST_NETWORK="$NETWORK_ID"
+  PAGE_HOST_TEST_UMBRA="http://127.0.0.1:$MOCK_PORT" PAGE_HOST_TEST_NETWORK="$NETWORK_ID" \
+  PAGE_HOST_UMBRADB_URL="${UMBRADB_URL:-}"
 HOST_PID=$LAST_PID
 
 wait_http() { # <name> <pid> <url>
@@ -201,6 +202,7 @@ say "  Relay               http://127.0.0.1:$RELAY_PORT"
 say "  UmbraDB JSON-RPC    http://127.0.0.1:$MOCK_PORT"
 say "  Midnight network    $NETWORK_ID"
 say "  Relay token         the text in $TOKEN_FILE (Use test values leaves it to you)"
+[ -z "${UMBRADB_URL:-}" ] || say "Check UmbraDB compares the balances with $UMBRADB_URL (through the page's host)."
 say ""
 say "From another computer, forward the four ports the browser uses (layout b):"
 say "  ssh -N -L 127.0.0.1:$PAGE_PORT:127.0.0.1:$PAGE_PORT -L 127.0.0.1:$RELAY_PORT:127.0.0.1:$RELAY_PORT -L 127.0.0.1:$MOCK_PORT:127.0.0.1:$MOCK_PORT -L 127.0.0.1:$USER_PROOF_PORT:127.0.0.1:$USER_PROOF_PORT <user>@<this computer>"

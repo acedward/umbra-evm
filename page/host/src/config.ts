@@ -2,6 +2,7 @@
 // (PAGE_HOST_BLOCKFROST_PROJECT_ID), read from the environment or from an env file; it is added to upstream indexer
 // requests only and never appears in a log, an answer or an error. The test values are the addresses and the network
 // of a running test stack, offered to the page's Config card; they never hold a token or anything from the env file.
+// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings-rest-api the host forwards to (optional).
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -28,6 +29,8 @@ export interface HostConfig {
   indexerWs: URL;
   /** The host's Blockfrost project id, if the upstream needs one. */
   projectId: string | undefined;
+  /** UmbraDB's base URL (its holdings-rest-api is under it), without a trailing slash; unset when none is forwarded to. */
+  umbradbUrl: URL | undefined;
   /** The values `GET /host/test-config` offers the page's Config card; undefined when none is set. */
   testValues: TestValues | undefined;
 }
@@ -142,6 +145,13 @@ export function loadConfig(env: Env = process.env): HostConfig {
     throw new ConfigError('PAGE_HOST_BLOCKFROST_PROJECT_ID must be at least 8 letters, digits, "-" or "_"');
   }
 
+  const umbradbText = env.PAGE_HOST_UMBRADB_URL?.trim();
+  let umbradbUrl: URL | undefined;
+  if (umbradbText) {
+    umbradbUrl = upstreamUrl('PAGE_HOST_UMBRADB_URL', umbradbText.replace(/\/+$/, ''), ['http:', 'https:']);
+    if (umbradbUrl.search) throw new ConfigError('PAGE_HOST_UMBRADB_URL must not carry a query');
+  }
+
   return {
     address,
     port: Number(portText),
@@ -151,6 +161,7 @@ export function loadConfig(env: Env = process.env): HostConfig {
     indexerHttp,
     indexerWs,
     projectId,
+    umbradbUrl,
     testValues: loadTestValues(env),
   };
 }

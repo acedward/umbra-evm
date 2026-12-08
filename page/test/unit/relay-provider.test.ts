@@ -1,5 +1,5 @@
 // The page's relay client: a "not synced" refusal is sent again after the relay's Retry-After, any other refusal is
-// not, and the retries stop after the client's limit.
+// not, and the retries stop after the client's limit. A token given as a function is read for each request.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -11,14 +11,16 @@ type Answer = { status: number; body: unknown; retryAfter?: string };
 /** A `fetch` that gives `answers` in order (the last one again when they run out) and counts the calls. */
 function scripted(answers: Answer[]) {
   const calls: string[] = [];
-  const fetch = (async (url: string) => {
+  const auth: (string | null)[] = [];
+  const fetch = (async (url: string, init?: RequestInit) => {
     calls.push(new URL(url).pathname);
+    auth.push((init?.headers as Record<string, string> | undefined)?.authorization ?? null);
     const a = answers[Math.min(calls.length - 1, answers.length - 1)]!;
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (a.retryAfter !== undefined) headers['retry-after'] = a.retryAfter;
     return new Response(JSON.stringify(a.body), { status: a.status, headers });
   }) as unknown as typeof globalThis.fetch;
-  return { fetch, calls };
+  return { fetch, calls, auth };
 }
 
 const NOT_SYNCED: Answer = { status: 503, body: { error: 'the relay wallet is not synced yet' }, retryAfter: '1' };
@@ -45,4 +47,14 @@ test('the retries stop at the client limit with the relay\'s refusal', async () 
     (e: unknown) => e instanceof RelayRequestError && /not synced/.test(e.message),
   );
   assert.deepEqual(calls, ['/submit', '/submit']);
+});
+
+test('a token given as a function is read for each request: one saved after the client was made is sent', async () => {
+  const { fetch, auth } = scripted([{ status: 200, body: { txId: 'ab'.repeat(32) } }]);
+  let saved: string | undefined;
+  const relay = relayClient({ url: 'http://127.0.0.1:1', fetch, token: () => saved });
+  await relay.submit(new Uint8Array([1]));
+  saved = 'later-token';
+  await relay.submit(new Uint8Array([1]));
+  assert.deepEqual(auth, [null, 'Bearer later-token']);
 });

@@ -13,6 +13,7 @@
 //   PAGE_HOST_TEST_RELAY                card's "Use test values" button: the user's proof server, the relay and the
 //   PAGE_HOST_TEST_UMBRA                UmbraDB URLs (http or https), and the Midnight network id; each optional
 //   PAGE_HOST_TEST_NETWORK
+//   PAGE_HOST_UMBRADB_URL               an UmbraDB base URL; the host forwards its holdings-rest-api under /umbradb/
 
 import { setDefaultResultOrder } from 'node:dns';
 import { ConfigError, loadConfig } from './config.ts';
@@ -30,7 +31,7 @@ try {
 }
 const host = createPageHost(config);
 await listen(host, config);
-console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'}, test values ${config.testValues ? 'offered' : 'none'})`);
+console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'}, UmbraDB ${config.umbradbUrl ? config.umbradbUrl.origin + config.umbradbUrl.pathname : 'none'}, test values ${config.testValues ? 'offered' : 'none'})`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => void host.close().then(() => process.exit(0)));
 }

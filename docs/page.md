@@ -64,6 +64,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
 | `PAGE_HOST_TEST_PROOF_SERVER`, `PAGE_HOST_TEST_RELAY`, `PAGE_HOST_TEST_UMBRA` | none | A test stack's proof server, relay and UmbraDB JSON-RPC (http or https URLs), offered to the Config card's Use test values. Read from the environment only |
+| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, e.g. `https://midnight-tokens.zkdojo.com/preview`. The host forwards its holdings routes (`holdings-rest-api/v1/sources`, `sessions/open`, `holdings`, `sessions/close`) under `/umbradb/`, for the page's Check UmbraDB. Without it those routes answer 404 |
 | `PAGE_HOST_TEST_NETWORK` | none | The test stack's network for the same button (1 to 32 lower-case letters, digits or `-`) |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name. The relay's
@@ -117,6 +118,24 @@ units are about 4,295 UmbraCFT-A and 4,294,967,296 UmbraCFT-C. The page cannot s
 UmbraDB set, the page registers the account as kind `cft-5442686` (the commit that adds `umbra-cft/`) with its viewing
 key (the ElGamal secret scalar, 32 bytes little-endian): it reads the amounts and cannot spend them. The amount it
 posts is the spendable plus the incoming amount, in base units, with the token's decimals.
+
+## Check UmbraDB
+
+Check UmbraDB, in the account card, compares UmbraDB's holdings with the page's own reads. It reads the balances
+first, as Refresh does. Then, through the page's host (`PAGE_HOST_UMBRADB_URL`), it opens one UmbraDB session for each
+account, reads that session's holdings and closes it:
+
+- **Passport account:** the credential is the account's contract address and its X25519 inbox secret. Each token type
+  compares the sum of the page's unspent coins with UmbraDB's shielded amount. UmbraDB's unshielded holdings get rows
+  of their own, which the page does not read.
+- **Confidential token, for each registered token:** the credential is the token's contract address and the viewing
+  key. Spendable and incoming are compared with UmbraDB's `spendable` and `pending` parts. A token not in use compares
+  the amounts last read in this browser.
+
+Amounts are compared in base units. UmbraDB answers at its last committed block, so a transaction in the last few
+blocks can show as a difference until UmbraDB has followed it. A credential UmbraDB refuses, such as a token it does
+not follow, shows its reason on that account's rows. The credentials go only to that UmbraDB, through the page's own
+host, which logs only the route and the status.
 
 ## Config
 

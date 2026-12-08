@@ -19,7 +19,7 @@ say() {
 # The settings a config file may hold. Each is read as written: nothing in the file is run or expanded.
 STACK_SETTINGS='STACK_DIR SECRETS_FILE RELAY_MNEMONIC_VAR PASSPORT_DIR CFT_DIR PAGE_DIST RELAY_STATE_DIR NETWORK_ID
 NODE_WS INDEXER_HTTP INDEXER_WS PAGE_PORT RELAY_PORT MOCK_PORT USER_PROOF_PORT RELAY_PROOF_PORT NAME PROOF_CPUS
-PROOF_MEMORY SYNC_WAIT DOCKER_CONTEXT'
+PROOF_MEMORY SYNC_WAIT DOCKER_CONTEXT UMBRADB_URL'
 
 # Reads `KEY=value` lines of the config file $1 into the shell variables of the same names, then checks them.
 read_config() {

@@ -9,11 +9,14 @@
 //   GET  /zk/cft/…                      the same files of the UmbraCft build (CFT_DIR); 404 without one
 //   POST /indexer (GET with a query)    -> the upstream GraphQL endpoint (?project_id=<key> added)
 //   GET  /indexer/ws (Upgrade)          -> the upstream subscription endpoint (?project_id=<key> added), byte for byte
+//   GET  /umbradb/holdings-rest-api/v1/sources, POST …/v1/sessions/open, …/v1/holdings, …/v1/sessions/close
+//                                       -> the same paths under PAGE_HOST_UMBRADB_URL; 404 without one. The bodies carry
+//                                       credentials and session tokens: they are forwarded, never logged
 //   GET  /host/status                   request counts; never the key
 //   GET  /host/test-config              the test stack's values for the page's Config card (PAGE_HOST_TEST_*); 204
 //                                       when none is set (a 4xx would be an error in the browser's console)
 //
-// The indexer routes answer only same-origin browser requests (an Origin header, when present, must be the host's
+// The indexer and UmbraDB routes answer only same-origin browser requests (an Origin header, when present, must be the host's
 // own), so another site cannot use the host's key; the Host header must name the host (no DNS rebinding).
 
 import { createReadStream, statSync } from 'node:fs';
@@ -29,6 +32,8 @@ export interface HostCounts {
   indexerHttp: number;
   indexerWs: number;
   indexerFailed: number;
+  umbradb: number;
+  umbradbFailed: number;
   zkFiles: number;
   zkBytes: number;
   pageFiles: number;
@@ -45,6 +50,7 @@ export interface PageHost {
 
 const MAX_BODY = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 60_000;
+const UMBRADB_ROUTE = /^\/umbradb(\/holdings-rest-api\/v1\/(?:sources|sessions\/open|holdings|sessions\/close))$/;
 const CIRCUIT_FILE = /^\/zk\/(account|cft)\/(keys\/[A-Za-z0-9_]+\.(?:prover|verifier)|zkir\/[A-Za-z0-9_]+\.bzkir|compiler\/contract-(?:manifest|info)\.json)$/;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -70,7 +76,7 @@ const COMMON_HEADERS = {
 export type HostLog = (line: string) => void;
 
 export function createPageHost(config: HostConfig, log: HostLog = (l) => console.log(l)): PageHost {
-  const counts: HostCounts = { indexerHttp: 0, indexerWs: 0, indexerFailed: 0, zkFiles: 0, zkBytes: 0, pageFiles: 0, refused: 0 };
+  const counts: HostCounts = { indexerHttp: 0, indexerWs: 0, indexerFailed: 0, umbradb: 0, umbradbFailed: 0, zkFiles: 0, zkBytes: 0, pageFiles: 0, refused: 0 };
   const startedAt = new Date().toISOString();
   const upstreamHttp = withKey(config.indexerHttp, config.projectId);
   const upstreamWs = withKey(config.indexerWs, config.projectId);
@@ -111,11 +117,13 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     if (!hostAllowed(req)) return refuse(res, 421, 'unknown host');
     const url = new URL(req.url ?? '/', 'http://host.invalid');
     if (url.pathname === '/indexer') return forwardHttp(req, res, url);
+    if (url.pathname.startsWith('/umbradb/')) return forwardUmbradb(req, res, url);
     if (url.pathname === '/host/status') {
       return answer(res, 200, JSON.stringify({
         startedAt,
         indexerUpstream: config.indexerHttp.origin + config.indexerHttp.pathname,
         projectIdSet: config.projectId !== undefined,
+        umbradbUpstream: config.umbradbUrl ? config.umbradbUrl.origin + config.umbradbUrl.pathname : null,
         counts,
       }), 'application/json');
     }
@@ -209,6 +217,42 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     });
     if (!upstream.body) return void res.end();
     Readable.fromWeb(upstream.body as import('node:stream/web').ReadableStream).on('error', () => res.destroy()).pipe(res);
+  }
+
+  /** One of UmbraDB's holdings routes, forwarded with its JSON body; only the method, route and status are logged. */
+  async function forwardUmbradb(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const m = UMBRADB_ROUTE.exec(url.pathname);
+    if (!m || !config.umbradbUrl) return refuse(res, 404, config.umbradbUrl ? 'not found' : 'no UmbraDB is set on this host (PAGE_HOST_UMBRADB_URL)');
+    if (!originAllowed(req)) return refuse(res, 403, 'cross-origin UmbraDB requests are refused');
+    const route = m[1]!;
+    const method = route.endsWith('/sources') ? 'GET' : 'POST';
+    if (req.method !== method) return refuse(res, 405, 'method not allowed');
+    let body: Buffer | undefined;
+    if (method === 'POST') {
+      if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return refuse(res, 415, 'UmbraDB takes application/json');
+      body = await readBody(req);
+      if (!body) return refuse(res, 413, 'request too large');
+    }
+    counts.umbradb++;
+    const started = Date.now();
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${config.umbradbUrl.href.replace(/\/$/, '')}${route}`, {
+        method,
+        headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body === undefined ? undefined : new Uint8Array(body),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        redirect: 'error',
+      });
+    } catch {
+      counts.umbradbFailed++;
+      log(`umbradb ${method} ${route} failed after ${Date.now() - started} ms`);
+      return answer(res, 502, JSON.stringify({ error: { code: 'upstream', message: 'UmbraDB did not answer' } }), 'application/json');
+    }
+    if (!upstream.ok) counts.umbradbFailed++;
+    log(`umbradb ${method} ${route} ${upstream.status} ${Date.now() - started} ms`);
+    const text = await upstream.text();
+    answer(res, upstream.status, text, upstream.headers.get('content-type') ?? 'application/json');
   }
 
   /** Opens the upstream subscription socket and joins the two connections byte for byte. */

@@ -1,0 +1,51 @@
+// The UmbraDB check's comparison: the page's amounts against UmbraDB's holdings, per Passport token type and per
+// confidential token part, and the rows when UmbraDB refused a credential.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { compare, type CredentialRead, type UmbraHolding } from '../../src/umbradb-check.ts';
+
+const A = 'aa'.repeat(32);
+const B = 'bb'.repeat(32);
+const ACCOUNT = '11'.repeat(32);
+const TOKEN = '22'.repeat(32);
+const name = (c: string) => `T${c.slice(2, 4)}`;
+
+const holding = (h: Partial<UmbraHolding>): UmbraHolding => ({
+  source: 'passport', asset: `native:0x${A}`, contract: `0x${ACCOUNT}`, kind: 'shielded', amount: '0', confidence: 'exact', parts: {}, metadata: null, ...h,
+});
+
+test('Passport: every token type either side holds, matched by color with or without 0x', () => {
+  const passport: CredentialRead = { ok: true, height: '10', holdings: [
+    holding({ asset: `native:0x${A}`, amount: '5' }),
+    holding({ asset: `native:0x${B}`, amount: '7' }),
+    holding({ asset: `native:0x${A}`, kind: 'unshielded', amount: '3', confidence: 'lower-bound' }),
+  ] };
+  const rows = compare({ passport: { contract: ACCOUNT, colors: [{ colorHex: A, amount: 5n }] }, tokens: [] }, { passport, tokens: new Map() }, name);
+  assert.deepEqual(rows.map((r) => [r.what, r.page, r.umbradb, r.result]), [
+    ['Taa', '5', '5', 'match'],
+    ['Tbb', '0', '7', 'differs'],
+    ['Taa (unshielded)', 'not read by the page', '3', 'unread'],
+  ]);
+});
+
+test('Passport: a refused credential leaves every row unread, with UmbraDB\'s reason', () => {
+  const passport: CredentialRead = { ok: false, error: '404 wrong-key: the key is not the enc_key' };
+  const rows = compare({ passport: { contract: ACCOUNT, colors: [{ colorHex: A, amount: 2n }] }, tokens: [] }, { passport, tokens: new Map() }, name);
+  assert.deepEqual(rows.map((r) => [r.page, r.umbradb, r.result, r.note]), [['2', 'not read', 'unread', '404 wrong-key: the key is not the enc_key']]);
+  const empty = compare({ passport: { contract: ACCOUNT, colors: [] }, tokens: [] }, { passport, tokens: new Map() }, name);
+  assert.equal(empty.length, 1);
+  assert.equal(empty[0]!.result, 'unread');
+});
+
+test('confidential token: spendable and incoming against UmbraDB\'s parts; an unreadable side is not compared', () => {
+  const read: CredentialRead = { ok: true, height: '10', holdings: [holding({
+    source: 'oz-cft', asset: `oz-cft:0x${TOKEN}`, contract: `0x${TOKEN}`, kind: 'confidential', amount: '100', parts: { spendable: '90', pending: '10' },
+  })] };
+  const page = { tokens: [{ contract: TOKEN, label: 'UCA', spendable: 90n, pending: 11n }] };
+  const rows = compare(page, { tokens: new Map([[`0x${TOKEN}`, read]]) }, name);
+  assert.deepEqual(rows.map((r) => [r.what, r.page, r.umbradb, r.result]), [['UCA spendable', '90', '90', 'match'], ['UCA incoming', '11', '10', 'differs']]);
+  const unreadable = compare({ tokens: [{ contract: TOKEN, label: 'UCA', spendable: undefined, pending: 10n }] }, { tokens: new Map([[`0x${TOKEN}`, read]]) }, name);
+  assert.deepEqual(unreadable.map((r) => r.result), ['unread', 'match']);
+});

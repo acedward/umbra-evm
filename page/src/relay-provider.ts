@@ -19,8 +19,8 @@
 export interface RelayOptions {
   /** The relay's base URL, e.g. `http://127.0.0.1:12345`. */
   url: string;
-  /** The relay's bearer token, when it has one. */
-  token?: string;
+  /** The relay's bearer token, when it has one; a function is read again for each request, so a token saved later is sent. */
+  token?: string | (() => string | undefined);
   /** A `fetch` to use instead of the global one. */
   fetch?: typeof fetch;
   /** How long a request keeps retrying, in all, while the relay answers that its wallet is not synced (default 60 s). */
@@ -102,7 +102,8 @@ export function relayClient(options: RelayOptions) {
   async function callOnce(method: 'GET' | 'POST', route: string, body?: unknown): Promise<Record<string, unknown>> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
-    if (options.token) headers.authorization = `Bearer ${options.token}`;
+    const token = typeof options.token === 'function' ? options.token() : options.token;
+    if (token) headers.authorization = `Bearer ${token}`;
     const res = await doFetch(`${base}${route}`, {
       method,
       headers,

@@ -33,6 +33,7 @@ import {
 } from './settings.ts';
 import { $, actionButton, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type Step, type TokenRow } from './ui.ts';
 import { CFT_KIND, PASSPORT_KIND, tokenFieldsProblem, UmbraDb } from './umbradb.ts';
+import { compare, hex0x, readCredential, type CheckRow, type CredentialRead, type PageAmounts } from './umbradb-check.ts';
 
 let settings: Settings = loadSettings();
 let session: Session | undefined;
@@ -480,6 +481,77 @@ $('fRestore').addEventListener('submit', (e) => {
     op.finish('Account restored. Show the steps');
   });
 });
+
+/** The UmbraDB check's table: one row per amount compared, in base units. */
+function drawCheck(rows: CheckRow[], text: string): void {
+  $('umbraCheck').hidden = false;
+  $('umbraCheckText').textContent = text;
+  $('umbraCheckRows').replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr');
+    for (const [value, cls] of [[r.what, 'tok'], [r.heldIn, ''], [r.page, 'amt'], [r.umbradb, 'amt'], ['', '']] as const) {
+      const td = document.createElement('td');
+      if (cls) td.className = cls;
+      td.textContent = value;
+      tr.append(td);
+    }
+    const result = tr.lastElementChild as HTMLElement;
+    const b = document.createElement('b');
+    b.textContent = r.result === 'match' ? '✓ match' : r.result === 'differs' ? '✗ differs' : '— not compared';
+    result.append(b);
+    if (r.note) {
+      const small = document.createElement('small');
+      small.textContent = ` ${r.note}`;
+      result.append(small);
+    }
+    return tr;
+  }));
+  if (rows.length === 0) $('umbraCheckRows').innerHTML = '<tr><td colspan="5" class="hint">Nothing to compare: no Passport account and no registered token.</td></tr>';
+}
+
+$('bUmbraCheck').onclick = () => run(async (ctx) => {
+  const op = startOp('Check UmbraDB', [
+    { title: 'Read the account\'s inbox and coins' },
+    { title: 'Send the amounts to UmbraDB' },
+    { title: 'Read the same accounts\' holdings from UmbraDB', note: 'through this page\'s host, one session per account' },
+  ]);
+  ctx.current = op;
+  await readBalances(op, 0);
+  const s = session!;
+  const c = cft!;
+  op.state(2, 'reading', 'reading');
+  const page: PageAmounts = { tokens: [] };
+  let passport: CredentialRead | undefined;
+  if (s.record && s.record.inboxReadable && s.enc) {
+    page.passport = { contract: s.record.address, colors: s.holdings.map((h: Holding) => ({ colorHex: h.colorHex, amount: h.balance })) };
+    passport = await readCredential({ source: 'passport', contract: s.record.address, key: bytesToHex(s.enc.secretKey) });
+  }
+  const tokens = new Map<string, CredentialRead>();
+  if (c.secrets) {
+    const list = cardTokens(c);
+    const states = await tokenStates(c, list);
+    for (const [i, t] of list.entries()) {
+      const k = states[i];
+      if (!k?.registered) continue;
+      const inUse = c.token?.address === t.address;
+      page.tokens.push({
+        contract: t.address,
+        label: inUse ? t.symbol : `${t.symbol} (as last read here)`,
+        spendable: k.spendable === undefined ? undefined : BigInt(k.spendable),
+        pending: k.pending === undefined ? undefined : BigInt(k.pending),
+      });
+      tokens.set(hex0x(t.address), await readCredential({ source: 'oz-cft', contract: t.address, key: c.viewingKey() }));
+    }
+  }
+  const rows = compare(page, { passport, tokens }, (color) => tokenName(color.replace(/^0x/, '')));
+  const heights = [...new Set([passport, ...tokens.values()].flatMap((r) => (r?.ok ? [r.height] : [])))];
+  const differ = rows.filter((r) => r.result === 'differs').length;
+  const matched = rows.filter((r) => r.result === 'match').length;
+  const summary = `${matched} match, ${differ} differ, ${rows.length - matched - differ} not compared`;
+  op.note(2, `${summary}${heights.length ? ` · UmbraDB at block ${heights.join(', ')}` : ''}`);
+  op.done(2, 'read');
+  drawCheck(rows, `Amounts in base units. This page read the chain just now; UmbraDB answered${heights.length ? ` at block ${heights.join(', ')}` : ''}. A transaction in the last few blocks can show as a difference until UmbraDB follows it.`);
+  op.finish(`UmbraDB check: ${summary}. Show the steps`);
+}, 'actErr');
 
 $('bRefresh').onclick = () => run(async (ctx) => {
   const op = startOp('Read balances', [{ title: 'Read the account\'s inbox and coins' }, { title: 'Send the amounts to UmbraDB' }]);

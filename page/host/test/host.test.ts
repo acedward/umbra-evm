@@ -1,5 +1,6 @@
 // The page host against stand-in upstreams: static files, circuit files, the indexer forward (HTTP and WebSocket)
-// with the key added upstream only, the refusals, and the test values for the page's Config card.
+// with the key added upstream only, the UmbraDB holdings forward, the refusals, and the test values for the page's
+// Config card.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -76,6 +77,7 @@ function config(): HostConfig {
     PAGE_HOST_DIST: dist,
     PAGE_HOST_INDEXER_HTTP: `http://127.0.0.1:${upstreamPort}/api/v0`,
     PAGE_HOST_BLOCKFROST_PROJECT_ID: KEY,
+    PAGE_HOST_UMBRADB_URL: `http://127.0.0.1:${upstreamPort}/preview/`,
   });
 }
 
@@ -245,6 +247,57 @@ test('refuses cross-origin, non-JSON, foreign-host and oversized indexer request
   assert.ok(big === undefined || big.status === 413);
   assert.equal((await get('/', { host: `evil.example:${new URL(host.origin()).port}` })).status, 421);
   assert.equal(seenHttp.length, n, 'nothing reached the upstream');
+});
+
+test('forwards UmbraDB\'s holdings routes under its base path, and logs no body', async () => {
+  const before = host.counts.umbradb;
+  const sources = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/sources`, { headers: { origin: host.origin() } });
+  assert.equal(sources.status, 200);
+  assert.equal(seenHttp.at(-1)!.url, '/preview/holdings-rest-api/v1/sources');
+  assert.equal(seenHttp.at(-1)!.method, 'GET');
+  const secret = JSON.stringify({ credentials: [{ source: 'passport', credential: { contract: `0x${'ab'.repeat(32)}`, key: `0x${'cd'.repeat(32)}` } }] });
+  const open = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/sessions/open`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: host.origin() },
+    body: secret,
+  });
+  assert.equal(open.status, 200);
+  assert.deepEqual(await open.json(), { data: { echo: secret } });
+  const seen = seenHttp.at(-1)!;
+  assert.equal(seen.url, '/preview/holdings-rest-api/v1/sessions/open');
+  assert.equal(seen.body, secret);
+  assert.equal(seen.headers.origin, undefined, 'the browser origin is not forwarded');
+  assert.equal(host.counts.umbradb, before + 2);
+  assert.ok(!logLines.join('\n').includes('cd'.repeat(32)), 'the log never shows a credential');
+  const status = JSON.parse(await (await fetch(`${host.origin()}/host/status`)).text());
+  assert.equal(status.umbradbUpstream, `http://127.0.0.1:${upstreamPort}/preview`);
+});
+
+test('refuses other UmbraDB paths, wrong methods and cross-origin requests before contacting UmbraDB', async () => {
+  const n = seenHttp.length;
+  const post = (path: string, headers: Record<string, string> = {}) =>
+    fetch(`${host.origin()}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' });
+  assert.equal((await post('/umbradb/admin/status')).status, 404);
+  assert.equal((await post('/umbradb/holdings-rest-api/v1/../../admin/status')).status, 404);
+  assert.equal((await post('/umbradb/holdings-rest-api/v1/sources')).status, 405);
+  assert.equal((await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/holdings`)).status, 405);
+  assert.equal((await post('/umbradb/holdings-rest-api/v1/holdings', { origin: 'https://evil.example' })).status, 403);
+  const plain = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/holdings`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
+  assert.equal(plain.status, 415);
+  assert.equal(seenHttp.length, n, 'nothing reached UmbraDB');
+});
+
+test('without PAGE_HOST_UMBRADB_URL the UmbraDB routes answer 404', async () => {
+  const cfg = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist });
+  const bare = createPageHost(cfg, () => {});
+  await listen(bare, cfg);
+  try {
+    const res = await fetch(`${bare.origin()}/umbradb/holdings-rest-api/v1/sources`);
+    assert.equal(res.status, 404);
+    assert.match(await res.text(), /PAGE_HOST_UMBRADB_URL/);
+  } finally {
+    await bare.close();
+  }
 });
 
 test('joins an indexer subscription to the upstream, key added upstream only', async () => {
