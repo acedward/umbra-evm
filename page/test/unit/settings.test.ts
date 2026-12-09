@@ -10,6 +10,7 @@ import {
   DEFAULTS,
   hostTestValues,
   loadSettings,
+  otherRelayNetwork,
   saveSettings,
   sessionSettingsDiffer,
   type Settings,
@@ -89,4 +90,12 @@ test('test values from the page host: only the four known strings; none on 204, 
 test('the Config card\'s closed line: network, relay and UmbraDB set or not', () => {
   assert.equal(configSummary(DEFAULTS), 'preprod · relay not set · UmbraDB not set');
   assert.equal(configSummary(SAVED), 'preprod · relay set · UmbraDB set');
+});
+
+test('otherRelayNetwork names the relay\'s network only when it differs from Config\'s', () => {
+  assert.equal(otherRelayNetwork('preprod', 'preview'), 'preview');
+  assert.equal(otherRelayNetwork('preview', 'preview'), undefined);
+  assert.equal(otherRelayNetwork('preview', undefined), undefined);
+  assert.equal(otherRelayNetwork('preview', ''), undefined);
+  assert.equal(otherRelayNetwork('preview', 42), undefined);
 });

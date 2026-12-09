@@ -102,6 +102,16 @@ export async function hostTestValues(fetchFn: typeof fetch = (u, i) => globalThi
   }
 }
 
+/**
+ * The relay's network when it is not Config's, else undefined. A Passport device and its privacy keys are derived
+ * with Config's network id, so an account made or restored under another network than the relay's (and the page
+ * host's indexer) is enrolled under the wrong id. `relayNetwork` is the relay's `/status` networkId; a relay that does
+ * not say is taken to agree.
+ */
+export function otherRelayNetwork(configured: string, relayNetwork: unknown): string | undefined {
+  return typeof relayNetwork === 'string' && relayNetwork !== '' && relayNetwork !== configured ? relayNetwork : undefined;
+}
+
 /** The Config card's closed line: the network, and whether the relay and UmbraDB are set. */
 export const configSummary = (s: Settings): string =>
   `${s.networkId} · relay ${s.relayUrl ? 'set' : 'not set'} · UmbraDB ${s.umbraUrl ? 'set' : 'not set'}`;

@@ -40,7 +40,7 @@ import { InjectedWallet, WalletRejected, requestAccount, type Eip1193 } from './
 import { logMark } from './log.ts';
 import { encKeyPairFromSignature } from './privacy-keys.ts';
 import { compiledAccount, nowProving, onTx, pageProviders, proofServerAnswers, relayStatus, type PageProviders } from './providers.ts';
-import { proofServerCommand, type Settings } from './settings.ts';
+import { otherRelayNetwork, proofServerCommand, type Settings } from './settings.ts';
 import { shortAddress } from './short.ts';
 import { DATABASE_PREFIX, PageStore, databaseName, indexedDbPrivateStateProvider } from './storage.ts';
 import { tokenSymbol } from './token-names.ts';
@@ -143,12 +143,18 @@ export function explain(e: unknown): Error {
 }
 
 /** Stops before any signature when the relay or (for a proving operation) the proof server is not reachable. */
-export async function preflight(settings: Settings, needsProofs: boolean): Promise<void> {
+export async function preflight(settings: Settings, needsProofs: boolean, opts: { sameNetwork?: boolean } = {}): Promise<void> {
   if (!settings.relayUrl) throw new PageError('Set the relay in Config first.');
   // The relay's wallet can be unsynced for a moment, for example just after it submits: wait up to a minute.
-  for (let waited = 0; (await relayStatus(settings)).synced !== true; waited += 2000) {
+  let status = await relayStatus(settings);
+  for (let waited = 0; status.synced !== true; waited += 2000) {
     if (waited >= 60_000) throw new PageError('The relay\'s wallet is not synced yet. Try again in a minute.');
     await new Promise((ok) => setTimeout(ok, 2000));
+    status = await relayStatus(settings);
+  }
+  const relayNetwork = opts.sameNetwork ? otherRelayNetwork(settings.networkId, status.networkId) : undefined;
+  if (relayNetwork !== undefined) {
+    throw new PageError(`Config's network is "${settings.networkId}", but the relay is on "${relayNetwork}". Set Network to "${relayNetwork}" in Config, Save, and try again. Nothing was signed.`);
   }
   if (needsProofs && !(await proofServerAnswers(settings.proofServer))) {
     const line = proofServerCommand(settings.proofServer);
@@ -278,8 +284,8 @@ export class Session {
     return CustodyAccount.connect(this.pp.providers, compiledAccount(), address, emptyCoinStore(this.enc?.secretKey));
   }
 
-  private preflight(needsProofs: boolean): Promise<void> {
-    return preflight(this.settings, needsProofs);
+  private preflight(needsProofs: boolean, opts: { sameNetwork?: boolean } = {}): Promise<void> {
+    return preflight(this.settings, needsProofs, opts);
   }
 
   /** The two privacy-key signatures: the device (blind checked deterministic) and the account's X25519 key pair. */
@@ -304,7 +310,8 @@ export class Session {
    */
   async create(op: Op): Promise<{ address: string; earlier?: DeploymentRecord }> {
     try {
-      await this.preflight(true);
+      // A new account's device is enrolled under Config's network id: refuse one that is not the relay's.
+      await this.preflight(true, { sameNetwork: true });
       const earlier = await this.deployment();
       let previous: DeploymentRecord | undefined;
       if (earlier && earlier.state !== 'done') {
@@ -393,7 +400,16 @@ export class Session {
       op.state(2, 'signing', 'signing');
       const { device, enc } = await this.enrol();
       if (!(await evmK256DeviceFinds(account)(device))) {
-        throw new PageError('That account holds no device entry of this wallet. Nothing was stored.');
+        // The entry is derived with Config's network id: a different relay network is the likely cause. An account
+        // enrolled under another id than its network's still restores under that id, so this is a hint, not a check.
+        const relayNetwork = this.settings.relayUrl
+          ? otherRelayNetwork(this.networkId, await relayStatus(this.settings).then((s) => s.networkId, () => undefined))
+          : undefined;
+        throw new PageError(
+          relayNetwork === undefined
+            ? 'That account holds no device entry of this wallet. Nothing was stored.'
+            : `That account holds no device entry of this wallet under the network "${this.networkId}", and the relay is on "${relayNetwork}". Set Network to "${relayNetwork}" in Config, Save, and restore again. Nothing was stored.`,
+        );
       }
       const l = await account.ledgerState();
       const inboxReadable = bytesToHex(l.enc_key) === bytesToHex(enc.publicKey);
