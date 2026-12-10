@@ -1,6 +1,7 @@
 // MetaMask (any EIP-1193 provider) as Passport's EvmWallet. The page asks the wallet for the address and for
-// signatures only (`eth_requestAccounts`, `eth_accounts`, `personal_sign`, `eth_signTypedData_v4`), plus the two
-// wallet actions that add the mock UmbraDB network and watch its tokens. It never asks the wallet to send.
+// signatures only (`eth_requestAccounts`, `eth_accounts`, `personal_sign`, `eth_signTypedData_v4`), plus the wallet
+// actions that add an UmbraDB network (the mock's or UmbraDB's), switch to it and watch its tokens. It never asks the
+// wallet to send.
 
 import type { EvmWallet } from '../vendor/passport/src/wallet/signer-evm-k256.js';
 import type { Eip712TypedData } from '../vendor/passport/src/wallet/evm-k256-codec.js';
@@ -17,6 +18,14 @@ export class WalletRejected extends Error {
   override readonly name = 'WalletRejected';
 }
 
+/** The wallet refused a request for another reason, with its error code (4902: it does not know the chain). */
+export class WalletFailed extends Error {
+  override readonly name = 'WalletFailed';
+  constructor(message: string, readonly code: unknown) {
+    super(message);
+  }
+}
+
 export function injectedProvider(): Eip1193 | undefined {
   return (globalThis as { ethereum?: Eip1193 }).ethereum;
 }
@@ -31,7 +40,7 @@ async function ask<T>(provider: Eip1193, method: string, params: unknown[] | obj
       return (await provider.request(params === undefined ? { method } : { method, params })) as T;
     } catch (e) {
       if (rejected(e)) throw new WalletRejected(`${method}: rejected in the wallet`);
-      throw new Error(`${method}: ${e instanceof Error ? e.message : String((e as { message?: unknown })?.message ?? e)}`);
+      throw new WalletFailed(`${method}: ${e instanceof Error ? e.message : String((e as { message?: unknown })?.message ?? e)}`, (e as { code?: unknown } | null)?.code);
     }
   }, (v) => [method.startsWith('eth_sign') || method === 'personal_sign' ? 'signed' : 'answered', method === 'eth_requestAccounts' || method === 'eth_accounts' ? v : undefined]);
 }

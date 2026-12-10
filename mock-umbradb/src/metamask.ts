@@ -17,7 +17,7 @@ export interface AddEthereumChainParameter {
 
 export interface WatchAssetParameter {
   type: 'ERC20';
-  options: { address: string; symbol: string; decimals: number; image?: string };
+  options: { address: string; symbol: string; decimals: number; image?: string; name?: string };
 }
 
 /** MetaMask accepts an RPC URL that is https, or whose host is `localhost` or `127.0.0.1`. */
@@ -54,8 +54,13 @@ export function switchEthereumChainParams(): [{ chainId: string }] {
   return [{ chainId: CHAIN_ID_HEX }];
 }
 
-/** `params` of `wallet_watchAsset` (EIP-747) for one private token, as `umbradb_listPrivateTokens` lists it. */
-export function watchAssetParams(token: { address: string; symbol: string; decimals: number; image?: string }): WatchAssetParameter {
+/**
+ * `params` of `wallet_watchAsset` (EIP-747) for one private token, as `umbradb_listPrivateTokens` (or UmbraDB's
+ * `holdings-evm-rpc/v1/tokens`) lists it. `name` is not in EIP-747 or MetaMask's API spec, but MetaMask 13.60.0 shows
+ * the name given here and never calls the token's `name()` (tried on Midnight Preview, 2026-12-10): without it, MetaMask
+ * shows only the symbol.
+ */
+export function watchAssetParams(token: { address: string; symbol: string; decimals: number; image?: string; name?: string }): WatchAssetParameter {
   if (!/^0x[0-9a-fA-F]{40}$/.test(token.address)) {
     throw new Error('a token address is 0x and 40 hex characters');
   }
@@ -65,6 +70,8 @@ export function watchAssetParams(token: { address: string; symbol: string; decim
   if (!Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 36) {
     throw new Error('MetaMask takes token decimals from 0 to 36');
   }
-  const options = { address: token.address, symbol: token.symbol, decimals: token.decimals };
-  return { type: 'ERC20', options: token.image === undefined ? options : { ...options, image: token.image } };
+  const options: WatchAssetParameter['options'] = { address: token.address, symbol: token.symbol, decimals: token.decimals };
+  if (token.image !== undefined) options.image = token.image;
+  if (token.name !== undefined && token.name !== '') options.name = token.name;
+  return { type: 'ERC20', options };
 }

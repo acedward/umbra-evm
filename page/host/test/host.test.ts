@@ -273,6 +273,19 @@ test('forwards UmbraDB\'s holdings routes under its base path, and logs no body'
   assert.equal(status.umbradbUpstream, `http://127.0.0.1:${upstreamPort}/preview`);
 });
 
+test('forwards holdings-evm-rpc\'s bind and tokens routes, which carry the session token in their bodies', async () => {
+  for (const [route, body] of [
+    ['/holdings-evm-rpc/v1/bind', JSON.stringify({ token: 's'.repeat(40), address: `0x${'84'.repeat(20)}` })],
+    ['/holdings-evm-rpc/v1/tokens', JSON.stringify({ token: 's'.repeat(40) })],
+  ] as const) {
+    const res = await fetch(`${host.origin()}/umbradb${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: host.origin() }, body });
+    assert.equal(res.status, 200);
+    assert.equal(seenHttp.at(-1)!.url, `/preview${route}`);
+    assert.equal(seenHttp.at(-1)!.body, body);
+  }
+  assert.ok(!logLines.join('\n').includes('s'.repeat(40)), 'the log never shows a session token');
+});
+
 test('refuses other UmbraDB paths, wrong methods and cross-origin requests before contacting UmbraDB', async () => {
   const n = seenHttp.length;
   const post = (path: string, headers: Record<string, string> = {}) =>
@@ -280,6 +293,9 @@ test('refuses other UmbraDB paths, wrong methods and cross-origin requests befor
   assert.equal((await post('/umbradb/admin/status')).status, 404);
   assert.equal((await post('/umbradb/holdings-rest-api/v1/../../admin/status')).status, 404);
   assert.equal((await post('/umbradb/holdings-rest-api/v1/sources')).status, 405);
+  // The wallet reaches the JSON-RPC itself: the host forwards no session's RPC.
+  assert.equal((await post(`/umbradb/holdings-evm-rpc/v1/rpc/${'s'.repeat(40)}`)).status, 404);
+  assert.equal((await fetch(`${host.origin()}/umbradb/holdings-evm-rpc/v1/tokens`)).status, 405);
   assert.equal((await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/holdings`)).status, 405);
   assert.equal((await post('/umbradb/holdings-rest-api/v1/holdings', { origin: 'https://evil.example' })).status, 403);
   const plain = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/holdings`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });

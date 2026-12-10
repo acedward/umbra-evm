@@ -9,9 +9,11 @@
 //   GET  /zk/cft/…                      the same files of the UmbraCft build (CFT_DIR); 404 without one
 //   POST /indexer (GET with a query)    -> the upstream GraphQL endpoint (?project_id=<key> added)
 //   GET  /indexer/ws (Upgrade)          -> the upstream subscription endpoint (?project_id=<key> added), byte for byte
-//   GET  /umbradb/holdings-rest-api/v1/sources, POST …/v1/sessions/open, …/v1/holdings, …/v1/sessions/close
+//   GET  /umbradb/holdings-rest-api/v1/sources, POST …/v1/sessions/open, …/v1/holdings, …/v1/sessions/close,
+//        POST /umbradb/holdings-evm-rpc/v1/bind, …/v1/tokens
 //                                       -> the same paths under PAGE_HOST_UMBRADB_URL; 404 without one. The bodies carry
-//                                       credentials and session tokens: they are forwarded, never logged
+//                                       credentials and session tokens: they are forwarded, never logged. The wallet
+//                                       calls UmbraDB's JSON-RPC (…/v1/rpc/<token>) itself, not through this host
 //   GET  /host/status                   request counts; never the key
 //   GET  /host/test-config              the test stack's values for the page's Config card (PAGE_HOST_TEST_*); 204
 //                                       when none is set (a 4xx would be an error in the browser's console)
@@ -50,7 +52,7 @@ export interface PageHost {
 
 const MAX_BODY = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 60_000;
-const UMBRADB_ROUTE = /^\/umbradb(\/holdings-rest-api\/v1\/(?:sources|sessions\/open|holdings|sessions\/close))$/;
+const UMBRADB_ROUTE = /^\/umbradb(\/(?:holdings-rest-api\/v1\/(?:sources|sessions\/open|holdings|sessions\/close)|holdings-evm-rpc\/v1\/(?:bind|tokens)))$/;
 const CIRCUIT_FILE = /^\/zk\/(account|cft)\/(keys\/[A-Za-z0-9_]+\.(?:prover|verifier)|zkir\/[A-Za-z0-9_]+\.bzkir|compiler\/contract-(?:manifest|info)\.json)$/;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

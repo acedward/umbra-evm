@@ -11,7 +11,8 @@ to Blockfrost's Midnight indexer with the host's own project id. The project id 
 - An UmbraCft build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
 - A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see `relay/README.md`.
 - The user's proof server: see `docs/proof-server.md`.
-- For the EVM wallet card, an UmbraDB JSON-RPC; `mock-umbradb/` is a stand-in.
+- For the EVM wallet card, an UmbraDB: a real one through the page's host (`PAGE_HOST_UMBRADB_URL`), or the
+  stand-in `mock-umbradb/` (Config's UmbraDB JSON-RPC).
 
 ## The UmbraCft build
 
@@ -64,7 +65,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
 | `PAGE_HOST_TEST_PROOF_SERVER`, `PAGE_HOST_TEST_RELAY`, `PAGE_HOST_TEST_UMBRA` | none | A test stack's proof server, relay and UmbraDB JSON-RPC (http or https URLs), offered to the Config card's Use test values. Read from the environment only |
-| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, e.g. `https://midnight-tokens.zkdojo.com/preview`. The host forwards its holdings routes (`holdings-rest-api/v1/sources`, `sessions/open`, `holdings`, `sessions/close`) under `/umbradb/`, for the page's Check UmbraDB. Without it those routes answer 404 |
+| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, e.g. `https://midnight-tokens.zkdojo.com/preview`. The host forwards its holdings routes (`holdings-rest-api/v1/sources`, `sessions/open`, `holdings`, `sessions/close`) and its wallet routes (`holdings-evm-rpc/v1/bind`, `tokens`) under `/umbradb/`, for the page's Check UmbraDB and the EVM wallet card. Without it those routes answer 404, and the wallet card uses the mock |
 | `PAGE_HOST_TEST_NETWORK` | none | The test stack's network for the same button (1 to 32 lower-case letters, digits or `-`) |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name. The relay's
@@ -136,6 +137,31 @@ Amounts are compared in base units. UmbraDB answers at its last committed block,
 blocks can show as a difference until UmbraDB has followed it. A credential UmbraDB refuses, such as a token it does
 not follow, shows its reason on that account's rows. The credentials go only to that UmbraDB, through the page's own
 host, which logs only the route and the status.
+
+## UmbraDB in the EVM wallet
+
+With `PAGE_HOST_UMBRADB_URL` set, the EVM wallet card's buttons show UmbraDB's own reads of the chain, and the page
+sends UmbraDB no amounts (the balance steps say "UmbraDB reads the chain itself"). Without it they use the mock, as
+before.
+
+- **The session.** Both buttons first open one UmbraDB session, through the page's host, with the same credentials
+  Check UmbraDB sends: the Passport account and each registered confidential token (once its token key is signed).
+  UmbraDB binds it to the wallet's address and answers the network: its name, chain id, currency, and an RPC URL that
+  names the session. The page keeps the session in this wallet's storage (its token and a digest of the
+  credentials, never a key) and reuses it while UmbraDB knows it and the credentials are the same. A new token, a
+  rotated key, or an UmbraDB that forgot the session (a restart) opens a new one, and closes the old one when it can.
+- **Add Network Automatically** asks the wallet to add the session's network (`wallet_addEthereumChain`). UmbraDB must
+  have its `holdings-evm-rpc` `publicUrl` set, as the wallet needs a full https URL.
+- **Watch Tokens Automatically** adds the network again when the session is new (its RPC URL changed) or when the
+  wallet does not know the chain (error 4902), switches to it, then watches each token UmbraDB lists
+  (`holdings-evm-rpc/v1/tokens`) with `wallet_watchAsset`, name included: MetaMask 13.60.0 shows a token's name only
+  when the request gives it, and never calls the token's `name()`. A token MetaMask would refuse (a symbol over 11
+  characters) is skipped and named in the step.
+- **The manual ways** show the kept session's network fields and tokens; before a session is open they say to press
+  a button once.
+
+The wallet then reads balances from UmbraDB itself, through Multicall3 on this network. MetaMask can keep showing an
+earlier 0 until it reads again: switching to another network and back makes it read.
 
 ## Config
 

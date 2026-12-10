@@ -6,7 +6,7 @@
 
 import { logged } from './log.ts';
 
-const BASE = '/umbradb/holdings-rest-api/v1';
+const REST = '/holdings-rest-api/v1';
 
 export interface UmbraHolding {
   source: string;
@@ -33,14 +33,26 @@ export type CredentialRead =
 /** `0x` and lower-case hex, from hex with or without `0x`. */
 export const hex0x = (h: string): string => `0x${h.replace(/^0x/i, '').toLowerCase()}`;
 
-async function call<T>(path: string, body: unknown, shown: unknown): Promise<T> {
+/** UmbraDB's refusal: the HTTP status, and its error code when it gave one (such as `unknown-session`). */
+export class UmbraError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined, message: string) {
+    super(message);
+  }
+}
+
+/**
+ * POSTs to one of UmbraDB's routes through the page's host (`path` under `/umbradb`). `shown` is what the activity
+ * log shows of the body: never a key or a session token.
+ */
+export async function umbraPost<T>(path: string, body: unknown, shown: unknown): Promise<T> {
   return logged('umbra', `POST UmbraDB ${path}`, shown, async () => {
-    const res = await fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(`/umbradb${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const json = (await res.json().catch(() => ({}))) as T & { error?: { code?: string; message?: string } | string };
     if (!res.ok) {
       const e = json.error;
+      const code = typeof e === 'object' ? e?.code : undefined;
       const why = typeof e === 'string' ? e : e ? `${e.code ?? ''}${e.code && e.message ? ': ' : ''}${e.message ?? ''}` : res.statusText;
-      throw new Error(`${res.status} ${why}`);
+      throw new UmbraError(res.status, code, `${res.status} ${why}`);
     }
     return json;
   });
@@ -50,18 +62,18 @@ async function call<T>(path: string, body: unknown, shown: unknown): Promise<T> 
 export async function readCredential(c: Credential): Promise<CredentialRead> {
   let token: string;
   try {
-    ({ token } = await call<{ token: string }>('/sessions/open', { credentials: [{ source: c.source, credential: { contract: hex0x(c.contract), key: hex0x(c.key) } }] },
+    ({ token } = await umbraPost<{ token: string }>(`${REST}/sessions/open`, { credentials: [{ source: c.source, credential: { contract: hex0x(c.contract), key: hex0x(c.key) } }] },
       { credentials: [{ source: c.source, credential: { contract: hex0x(c.contract), key: '(secret)' } }] }));
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
   try {
-    const r = await call<{ height: string; holdings: UmbraHolding[] }>('/holdings', { token }, { token: '(session)' });
+    const r = await umbraPost<{ height: string; holdings: UmbraHolding[] }>(`${REST}/holdings`, { token }, { token: '(session)' });
     return { ok: true, height: r.height, holdings: r.holdings };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   } finally {
-    await call('/sessions/close', { token }, { token: '(session)' }).catch(() => undefined);
+    await umbraPost(`${REST}/sessions/close`, { token }, { token: '(session)' }).catch(() => undefined);
   }
 }
 

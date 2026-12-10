@@ -188,7 +188,10 @@ describe('MetaMask parameters', () => {
     }
     const withImage = watchAssetParams({ ...tokens[0], image: 'https://example.invalid/token.svg' });
     assert.deepEqual(paramViolations('wallet_watchAsset', withImage), []);
-    assert.equal('evmAddress' in watchAssetParams(tokens[0]).options, false, 'only documented option keys');
+    // Only documented option keys, and the name: MetaMask 13.60.0 shows a watched token's name only when it is given.
+    assert.deepEqual(Object.keys(watchAssetParams(tokens[0]).options).sort(), ['address', 'decimals', 'name', 'symbol']);
+    assert.equal(watchAssetParams(tokens[0]).options.name, tokens[0].name);
+    assert.equal('name' in watchAssetParams({ ...tokens[0], name: '' }).options, false);
   });
 
   it('the builders refuse what MetaMask would refuse', () => {

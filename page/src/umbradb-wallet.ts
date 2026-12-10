@@ -1,0 +1,198 @@
+// The real UmbraDB in the EVM wallet: one holdings session for the page's accounts (the Passport account and each
+// registered confidential token), bound to the wallet's address. UmbraDB reads the chain itself, so the page sends it
+// no amounts. The page's host forwards the session routes (PAGE_HOST_UMBRADB_URL); the wallet calls the session's
+// JSON-RPC URL itself, and that URL names the session. So the session is kept in this wallet's page storage and
+// reused while UmbraDB still knows it and it was opened with the page's current credentials; otherwise a new one is
+// opened (the old one closed), and the wallet must add the network again, with the new URL.
+
+import { watchAssetParams } from '../../mock-umbradb/src/metamask.ts';
+import { walletAction, WalletFailed, type Eip1193 } from './eip1193.ts';
+import type { PageStore } from './storage.ts';
+import { hex0x, umbraPost, UmbraError, type Credential } from './umbradb-check.ts';
+import { tokenFieldsProblem } from './umbradb.ts';
+
+const RECORD = 'umbradb-session';
+const REST = '/holdings-rest-api/v1';
+const EVM = '/holdings-evm-rpc/v1';
+
+/** The network UmbraDB answers for a session: what `wallet_addEthereumChain` adds. */
+export interface UmbraNetwork {
+  rpcUrl: string;
+  chainId: string;
+  chainName: string;
+  nativeCurrency: { name: string; symbol: string; decimals: number };
+}
+
+/** One token of the session, as `holdings-evm-rpc/v1/tokens` lists it. */
+export interface UmbraToken {
+  address: string;
+  asset: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+}
+
+/** The session kept for this wallet: its token, the credentials it was opened with (a digest), its network. */
+interface SessionRecord {
+  /** The UmbraDB the host forwarded to when the session was opened. */
+  upstream: string;
+  evm: string;
+  /** SHA-256 of the credentials, so that a changed key or a new token opens a new session; the keys are not kept. */
+  credentials: string;
+  token: string;
+  network: UmbraNetwork;
+}
+
+/** A session ready for the wallet; `fresh` when its RPC URL is not the one last added to the wallet from this page. */
+export interface UmbraSession {
+  token: string;
+  network: UmbraNetwork;
+  fresh: boolean;
+}
+
+/** The UmbraDB the page's host forwards to, or null when it forwards none (or the page has no host). */
+export async function hostUmbradb(fetchFn: typeof fetch = (u, i) => globalThis.fetch(u, i)): Promise<string | null> {
+  try {
+    const res = await fetchFn('/host/status', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const { umbradbUpstream } = (await res.json()) as { umbradbUpstream?: unknown };
+    return typeof umbradbUpstream === 'string' && umbradbUpstream !== '' ? umbradbUpstream : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The RPC URL as the page shows it: the session token cut to its first 4 characters. */
+export function maskedRpcUrl(network: UmbraNetwork, token: string): string {
+  return network.rpcUrl.split(token).join(`${token.slice(0, 4)}…`);
+}
+
+/** The credentials as UmbraDB takes them. */
+const wire = (credentials: readonly Credential[]) =>
+  credentials.map((c) => ({ source: c.source, credential: { contract: hex0x(c.contract), key: hex0x(c.key) } }));
+
+async function digestOf(credentials: readonly Credential[]): Promise<string> {
+  const text = JSON.stringify(wire(credentials).sort((a, b) => (a.source + a.credential.contract < b.source + b.credential.contract ? -1 : 1)));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** MetaMask takes an RPC URL that is https, or on localhost or 127.0.0.1. */
+function acceptedRpcUrl(text: string): boolean {
+  try {
+    const u = new URL(text);
+    return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+export class UmbraWallet {
+  constructor(private readonly store: PageStore, readonly upstream: string, private readonly evm: string) {}
+
+  /**
+   * The session for `credentials`, bound to the wallet's address: the kept one while UmbraDB knows it and it was
+   * opened with these credentials, else a new one (the kept one closed).
+   */
+  async session(credentials: readonly Credential[]): Promise<UmbraSession> {
+    if (credentials.length === 0) throw new Error('there is no account for UmbraDB to read: open a Passport account or register a token first');
+    const digest = await digestOf(credentials);
+    const kept = await this.store.record<SessionRecord>(RECORD);
+    if (kept && kept.upstream === this.upstream && kept.evm === this.evm) {
+      if (kept.credentials === digest) {
+        try {
+          const network = await this.bind(kept.token);
+          if (network.rpcUrl !== kept.network.rpcUrl) await this.keep({ ...kept, network });
+          return { token: kept.token, network, fresh: network.rpcUrl !== kept.network.rpcUrl };
+        } catch (e) {
+          // UmbraDB forgot it (a restart, or an idle session): open another.
+          if (!(e instanceof UmbraError && e.code === 'unknown-session')) throw e;
+        }
+      } else {
+        await this.close(kept.token);
+      }
+    }
+    const { token } = await umbraPost<{ token: string }>(`${REST}/sessions/open`, { credentials: wire(credentials) }, {
+      credentials: wire(credentials).map((c) => ({ ...c, credential: { ...c.credential, key: '(secret)' } })),
+    });
+    const network = await this.bind(token);
+    await this.keep({ upstream: this.upstream, evm: this.evm, credentials: digest, token, network });
+    return { token, network, fresh: true };
+  }
+
+  /** The kept session's network and token, without asking UmbraDB; undefined when none is kept for this UmbraDB. */
+  async kept(): Promise<{ token: string; network: UmbraNetwork } | undefined> {
+    const kept = await this.store.record<SessionRecord>(RECORD);
+    return kept && kept.upstream === this.upstream && kept.evm === this.evm ? { token: kept.token, network: kept.network } : undefined;
+  }
+
+  /** The tokens the session shows, each with UmbraDB's name, symbol and decimals. */
+  async tokens(token: string): Promise<UmbraToken[]> {
+    const { tokens } = await umbraPost<{ tokens: UmbraToken[] }>(`${EVM}/tokens`, { token }, { token: '(session)' });
+    return tokens;
+  }
+
+  /** Binds the session to the wallet's address; UmbraDB answers the network, whose RPC URL names the session. */
+  private async bind(token: string): Promise<UmbraNetwork> {
+    const r = await umbraPost<Omit<UmbraNetwork, 'rpcUrl'> & { rpcUrl: string | null }>(`${EVM}/bind`, { token, address: this.evm }, { token: '(session)', address: this.evm });
+    if (r.rpcUrl === null) throw new Error('UmbraDB answered no RPC URL: its holdings-evm-rpc module needs its publicUrl set');
+    if (!acceptedRpcUrl(r.rpcUrl)) throw new Error('UmbraDB\'s RPC URL is not https: MetaMask would refuse it');
+    return { rpcUrl: r.rpcUrl, chainId: r.chainId, chainName: r.chainName, nativeCurrency: r.nativeCurrency };
+  }
+
+  private async close(token: string): Promise<void> {
+    await umbraPost(`${REST}/sessions/close`, { token }, { token: '(session)' }).catch(() => undefined);
+  }
+
+  private keep(record: SessionRecord): Promise<void> {
+    return this.store.setRecord(RECORD, record);
+  }
+}
+
+/** MetaMask: add the session's network (its RPC URL names the session). */
+export async function addUmbraNetwork(provider: Eip1193, s: UmbraSession): Promise<void> {
+  const params = [{ chainId: s.network.chainId, chainName: s.network.chainName, nativeCurrency: { ...s.network.nativeCurrency }, rpcUrls: [s.network.rpcUrl] }];
+  await walletAction(provider, 'wallet_addEthereumChain', params, [{ ...params[0], rpcUrls: [maskedRpcUrl(s.network, s.token)] }]);
+}
+
+/**
+ * MetaMask: switch to the session's network, which `wallet_watchAsset` adds tokens on. A wallet that does not know
+ * the chain (EIP-1193 code 4902, for example after the user removed it) gets the network added first. Answers
+ * whether the network was added.
+ */
+export async function switchToUmbra(provider: Eip1193, s: UmbraSession): Promise<boolean> {
+  const params = [{ chainId: s.network.chainId }];
+  try {
+    await walletAction(provider, 'wallet_switchEthereumChain', params, params);
+    return false;
+  } catch (e) {
+    if (!(e instanceof WalletFailed && e.code === 4902)) throw e;
+  }
+  await addUmbraNetwork(provider, s);
+  await walletAction(provider, 'wallet_switchEthereumChain', params, params);
+  return true;
+}
+
+/**
+ * MetaMask: watch each token, with its name (MetaMask shows a name only when it is given here). A token MetaMask
+ * would refuse is skipped, with the reason, and not asked for.
+ */
+export async function watchUmbraTokens(
+  provider: Eip1193,
+  tokens: readonly UmbraToken[],
+  each: (t: UmbraToken, skipped?: string) => void = () => {},
+): Promise<number> {
+  let watched = 0;
+  for (const t of tokens) {
+    const problem = tokenFieldsProblem(t);
+    if (problem) {
+      each(t, problem);
+      continue;
+    }
+    const params = watchAssetParams(t);
+    await walletAction(provider, 'wallet_watchAsset', params, params);
+    watched += 1;
+    each(t);
+  }
+  return watched;
+}
