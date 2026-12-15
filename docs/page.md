@@ -160,6 +160,11 @@ before.
   characters) is skipped and named in the step.
 - **The manual ways** show the kept session's network fields and tokens; before a session is open they say to press
   a button once.
+- **End UmbraDB session**, shown only with a real UmbraDB, asks UmbraDB to close the kept session
+  (`holdings-rest-api/v1/sessions/close`), so the RPC URL in the wallet answers nothing more, and forgets it here. The
+  next Add Network opens a new session. A session UmbraDB had already ended (`closed: false`) is forgotten too. When
+  UmbraDB cannot be reached, the page keeps the record, so you can try again. A page can add a network to a wallet but
+  not remove one, so the step names the network to delete in MetaMask's network menu; its watched tokens go with it.
 
 The wallet then reads balances from UmbraDB itself, through Multicall3 on this network. MetaMask can keep showing an
 earlier 0 until it reads again: switching to another network and back makes it read.

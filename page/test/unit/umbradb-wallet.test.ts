@@ -7,7 +7,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 
 import type { Eip1193 } from '../../src/eip1193.ts';
 import type { PageStore } from '../../src/storage.ts';
-import type { Credential } from '../../src/umbradb-check.ts';
+import { UmbraError, type Credential } from '../../src/umbradb-check.ts';
 import { addUmbraNetwork, hostUmbradb, maskedRpcUrl, switchToUmbra, UmbraWallet, watchUmbraTokens, type UmbraToken } from '../../src/umbradb-wallet.ts';
 
 const UPSTREAM = 'https://umbra.example/preview';
@@ -24,6 +24,8 @@ class FakeUmbra {
   sessions = new Map<string, { credentials: unknown; holder?: string }>();
   calls: { route: string; body: Record<string, unknown> }[] = [];
   publicUrl: string | null = UPSTREAM;
+  /** When set, sessions/close answers this status (UmbraDB unreachable or failing). */
+  closeFails?: number;
   private next = 0;
 
   readonly fetch = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -40,8 +42,9 @@ class FakeUmbra {
         return Response.json({ token });
       }
       case '/holdings-rest-api/v1/sessions/close':
-        this.sessions.delete(String(body.token));
-        return Response.json({});
+        if (this.closeFails) return Response.json({ error: { code: 'upstream', message: 'UmbraDB did not answer' } }, { status: this.closeFails });
+        // As UmbraDB: `closed: false` for a session it does not know.
+        return Response.json({ closed: this.sessions.delete(String(body.token)) });
       case '/holdings-evm-rpc/v1/bind': {
         const s = this.sessions.get(String(body.token));
         if (!s) return unknown();
@@ -72,6 +75,7 @@ function memoryStore(): PageStore {
   return {
     record: async (k: string) => records.get(k),
     setRecord: async (k: string, v: unknown) => void records.set(k, structuredClone(v)),
+    delete: async (_store: string, k: string) => void records.delete(k),
   } as unknown as PageStore;
 }
 
@@ -204,4 +208,40 @@ test('reads the UmbraDB the page\'s host forwards to, and none when the host ans
   assert.equal(await hostUmbradb(async () => Response.json({ umbradbUpstream: null, umbradbTee: { attestationUrl: 'https://a.example' } })), null, 'an incomplete TEE is none');
   assert.equal(await hostUmbradb(async () => new Response('no', { status: 404 })), null);
   assert.equal(await hostUmbradb(async () => Promise.reject(new Error('offline'))), null);
+});
+
+test('ending the session closes it at UmbraDB and forgets it; the next one is new', async () => {
+  const store = memoryStore();
+  const w = new UmbraWallet(store, UPSTREAM, EVM);
+  const s = await w.session([PASSPORT]);
+  assert.deepEqual(await w.end(), { token: s.token, network: s.network, closed: true });
+  assert.deepEqual(umbra.closed(), [s.token]);
+  assert.equal(umbra.sessions.size, 0);
+  assert.equal(await w.kept(), undefined);
+  assert.equal(await w.end(), undefined, 'nothing kept: nothing to end');
+  assert.deepEqual(umbra.closed(), [s.token], 'and UmbraDB is not asked');
+  const next = await w.session([PASSPORT]);
+  assert.equal(next.fresh, true);
+  assert.notEqual(next.token, s.token);
+});
+
+test('a session UmbraDB forgot is ended already; one UmbraDB could not close is kept, to try again', async () => {
+  const store = memoryStore();
+  const w = new UmbraWallet(store, UPSTREAM, EVM);
+  const s = await w.session([PASSPORT]);
+  umbra.closeFails = 503;
+  await assert.rejects(w.end(), (e: Error) => e instanceof UmbraError && e.status === 503);
+  assert.deepEqual(await w.kept(), { token: s.token, network: s.network }, 'kept');
+  umbra.closeFails = undefined;
+  umbra.sessions.clear();
+  assert.deepEqual(await w.end(), { token: s.token, network: s.network, closed: false });
+  assert.equal(await w.kept(), undefined);
+});
+
+test('ending leaves a session kept for another UmbraDB alone', async () => {
+  const store = memoryStore();
+  await new UmbraWallet(store, UPSTREAM, EVM).session([PASSPORT]);
+  assert.equal(await new UmbraWallet(store, 'https://other.example/preprod', EVM).end(), undefined);
+  assert.notEqual(await new UmbraWallet(store, UPSTREAM, EVM).kept(), undefined);
+  assert.deepEqual(umbra.closed(), []);
 });

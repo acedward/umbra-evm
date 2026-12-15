@@ -1221,6 +1221,40 @@ $('watchManual').addEventListener('toggle', () => {
   if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
 });
 
+// With a real UmbraDB the wallet's network names a session: this ends it. Wallets let a page add a network, not remove
+// one, so removing it is left to the user.
+void umbraUpstreamRead.then((u) => ($('endSessionRow').hidden = !u));
+
+$('bEndSession').onclick = () => run(async (ctx) => {
+  const uw = await umbraWallet();
+  if (!uw) throw new PageError('There is no UmbraDB session to end: this page uses the stand-in UmbraDB.');
+  const op = startOp('End your UmbraDB session', [
+    { title: 'UmbraDB closes the session', note: umbraRoute() },
+    { title: 'Remove the network in your wallet', note: 'a page cannot do this: the wallet asks the user' },
+  ]);
+  ctx.current = op;
+  await verifyUmbra(op, 0);
+  op.state(0, 'reading', 'closing');
+  const ended = await uw.end();
+  if (!ended) {
+    op.skip(0, 'this browser keeps no UmbraDB session for this wallet');
+    op.skip(1, 'nothing to remove');
+    op.finish('No session to end. Show the steps');
+    return;
+  }
+  const { network } = ended;
+  op.note(0, `${maskedRpcUrl(network, ended.token)} answers nothing more${ended.closed ? '' : ' (UmbraDB had ended it already)'}`);
+  op.done(0, ended.closed ? 'closed' : 'ended already');
+  op.note(1, `In MetaMask: the network menu, then "${network.chainName}" (chain ID ${BigInt(network.chainId)}), then Delete. Its watched tokens go with it.`);
+  op.skip(1, 'yours to do');
+  networkAdded = false;
+  watched = false;
+  rpcShown = '';
+  await drawTable();
+  if ($<HTMLDetailsElement>('netManual').open) void drawNetworkFields();
+  op.finish(`Session ended. Remove "${network.chainName}" in your wallet. Show the steps`);
+}, 'actErr');
+
 // ── Start ──────────────────────────────────────────────────────────────────
 
 setupLog();

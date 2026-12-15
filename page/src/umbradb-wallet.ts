@@ -137,6 +137,26 @@ export class UmbraWallet {
     return kept && kept.upstream === this.upstream && kept.evm === this.evm ? { token: kept.token, network: kept.network } : undefined;
   }
 
+  /**
+   * Ends the kept session: UmbraDB closes it, so its RPC URL (in the wallet's network) answers nothing more, and the
+   * page forgets it, so the next session is a new one. A session UmbraDB no longer knows is ended already. When UmbraDB
+   * cannot close it, the record is kept, to try again. Returns the ended session (`closed` false when UmbraDB had
+   * ended it already: a restart, or an idle session), or undefined when none was kept for this UmbraDB and address.
+   */
+  async end(): Promise<{ token: string; network: UmbraNetwork; closed: boolean } | undefined> {
+    const kept = await this.kept();
+    if (!kept) return undefined;
+    let closed = false;
+    try {
+      // UmbraDB answers `closed: false` for a session it does not know.
+      ({ closed } = await umbraPost<{ closed: boolean }>(`${REST}/sessions/close`, { token: kept.token }, { token: '(session)' }));
+    } catch (e) {
+      if (!(e instanceof UmbraError && e.code === 'unknown-session')) throw e;
+    }
+    await this.store.delete('records', RECORD);
+    return { ...kept, closed: closed === true };
+  }
+
   /** The tokens the session shows, each with UmbraDB's name, symbol and decimals. */
   async tokens(token: string): Promise<UmbraToken[]> {
     const { tokens } = await umbraPost<{ tokens: UmbraToken[] }>(`${EVM}/tokens`, { token }, { token: '(session)' });
