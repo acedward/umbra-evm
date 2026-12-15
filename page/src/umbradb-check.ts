@@ -17,7 +17,7 @@ export interface UmbraHolding {
   amount: string;
   confidence: 'exact' | 'lower-bound';
   parts: Record<string, string>;
-  metadata: { name: string; symbol: string; decimals: number } | null;
+  metadata: { name: string | null; symbol: string | null; decimals: number | null } | null;
 }
 
 export interface Credential {
@@ -126,6 +126,9 @@ export interface CheckRow {
 
 const amountText = (v: bigint | undefined): string => (v === undefined ? 'unreadable' : v.toString());
 
+/** The token type a Passport holding names: UmbraDB's asset is `shielded:0x<color>` or `unshielded:0x<color>`. */
+export const passportColor = (asset: string): string | undefined => /^(?:shielded|unshielded):(0x[0-9a-fA-F]{64})$/.exec(asset)?.[1]?.toLowerCase();
+
 /**
  * The rows comparing the page's amounts with UmbraDB's, in base units. Passport: one row per token type either side
  * holds, the page's unspent sum against UmbraDB's shielded amount; an unshielded holding UmbraDB reports gets a row of
@@ -145,8 +148,9 @@ export function compare(
     const unshielded: UmbraHolding[] = [];
     if (r?.ok) {
       for (const h of r.holdings) {
+        const color = passportColor(h.asset);
         if (h.kind === 'unshielded') unshielded.push(h);
-        else if (h.asset.startsWith('native:')) umbraBy.set(hex0x(h.asset.slice('native:'.length)), h);
+        else if (color) umbraBy.set(color, h);
       }
     }
     const colors = [...new Set([...pageBy.keys(), ...umbraBy.keys()])].sort();
@@ -169,8 +173,8 @@ export function compare(
       });
     }
     for (const h of unshielded) {
-      const color = h.asset.startsWith('native:') ? h.asset.slice('native:'.length) : h.asset;
-      rows.push({ what: `${name(hex0x(color))} (unshielded)`, heldIn: 'Passport account', page: 'not read by the page', umbradb: h.amount, result: 'unread', note: `UmbraDB: ${h.confidence}` });
+      const color = passportColor(h.asset);
+      rows.push({ what: `${color ? name(color) : h.asset} (unshielded)`, heldIn: 'Passport account', page: 'not read by the page', umbradb: h.amount, result: 'unread', note: `UmbraDB: ${h.confidence}` });
     }
   }
   for (const t of page.tokens) {

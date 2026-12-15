@@ -13,14 +13,14 @@ const TOKEN = '22'.repeat(32);
 const name = (c: string) => `T${c.slice(2, 4)}`;
 
 const holding = (h: Partial<UmbraHolding>): UmbraHolding => ({
-  source: 'passport', asset: `native:0x${A}`, contract: `0x${ACCOUNT}`, kind: 'shielded', amount: '0', confidence: 'exact', parts: {}, metadata: null, ...h,
+  source: 'passport', asset: `shielded:0x${A}`, contract: `0x${ACCOUNT}`, kind: 'shielded', amount: '0', confidence: 'exact', parts: {}, metadata: null, ...h,
 });
 
-test('Passport: every token type either side holds, matched by color with or without 0x', () => {
+test('Passport: every token type either side holds, matched by color with or without 0x, in any case', () => {
   const passport: CredentialRead = { ok: true, height: '10', holdings: [
-    holding({ asset: `native:0x${A}`, amount: '5' }),
-    holding({ asset: `native:0x${B}`, amount: '7' }),
-    holding({ asset: `native:0x${A}`, kind: 'unshielded', amount: '3', confidence: 'lower-bound' }),
+    holding({ asset: `shielded:0x${A}`, amount: '5' }),
+    holding({ asset: `shielded:0x${B.toUpperCase()}`, amount: '7' }),
+    holding({ asset: `unshielded:0x${A}`, kind: 'unshielded', amount: '3', confidence: 'lower-bound' }),
   ] };
   const rows = compare({ passport: { contract: ACCOUNT, colors: [{ colorHex: A, amount: 5n }] }, tokens: [] }, { passport, tokens: new Map() }, name);
   assert.deepEqual(rows.map((r) => [r.what, r.page, r.umbradb, r.result]), [
@@ -48,4 +48,17 @@ test('confidential token: spendable and incoming against UmbraDB\'s parts; an un
   assert.deepEqual(rows.map((r) => [r.what, r.page, r.umbradb, r.result]), [['UCA spendable', '90', '90', 'match'], ['UCA incoming', '11', '10', 'differs']]);
   const unreadable = compare({ tokens: [{ contract: TOKEN, label: 'UCA', spendable: undefined, pending: 10n }] }, { tokens: new Map([[`0x${TOKEN}`, read]]) }, name);
   assert.deepEqual(unreadable.map((r) => r.result), ['unread', 'match']);
+});
+
+test('Passport: UmbraDB\'s asset ids name the color after shielded: or unshielded:; any other is not a token type', () => {
+  const passport: CredentialRead = { ok: true, height: '10', holdings: [
+    holding({ asset: `shielded:0x${A}`, amount: '4' }),
+    holding({ asset: `native:0x${B}`, amount: '9' }),
+    holding({ asset: 'unshielded:night', kind: 'unshielded', amount: '1', confidence: 'lower-bound' }),
+  ] };
+  const rows = compare({ passport: { contract: ACCOUNT, colors: [{ colorHex: A, amount: 4n }] }, tokens: [] }, { passport, tokens: new Map() }, name);
+  assert.deepEqual(rows.map((r) => [r.what, r.umbradb, r.result]), [
+    ['Taa', '4', 'match'],
+    ['unshielded:night (unshielded)', '1', 'unread'],
+  ]);
 });
