@@ -11,8 +11,8 @@ to Blockfrost's Midnight indexer with the host's own project id. The project id 
 - An UmbraCft build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
 - A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see `relay/README.md`.
 - The user's proof server: see `docs/proof-server.md`.
-- For the EVM wallet card, an UmbraDB: a real one through the page's host (`PAGE_HOST_UMBRADB_URL`), or the
-  stand-in `mock-umbradb/` (Config's UmbraDB JSON-RPC).
+- For the EVM wallet card, an UmbraDB: a real one through the page's host (`PAGE_HOST_UMBRADB_URL`), an attested one
+  in a Veritee TEE (`PAGE_HOST_TEE_*`), or the stand-in `mock-umbradb/` (Config's UmbraDB JSON-RPC).
 
 ## The UmbraCft build
 
@@ -66,6 +66,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
 | `PAGE_HOST_TEST_PROOF_SERVER`, `PAGE_HOST_TEST_RELAY`, `PAGE_HOST_TEST_UMBRA` | none | A test stack's proof server, relay and UmbraDB JSON-RPC (http or https URLs), offered to the Config card's Use test values. Read from the environment only |
 | `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, e.g. `https://midnight-tokens.zkdojo.com/preview`. The host forwards its holdings routes (`holdings-rest-api/v1/sources`, `sessions/open`, `holdings`, `sessions/close`) and its wallet routes (`holdings-evm-rpc/v1/bind`, `tokens`) under `/umbradb/`, for the page's Check UmbraDB and the EVM wallet card. Without it those routes answer 404, and the wallet card uses the mock |
+| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none |
 | `PAGE_HOST_TEST_NETWORK` | none | The test stack's network for the same button (1 to 32 lower-case letters, digits or `-`) |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name. The relay's
@@ -162,6 +163,49 @@ before.
 
 The wallet then reads balances from UmbraDB itself, through Multicall3 on this network. MetaMask can keep showing an
 earlier 0 until it reads again: switching to another network and back makes it read.
+
+## UmbraDB in a TEE
+
+With `PAGE_HOST_TEE_*` set, UmbraDB runs in a Veritee confidential VM (AMD SEV-SNP), and the page checks it before
+sending it a key. It uses `@veritee-io/attestation-verifier` and runs these phases in the first step of Check
+UmbraDB, Add network and Watch tokens. Each phase shows in the step's note.
+
+1. **Evidence.** The page fetches the SNP report and the attestation, with a new nonce, and the enclave's key.
+2. **Registration.** This is the configured registration id. The page reads no registry.
+3. **Hardware checks.** These are six of the library's own checks:
+   - the report is signed by the VCEK, which chains to AMD's root certificates (shipped in the library);
+   - the report data and the enclave's key are bound into the report;
+   - the TPM's attestation key is extracted, and the TPM quote's signature and PCR digest check out.
+4. **The Warden.** The Warden reads the public registry itself and checks that the registration belongs to the
+   application ID. It then compares the evidence's measurements with the registration: the report fields, PCRs
+   0–4, and the app disk and TLS key in PCR 15. The library would otherwise make these three checks against a
+   ledger read. They are left to the Warden, so the Warden stays in the trust boundary for which software runs. This
+   is the arrangement the Veritee maintainers suggested for the staging Warden. It needs no indexer, and reading the
+   registry itself would make the page answer for that lookup.
+5. **The attested channel.** An AKX handshake binds the channel to the enclave's key.
+
+UmbraDB's session routes then go over that channel, encrypted to the enclave: `sessions/open`, `holdings`,
+`sessions/close`, `bind` and `tokens`. On the TEE deployment, `sessions/open` exists only there. MetaMask still
+calls the RPC URL that `bind` gives, on UmbraDB's public site.
+
+If any phase fails, the step fails, and the page never falls back to an unattested UmbraDB. A registration id the
+Warden doesn't know fails at phase 4 with `unknown dapp_id`. The verified session is kept until the library's TTL
+runs out (one hour), and the library verifies again when the channel drops. The activity log has one entry per
+verification, which lists each check. The first verification takes about 10 seconds, mostly waiting on the Warden.
+
+Neither the attestation host nor the Warden sends CORS headers, so the page's host relays them under `/tee/`. It
+relays only the paths the verifier uses. The relay sees public evidence and ciphertext. It can delay or drop them,
+but it cannot read or forge them.
+
+Each new deployment has a new registration id: the registry entry that its registration on the Warden creates. As an
+example, for a deployment on 12-14 through the staging Warden (the stack's `UMBRADB_TEE_*`), the settings were:
+
+| Setting | Value |
+| --- | --- |
+| `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preview.umbradb-tee.zkdojo.com` |
+| `PAGE_HOST_TEE_WARDEN_URL` | `https://staging.warden.wastedp.io` |
+| `PAGE_HOST_TEE_APPLICATION_ID` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` |
+| `PAGE_HOST_TEE_REGISTRATION_ID` | `bdad43d421e4fefd713c840cb43f44c20a9bcc59aa08dfd8cb9ce57459e98a8b` |
 
 ## Config
 

@@ -2,7 +2,10 @@
 // (PAGE_HOST_BLOCKFROST_PROJECT_ID), read from the environment or from an env file; it is added to upstream indexer
 // requests only and never appears in a log, an answer or an error. The test values are the addresses and the network
 // of a running test stack, offered to the page's Config card; they never hold a token or anything from the env file.
-// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings-rest-api the host forwards to (optional).
+// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings-rest-api the host forwards to (optional). PAGE_HOST_TEE_* name an
+// UmbraDB in a Veritee TEE instead: the page verifies its attestation and reaches it over the attested channel, and the
+// host only relays (those hosts answer no browser origin). The two are exclusive, so the page never falls back from the
+// attested UmbraDB to an unattested one.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -31,8 +34,25 @@ export interface HostConfig {
   projectId: string | undefined;
   /** UmbraDB's base URL (its holdings-rest-api is under it), without a trailing slash; unset when none is forwarded to. */
   umbradbUrl: URL | undefined;
+  /** An UmbraDB in a Veritee TEE, reached over its attested channel; unset when none is set. */
+  tee: TeeConfig | undefined;
   /** The values `GET /host/test-config` offers the page's Config card; undefined when none is set. */
   testValues: TestValues | undefined;
+}
+
+/**
+ * An attested UmbraDB: where its attestation server and its Warden are, and the registration the Warden checks the
+ * attestation against (which must belong to the application id). The Warden reads the registry; the host reads none.
+ */
+export interface TeeConfig {
+  /** `https://attestation.<domain>`: serves `/attestation.json` and the AKX channel under `/tee_attestation`. */
+  attestationUrl: URL;
+  /** The Warden the deployment is registered with; the page asks its `/dapps/verify_attestation`. */
+  wardenUrl: URL;
+  /** 64 hex: SHA-256 of the deployment's temenos_app_key. */
+  applicationId: string;
+  /** 64 hex: the deployment's registration (the Warden's `dapp_id`); each deployment has its own. */
+  registrationId: string;
 }
 
 /** A test stack's values for the page's Config card: only those set. */
@@ -112,6 +132,38 @@ function loadTestValues(env: Env): TestValues | undefined {
   return Object.keys(values).length > 0 ? values : undefined;
 }
 
+const TEE_URLS = [
+  ['PAGE_HOST_TEE_ATTESTATION_URL', 'attestationUrl'],
+  ['PAGE_HOST_TEE_WARDEN_URL', 'wardenUrl'],
+] as const;
+const TEE_HEX = [
+  ['PAGE_HOST_TEE_APPLICATION_ID', 'applicationId'],
+  ['PAGE_HOST_TEE_REGISTRATION_ID', 'registrationId'],
+] as const;
+
+/** PAGE_HOST_TEE_*: none set, or all of them; the URLs https (http on loopback) without a query, the ids 64 hex. */
+function loadTee(env: Env): TeeConfig | undefined {
+  const names: string[] = [...TEE_URLS, ...TEE_HEX].map(([n]) => n);
+  const set = names.filter((n) => env[n]?.trim());
+  if (set.length === 0) return undefined;
+  const missing = names.filter((n) => !set.includes(n));
+  if (missing.length > 0) throw new ConfigError(`An attested UmbraDB needs all of ${names.join(', ')}; missing ${missing.join(', ')}`);
+  const tee: Partial<Record<string, unknown>> = {};
+  for (const [name, key] of TEE_URLS) {
+    const u = upstreamUrl(name, env[name]!.trim().replace(/\/+$/, ''), ['https:', 'http:']);
+    if (u.protocol === 'http:' && !isLoopback(u.hostname) && u.hostname !== 'localhost') throw new ConfigError(`${name} must be an https URL (http only on loopback, for a local test)`);
+    if (u.search) throw new ConfigError(`${name} must not carry a query`);
+    tee[key] = u;
+  }
+  if ((tee.attestationUrl as URL).pathname !== '/') throw new ConfigError('PAGE_HOST_TEE_ATTESTATION_URL must be the attestation host alone, as https://attestation.<domain>');
+  for (const [name, key] of TEE_HEX) {
+    const v = env[name]!.trim().replace(/^0x/i, '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(v)) throw new ConfigError(`${name} must be 64 hex digits`);
+    tee[key] = v;
+  }
+  return tee as unknown as TeeConfig;
+}
+
 export function loadConfig(env: Env = process.env): HostConfig {
   const address = env.PAGE_HOST_ADDRESS?.trim() || '127.0.0.1';
   if (!isLoopback(address)) throw new ConfigError('PAGE_HOST_ADDRESS must be a loopback address (127.x.x.x or ::1)');
@@ -152,6 +204,9 @@ export function loadConfig(env: Env = process.env): HostConfig {
     if (umbradbUrl.search) throw new ConfigError('PAGE_HOST_UMBRADB_URL must not carry a query');
   }
 
+  const tee = loadTee(env);
+  if (tee && umbradbUrl) throw new ConfigError('Set PAGE_HOST_UMBRADB_URL or PAGE_HOST_TEE_*, not both: the page reaches one UmbraDB');
+
   return {
     address,
     port: Number(portText),
@@ -162,6 +217,7 @@ export function loadConfig(env: Env = process.env): HostConfig {
     indexerWs,
     projectId,
     umbradbUrl,
+    tee,
     testValues: loadTestValues(env),
   };
 }

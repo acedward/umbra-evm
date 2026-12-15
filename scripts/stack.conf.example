@@ -34,6 +34,20 @@ INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
 # https://midnight-tokens.zkdojo.com/preview. The page's host forwards its holdings-rest-api; leave it empty for none.
 UMBRADB_URL=
 
+# Optional, instead of UMBRADB_URL: an UmbraDB in a Veritee TEE. The page checks the attestation's hardware and
+# bindings itself; the Warden reads the public registry and checks the software against the registration given here,
+# which must belong to the application id. Then the page reaches UmbraDB over the attested channel; the page's host
+# only relays. A new deployment has a new registration id. The values below are an old umbradb-preview deployment on the
+# staging Warden.
+UMBRADB_TEE_ATTESTATION_URL=
+UMBRADB_TEE_WARDEN_URL=
+UMBRADB_TEE_APPLICATION_ID=
+UMBRADB_TEE_REGISTRATION_ID=
+#   UMBRADB_TEE_ATTESTATION_URL=https://attestation.preview.umbradb-tee.zkdojo.com
+#   UMBRADB_TEE_WARDEN_URL=https://staging.warden.wastedp.io
+#   UMBRADB_TEE_APPLICATION_ID=3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0
+#   UMBRADB_TEE_REGISTRATION_ID=bdad43d421e4fefd713c840cb43f44c20a9bcc59aa08dfd8cb9ce57459e98a8b
+
 # Ports on 127.0.0.1, each from 10000 to 65535 and free. The browser uses the first four.
 PAGE_PORT=18480
 RELAY_PORT=18481

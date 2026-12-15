@@ -1,7 +1,8 @@
 // The real UmbraDB in the EVM wallet: one holdings session for the page's accounts (the Passport account and each
 // registered confidential token), bound to the wallet's address. UmbraDB reads the chain itself, so the page sends it
-// no amounts. The page's host forwards the session routes (PAGE_HOST_UMBRADB_URL); the wallet calls the session's
-// JSON-RPC URL itself, and that URL names the session. So the session is kept in this wallet's page storage and
+// no amounts. The page's host forwards the session routes (PAGE_HOST_UMBRADB_URL), or the page sends them over an
+// attested UmbraDB's channel (umbradb-tee.ts); the wallet calls the session's JSON-RPC URL itself, and that URL names
+// the session. So the session is kept in this wallet's page storage and
 // reused while UmbraDB still knows it and it was opened with the page's current credentials; otherwise a new one is
 // opened (the old one closed), and the wallet must add the network again, with the new URL.
 
@@ -10,6 +11,7 @@ import { walletAction, WalletFailed, type Eip1193 } from './eip1193.ts';
 import type { PageStore } from './storage.ts';
 import { hex0x, umbraPost, UmbraError, type Credential } from './umbradb-check.ts';
 import { tokenFieldsProblem } from './umbradb.ts';
+import { teeSettings, type TeeSettings } from './umbradb-tee.ts';
 
 const RECORD = 'umbradb-session';
 const REST = '/holdings-rest-api/v1';
@@ -50,13 +52,22 @@ export interface UmbraSession {
   fresh: boolean;
 }
 
-/** The UmbraDB the page's host forwards to, or null when it forwards none (or the page has no host). */
-export async function hostUmbradb(fetchFn: typeof fetch = (u, i) => globalThis.fetch(u, i)): Promise<string | null> {
+/** The UmbraDB the page reaches: by its host's forward (`upstream`), or attested in a TEE (`tee` set). */
+export interface HostUmbra {
+  /** What names this UmbraDB in the kept session: the forwarded URL, or "attested <attestation host>". */
+  upstream: string;
+  tee: TeeSettings | null;
+}
+
+/** The UmbraDB the page's host forwards to or relays for, or null when there is none (or the page has no host). */
+export async function hostUmbradb(fetchFn: typeof fetch = (u, i) => globalThis.fetch(u, i)): Promise<HostUmbra | null> {
   try {
     const res = await fetchFn('/host/status', { cache: 'no-store' });
     if (!res.ok) return null;
-    const { umbradbUpstream } = (await res.json()) as { umbradbUpstream?: unknown };
-    return typeof umbradbUpstream === 'string' && umbradbUpstream !== '' ? umbradbUpstream : null;
+    const { umbradbUpstream, umbradbTee } = (await res.json()) as { umbradbUpstream?: unknown; umbradbTee?: unknown };
+    const tee = teeSettings(umbradbTee);
+    if (tee) return { upstream: `attested ${tee.attestationUrl}`, tee };
+    return typeof umbradbUpstream === 'string' && umbradbUpstream !== '' ? { upstream: umbradbUpstream, tee: null } : null;
   } catch {
     return null;
   }

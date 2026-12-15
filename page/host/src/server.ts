@@ -14,7 +14,15 @@
 //                                       -> the same paths under PAGE_HOST_UMBRADB_URL; 404 without one. The bodies carry
 //                                       credentials and session tokens: they are forwarded, never logged. The wallet
 //                                       calls UmbraDB's JSON-RPC (…/v1/rpc/<token>) itself, not through this host
-//   GET  /host/status                   request counts; never the key
+//   GET  /tee/attestation/attestation.json, /tee/attestation/tee_attestation/enclave-key,
+//   POST /tee/attestation/tee_attestation/session, …/session/complete, …/proxy
+//                                       -> the same paths on PAGE_HOST_TEE_ATTESTATION_URL; 404 without one
+//   POST /tee/warden/dapps/verify_attestation -> the same path on PAGE_HOST_TEE_WARDEN_URL
+//                                       The page verifies the attestation itself and the channel is end-to-end
+//                                       encrypted to the attested enclave key: the host relays bytes it cannot read
+//                                       or forge, as those hosts answer no browser origin. Only route and status are
+//                                       logged.
+//   GET  /host/status                   request counts, and the attested UmbraDB's settings (umbradbTee); never the key
 //   GET  /host/test-config              the test stack's values for the page's Config card (PAGE_HOST_TEST_*); 204
 //                                       when none is set (a 4xx would be an error in the browser's console)
 //
@@ -36,6 +44,8 @@ export interface HostCounts {
   indexerFailed: number;
   umbradb: number;
   umbradbFailed: number;
+  tee: number;
+  teeFailed: number;
   zkFiles: number;
   zkBytes: number;
   pageFiles: number;
@@ -53,6 +63,15 @@ export interface PageHost {
 const MAX_BODY = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 60_000;
 const UMBRADB_ROUTE = /^\/umbradb(\/(?:holdings-rest-api\/v1\/(?:sources|sessions\/open|holdings|sessions\/close)|holdings-evm-rpc\/v1\/(?:bind|tokens)))$/;
+/** The relayed TEE routes: which upstream, the path on it, and its method. */
+const TEE_ROUTES: Record<string, { upstream: 'attestationUrl' | 'wardenUrl'; path: string; method: 'GET' | 'POST' }> = {
+  '/tee/attestation/attestation.json': { upstream: 'attestationUrl', path: '/attestation.json', method: 'GET' },
+  '/tee/attestation/tee_attestation/enclave-key': { upstream: 'attestationUrl', path: '/tee_attestation/enclave-key', method: 'GET' },
+  '/tee/attestation/tee_attestation/session': { upstream: 'attestationUrl', path: '/tee_attestation/session', method: 'POST' },
+  '/tee/attestation/tee_attestation/session/complete': { upstream: 'attestationUrl', path: '/tee_attestation/session/complete', method: 'POST' },
+  '/tee/attestation/tee_attestation/proxy': { upstream: 'attestationUrl', path: '/tee_attestation/proxy', method: 'POST' },
+  '/tee/warden/dapps/verify_attestation': { upstream: 'wardenUrl', path: '/dapps/verify_attestation', method: 'POST' },
+};
 const CIRCUIT_FILE = /^\/zk\/(account|cft)\/(keys\/[A-Za-z0-9_]+\.(?:prover|verifier)|zkir\/[A-Za-z0-9_]+\.bzkir|compiler\/contract-(?:manifest|info)\.json)$/;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -78,7 +97,7 @@ const COMMON_HEADERS = {
 export type HostLog = (line: string) => void;
 
 export function createPageHost(config: HostConfig, log: HostLog = (l) => console.log(l)): PageHost {
-  const counts: HostCounts = { indexerHttp: 0, indexerWs: 0, indexerFailed: 0, umbradb: 0, umbradbFailed: 0, zkFiles: 0, zkBytes: 0, pageFiles: 0, refused: 0 };
+  const counts: HostCounts = { indexerHttp: 0, indexerWs: 0, indexerFailed: 0, umbradb: 0, umbradbFailed: 0, tee: 0, teeFailed: 0, zkFiles: 0, zkBytes: 0, pageFiles: 0, refused: 0 };
   const startedAt = new Date().toISOString();
   const upstreamHttp = withKey(config.indexerHttp, config.projectId);
   const upstreamWs = withKey(config.indexerWs, config.projectId);
@@ -120,12 +139,21 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     const url = new URL(req.url ?? '/', 'http://host.invalid');
     if (url.pathname === '/indexer') return forwardHttp(req, res, url);
     if (url.pathname.startsWith('/umbradb/')) return forwardUmbradb(req, res, url);
+    if (url.pathname.startsWith('/tee/')) return relayTee(req, res, url);
     if (url.pathname === '/host/status') {
       return answer(res, 200, JSON.stringify({
         startedAt,
         indexerUpstream: config.indexerHttp.origin + config.indexerHttp.pathname,
         projectIdSet: config.projectId !== undefined,
         umbradbUpstream: config.umbradbUrl ? config.umbradbUrl.origin + config.umbradbUrl.pathname : null,
+        umbradbTee: config.tee
+          ? {
+            attestationUrl: config.tee.attestationUrl.origin,
+            wardenUrl: config.tee.wardenUrl.href.replace(/\/$/, ''),
+            applicationId: config.tee.applicationId,
+            registrationId: config.tee.registrationId,
+          }
+          : null,
         counts,
       }), 'application/json');
     }
@@ -255,6 +283,43 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     log(`umbradb ${method} ${route} ${upstream.status} ${Date.now() - started} ms`);
     const text = await upstream.text();
     answer(res, upstream.status, text, upstream.headers.get('content-type') ?? 'application/json');
+  }
+
+  /** One of the attested UmbraDB's routes, relayed as it is; only the route and status are logged. */
+  async function relayTee(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const route = TEE_ROUTES[url.pathname];
+    if (!route || !config.tee) return refuse(res, 404, config.tee ? 'not found' : 'no attested UmbraDB is set on this host (PAGE_HOST_TEE_*)');
+    if (!originAllowed(req)) return refuse(res, 403, 'cross-origin TEE requests are refused');
+    if (req.method !== route.method) return refuse(res, 405, 'method not allowed');
+    if (url.search) return refuse(res, 400, 'no query is relayed');
+    let body: Buffer | undefined;
+    if (route.method === 'POST') {
+      if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return refuse(res, 415, 'the TEE routes take application/json');
+      body = await readBody(req);
+      if (!body) return refuse(res, 413, 'request too large');
+    }
+    counts.tee++;
+    const started = Date.now();
+    const target = `${config.tee[route.upstream].href.replace(/\/$/, '')}${route.path}`;
+    let upstream: Response;
+    try {
+      upstream = await fetch(target, {
+        method: route.method,
+        headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body === undefined ? undefined : new Uint8Array(body),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        redirect: 'error',
+      });
+    } catch {
+      counts.teeFailed++;
+      log(`tee ${route.method} ${url.pathname} failed after ${Date.now() - started} ms`);
+      return answer(res, 502, JSON.stringify({ error: 'the upstream did not answer' }), 'application/json');
+    }
+    if (!upstream.ok) counts.teeFailed++;
+    log(`tee ${route.method} ${url.pathname} ${upstream.status} ${Date.now() - started} ms`);
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    res.writeHead(upstream.status, { ...COMMON_HEADERS, 'content-type': upstream.headers.get('content-type') ?? 'application/json', 'content-length': bytes.length, 'cache-control': 'no-store' });
+    res.end(bytes);
   }
 
   /** Opens the upstream subscription socket and joins the two connections byte for byte. */

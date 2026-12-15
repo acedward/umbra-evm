@@ -14,6 +14,10 @@
 //   PAGE_HOST_TEST_UMBRA                UmbraDB URLs (http or https), and the Midnight network id; each optional
 //   PAGE_HOST_TEST_NETWORK
 //   PAGE_HOST_UMBRADB_URL               an UmbraDB base URL; the host forwards its holdings-rest-api under /umbradb/
+//   PAGE_HOST_TEE_ATTESTATION_URL       an UmbraDB in a Veritee TEE instead (all four, or none): its attestation host,
+//   PAGE_HOST_TEE_WARDEN_URL            the Warden it is registered with, its application id (SHA-256 of the
+//   PAGE_HOST_TEE_APPLICATION_ID        temenos_app_key) and its registration id. The page checks the hardware; the
+//   PAGE_HOST_TEE_REGISTRATION_ID       Warden reads the registry and checks the software. The host relays under /tee/
 
 import { setDefaultResultOrder } from 'node:dns';
 import { ConfigError, loadConfig } from './config.ts';
@@ -31,7 +35,7 @@ try {
 }
 const host = createPageHost(config);
 await listen(host, config);
-console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'}, UmbraDB ${config.umbradbUrl ? config.umbradbUrl.origin + config.umbradbUrl.pathname : 'none'}, test values ${config.testValues ? 'offered' : 'none'})`);
+console.log(`page host: ${host.origin()} (indexer ${config.indexerHttp.origin}${config.indexerHttp.pathname}, project id ${config.projectId ? 'set' : 'not set'}, token circuits ${config.cftCircuitDir ? 'served' : 'not served'}, UmbraDB ${config.umbradbUrl ? config.umbradbUrl.origin + config.umbradbUrl.pathname : config.tee ? `attested at ${config.tee.attestationUrl.origin}` : 'none'}, test values ${config.testValues ? 'offered' : 'none'})`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => void host.close().then(() => process.exit(0)));
 }

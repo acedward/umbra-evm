@@ -33,8 +33,9 @@ import {
 } from './settings.ts';
 import { $, actionButton, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type Step, type TokenRow } from './ui.ts';
 import { CFT_KIND, PASSPORT_KIND, tokenFieldsProblem, UmbraDb } from './umbradb.ts';
-import { compare, hex0x, readCredential, UmbraError, type CheckRow, type Credential, type CredentialRead, type PageAmounts } from './umbradb-check.ts';
-import { addUmbraNetwork, hostUmbradb, maskedRpcUrl, switchToUmbra, UmbraWallet, watchUmbraTokens } from './umbradb-wallet.ts';
+import { compare, hex0x, readCredential, UmbraError, useUmbraTransport, type CheckRow, type Credential, type CredentialRead, type PageAmounts } from './umbradb-check.ts';
+import { AttestedUmbra, phaseText, reportText } from './umbradb-tee.ts';
+import { addUmbraNetwork, hostUmbradb, maskedRpcUrl, switchToUmbra, UmbraWallet, watchUmbraTokens, type HostUmbra } from './umbradb-wallet.ts';
 
 let settings: Settings = loadSettings();
 let session: Session | undefined;
@@ -44,11 +45,36 @@ let busy = false;
 let watched = false;
 let networkAdded = false;
 /**
- * The UmbraDB the page's host forwards to (PAGE_HOST_UMBRADB_URL), read once at load: with one, the wallet buttons show
- * its session's network and tokens; without one (null), the mock's. Undefined until the host answers.
+ * The UmbraDB the page's host forwards to (PAGE_HOST_UMBRADB_URL) or relays for (PAGE_HOST_TEE_*), read once at load:
+ * with one, the wallet buttons show its session's network and tokens; without one (null), the mock's. Undefined until
+ * the host answers.
  */
-let umbraUpstream: string | null | undefined;
-const umbraUpstreamRead = hostUmbradb().then((u) => (umbraUpstream = u));
+let umbraUpstream: HostUmbra | null | undefined;
+/** The UmbraDB in a TEE, when the host relays for one: every UmbraDB call goes over its attested channel. */
+let attested: AttestedUmbra | undefined;
+const umbraUpstreamRead = hostUmbradb().then((u) => {
+  umbraUpstream = u;
+  if (u?.tee) {
+    attested = new AttestedUmbra(u.tee);
+    useUmbraTransport(attested.transport, 'attested');
+  }
+  return u;
+});
+
+/** How the page reaches UmbraDB, for a step's note. */
+const umbraRoute = (): string => (attested ? 'over its attested TEE channel, verified first' : 'through this page\'s host');
+
+/**
+ * With an UmbraDB in a TEE: verifies its attestation (or keeps the session verified before) ahead of any key going to
+ * it, each phase in step `i`'s note. Throws when it does not verify. Returns what it established, for the note.
+ */
+async function verifyUmbra(op: RunningOp, i: number): Promise<string | undefined> {
+  await umbraUpstreamRead;
+  if (!attested) return undefined;
+  op.state(i, 'reading', 'verifying');
+  const report = await attested.verify((e) => op.note(i, phaseText(e)));
+  return `TEE verified: ${reportText(report)}`;
+}
 /** Whether the start button reconnects to an account this browser holds, rather than creating one. */
 let reconnects = false;
 
@@ -373,7 +399,7 @@ function umbraDb(): UmbraDb | undefined {
 /** The real UmbraDB's wallet flow, when the page's host forwards to one; undefined for the mock's. */
 async function umbraWallet(): Promise<UmbraWallet | undefined> {
   const upstream = await umbraUpstreamRead;
-  return upstream && session ? new UmbraWallet(session.store, upstream, session.evm) : undefined;
+  return upstream && session ? new UmbraWallet(session.store, upstream.upstream, session.evm) : undefined;
 }
 
 /**
@@ -588,15 +614,17 @@ function drawCheck(rows: CheckRow[], text: string): void {
 }
 
 $('bUmbraCheck').onclick = () => run(async (ctx) => {
+  await umbraUpstreamRead;
   const op = startOp('Check UmbraDB', [
     { title: 'Read the account\'s inbox and coins' },
     { title: 'Send the amounts to UmbraDB' },
-    { title: 'Read the same accounts\' holdings from UmbraDB', note: 'through this page\'s host, one session per account' },
+    { title: 'Read the same accounts\' holdings from UmbraDB', note: `${umbraRoute()}, one session per account` },
   ]);
   ctx.current = op;
   await readBalances(op, 0);
   const s = session!;
   const c = cft!;
+  const verified = await verifyUmbra(op, 2);
   op.state(2, 'reading', 'reading');
   const page: PageAmounts = { tokens: [] };
   let passport: CredentialRead | undefined;
@@ -626,7 +654,7 @@ $('bUmbraCheck').onclick = () => run(async (ctx) => {
   const differ = rows.filter((r) => r.result === 'differs').length;
   const matched = rows.filter((r) => r.result === 'match').length;
   const summary = `${matched} match, ${differ} differ, ${rows.length - matched - differ} not compared`;
-  op.note(2, `${summary}${heights.length ? ` · UmbraDB at block ${heights.join(', ')}` : ''}`);
+  op.note(2, `${summary}${heights.length ? ` · UmbraDB at block ${heights.join(', ')}` : ''}${verified ? ` · ${verified}` : ''}`);
   op.done(2, 'read');
   drawCheck(rows, `Amounts in base units. This page read the chain just now; UmbraDB answered${heights.length ? ` at block ${heights.join(', ')}` : ''}. A transaction in the last few blocks can show as a difference until UmbraDB follows it.`);
   op.finish(`UmbraDB check: ${summary}. Show the steps`);
@@ -1086,12 +1114,13 @@ $('fOther').addEventListener('submit', (e) => {
 
 /** Opens or reuses the UmbraDB session for this wallet's accounts: step `i`. */
 async function openUmbraSession(op: RunningOp, i: number, uw: UmbraWallet) {
+  const verified = await verifyUmbra(op, i);
   op.state(i, 'reading', 'opening');
   const { credentials, what } = await umbraCredentials();
   if (credentials.length === 0) throw new PageError('UmbraDB has no account of yours to read yet: open a Passport account, or register a confidential token and sign its key.');
   const s = await uw.session(credentials);
   rpcShown = maskedRpcUrl(s.network, s.token);
-  op.note(i, `${what.join(', ')} · ${s.fresh ? 'a new session' : 'the session kept in this browser'} · ${s.network.chainName}`);
+  op.note(i, `${what.join(', ')} · ${s.fresh ? 'a new session' : 'the session kept in this browser'} · ${s.network.chainName}${verified ? ` · ${verified}` : ''}`);
   op.done(i, s.fresh ? 'opened' : 'reused');
   return s;
 }
@@ -1100,7 +1129,7 @@ $('bNetwork').onclick = () => run(async (ctx) => {
   const uw = await umbraWallet();
   if (uw) {
     const op = startOp('Add the UmbraDB network to the wallet', [
-      { title: 'Open or reuse your UmbraDB session', note: 'through this page\'s host' },
+      { title: 'Open or reuse your UmbraDB session', note: umbraRoute() },
       { title: 'Wallet adds the custom network' },
     ]);
     ctx.current = op;
@@ -1131,7 +1160,7 @@ $('bWatch').onclick = () => run(async (ctx) => {
   const uw = await umbraWallet();
   if (uw) {
     const op = startOp('Watch the private tokens in the wallet', [
-      { title: 'Open or reuse your UmbraDB session', note: 'through this page\'s host' },
+      { title: 'Open or reuse your UmbraDB session', note: umbraRoute() },
       { title: 'Switch the wallet to the UmbraDB network' },
       { title: 'Watch each token' },
     ]);

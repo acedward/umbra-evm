@@ -49,7 +49,6 @@ export default defineConfig({
       '@midnight-ntwrk/midnight-js-http-client-proof-provider',
       '@midnight-ntwrk/midnight-js-fetch-zk-config-provider',
       '@noble/curves',
-      '@noble/hashes',
       '@noble/ciphers',
       'rxjs',
     ],

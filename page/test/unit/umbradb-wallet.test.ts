@@ -199,8 +199,9 @@ test('watches each listed token with its name, and skips one MetaMask would refu
 });
 
 test('reads the UmbraDB the page\'s host forwards to, and none when the host answers no upstream or nothing', async () => {
-  assert.equal(await hostUmbradb(), UPSTREAM);
+  assert.deepEqual(await hostUmbradb(), { upstream: UPSTREAM, tee: null });
   assert.equal(await hostUmbradb(async () => Response.json({ umbradbUpstream: null })), null);
+  assert.equal(await hostUmbradb(async () => Response.json({ umbradbUpstream: null, umbradbTee: { attestationUrl: 'https://a.example' } })), null, 'an incomplete TEE is none');
   assert.equal(await hostUmbradb(async () => new Response('no', { status: 404 })), null);
   assert.equal(await hostUmbradb(async () => Promise.reject(new Error('offline'))), null);
 });

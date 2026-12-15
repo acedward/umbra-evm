@@ -1,5 +1,6 @@
 // A check of UmbraDB's holdings against the page's own reads. The page host forwards UmbraDB's holdings-rest-api under
-// /umbradb/ (PAGE_HOST_UMBRADB_URL), as UmbraDB answers no browser origin. Each credential gets a session of its own,
+// /umbradb/ (PAGE_HOST_UMBRADB_URL), as UmbraDB answers no browser origin; for an UmbraDB in a TEE the calls go over
+// its attested channel instead (umbradb-tee.ts), through the same transport. Each credential gets a session of its own,
 // so a refused one (a token UmbraDB does not follow) leaves the others readable; each session is closed after its
 // read. The credentials are the keys the page holds: the Passport account's X25519 secret, the confidential token
 // account's viewing key. They go only to that UmbraDB, through the page's own host.
@@ -40,18 +41,47 @@ export class UmbraError extends Error {
   }
 }
 
+/** UmbraDB's answer to one call: its HTTP status and body. */
+export interface UmbraReply {
+  status: number;
+  text: string;
+}
+
+/** Sends one JSON body to one of UmbraDB's routes (`path`, such as `/holdings-rest-api/v1/holdings`). */
+export type UmbraTransport = (path: string, body: string) => Promise<UmbraReply>;
+
+/** Through the page's host: `path` under `/umbradb`. */
+export const hostTransport: UmbraTransport = async (path, body) => {
+  const res = await fetch(`/umbradb${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  return { status: res.status, text: await res.text() };
+};
+
+let transport: UmbraTransport = hostTransport;
+let via = '';
+
+/** Sends UmbraDB's calls through `t` from now on; `label` names it in the activity log (empty for the host). */
+export function useUmbraTransport(t: UmbraTransport, label = ''): void {
+  transport = t;
+  via = label;
+}
+
 /**
- * POSTs to one of UmbraDB's routes through the page's host (`path` under `/umbradb`). `shown` is what the activity
- * log shows of the body: never a key or a session token.
+ * POSTs to one of UmbraDB's routes, through the transport in use. `shown` is what the activity log shows of the body:
+ * never a key or a session token.
  */
 export async function umbraPost<T>(path: string, body: unknown, shown: unknown): Promise<T> {
-  return logged('umbra', `POST UmbraDB ${path}`, shown, async () => {
-    const res = await fetch(`/umbradb${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const json = (await res.json().catch(() => ({}))) as T & { error?: { code?: string; message?: string } | string };
-    if (!res.ok) {
+  return logged('umbra', `POST UmbraDB${via ? ` (${via})` : ''} ${path}`, shown, async () => {
+    const res = await transport(path, JSON.stringify(body));
+    let json: T & { error?: { code?: string; message?: string } | string };
+    try {
+      json = JSON.parse(res.text) as typeof json;
+    } catch {
+      json = {} as typeof json;
+    }
+    if (res.status < 200 || res.status > 299) {
       const e = json.error;
       const code = typeof e === 'object' ? e?.code : undefined;
-      const why = typeof e === 'string' ? e : e ? `${e.code ?? ''}${e.code && e.message ? ': ' : ''}${e.message ?? ''}` : res.statusText;
+      const why = typeof e === 'string' ? e : e ? `${e.code ?? ''}${e.code && e.message ? ': ' : ''}${e.message ?? ''}` : res.text.slice(0, 200);
       throw new UmbraError(res.status, code, `${res.status} ${why}`);
     }
     return json;

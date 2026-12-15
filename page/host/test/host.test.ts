@@ -431,3 +431,81 @@ test('test values never carry the project id or anything from the env file', asy
     for (const needle of [KEY, 'tokenFromTheFile', '20002']) assert.ok(!body.includes(needle), 'no value from the env file');
   });
 });
+
+const APP_ID = 'ab'.repeat(32);
+const REG_ID = 'cd'.repeat(32);
+const TEE = () => ({
+  PAGE_HOST_TEE_ATTESTATION_URL: `http://127.0.0.1:${upstreamPort}`,
+  PAGE_HOST_TEE_WARDEN_URL: `http://127.0.0.1:${upstreamPort}/warden/`,
+  PAGE_HOST_TEE_APPLICATION_ID: `0x${APP_ID.toUpperCase()}`,
+  PAGE_HOST_TEE_REGISTRATION_ID: REG_ID,
+});
+
+test('attested UmbraDB: the relay forwards each AKX and Warden route to its upstream, the body as it is', async () => {
+  await withHost(TEE(), async (origin) => {
+    const status = await (await fetch(`${origin}/host/status`)).json() as { umbradbUpstream: unknown; umbradbTee: unknown };
+    assert.equal(status.umbradbUpstream, null);
+    assert.deepEqual(status.umbradbTee, {
+      attestationUrl: `http://127.0.0.1:${upstreamPort}`,
+      wardenUrl: `http://127.0.0.1:${upstreamPort}/warden`,
+      applicationId: APP_ID,
+      registrationId: REG_ID,
+    });
+    const routes: [string, 'GET' | 'POST', string][] = [
+      ['/tee/attestation/attestation.json', 'GET', '/attestation.json'],
+      ['/tee/attestation/tee_attestation/enclave-key', 'GET', '/tee_attestation/enclave-key'],
+      ['/tee/attestation/tee_attestation/session', 'POST', '/tee_attestation/session'],
+      ['/tee/attestation/tee_attestation/session/complete', 'POST', '/tee_attestation/session/complete'],
+      ['/tee/attestation/tee_attestation/proxy', 'POST', '/tee_attestation/proxy'],
+      ['/tee/warden/dapps/verify_attestation', 'POST', '/warden/dapps/verify_attestation'],
+    ];
+    for (const [path, method, upstreamPath] of routes) {
+      const n = seenHttp.length;
+      const body = method === 'POST' ? JSON.stringify({ sid: 'c2lk', ciphertext: path }) : undefined;
+      const res = await fetch(`${origin}${path}`, { method, headers: { origin, ...(body ? { 'content-type': 'application/json' } : {}) }, body });
+      assert.equal(res.status, 200, path);
+      const seen = seenHttp[n]!;
+      assert.equal(seen.method, method, path);
+      assert.equal(seen.url, upstreamPath, path);
+      if (body) assert.deepEqual(await res.json(), { data: { echo: body } });
+    }
+  });
+});
+
+test('attested UmbraDB: other paths, methods, queries, types and origins are refused; none is set by default', async () => {
+  assert.equal((await fetch(`${host.origin()}/tee/attestation/attestation.json`)).status, 404, 'no TEE on the shared host');
+  await withHost(TEE(), async (origin) => {
+    const n = seenHttp.length;
+    const post = (path: string, headers: Record<string, string> = { 'content-type': 'application/json' }) =>
+      fetch(`${origin}${path}`, { method: 'POST', headers, body: '{}' }).then((r) => r.status);
+    assert.equal(await post('/tee/attestation/tee_attestation/run'), 404);
+    assert.equal(await post('/tee/attestation/holdings-rest-api/v1/sessions/open'), 404);
+    assert.equal(await post('/tee/warden/dapps/register'), 404);
+    assert.equal(await post('/tee/indexer'), 404, 'the page reads no registry');
+    assert.equal(await post('/tee/attestation/attestation.json'), 405);
+    assert.equal((await fetch(`${origin}/tee/attestation/tee_attestation/session`)).status, 405);
+    assert.equal(await post('/tee/warden/dapps/verify_attestation?x=1'), 400);
+    assert.equal(await post('/tee/warden/dapps/verify_attestation', { 'content-type': 'text/plain' }), 415);
+    assert.equal(await post('/tee/warden/dapps/verify_attestation', { 'content-type': 'application/json', origin: 'https://evil.example' }), 403);
+    assert.equal(seenHttp.length, n, 'nothing reached the upstream');
+  });
+});
+
+test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids, not with PAGE_HOST_UMBRADB_URL', () => {
+  const base = { PASSPORT_DIR: passport };
+  const tee = { ...TEE(), PAGE_HOST_TEE_ATTESTATION_URL: 'https://attestation.example', PAGE_HOST_TEE_WARDEN_URL: 'https://warden.example' };
+  assert.equal(loadConfig(base).tee, undefined);
+  const c = loadConfig({ ...base, ...tee }).tee;
+  assert.equal(c?.applicationId, APP_ID);
+  assert.equal(c?.registrationId, REG_ID);
+  const bad: [Record<string, string>, RegExp][] = [
+    [{ PAGE_HOST_TEE_APPLICATION_ID: APP_ID }, /needs all of .*missing PAGE_HOST_TEE_ATTESTATION_URL/],
+    [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: '' }, /missing PAGE_HOST_TEE_REGISTRATION_ID/],
+    [{ ...tee, PAGE_HOST_TEE_WARDEN_URL: 'http://warden.example' }, /PAGE_HOST_TEE_WARDEN_URL must be an https URL/],
+    [{ ...tee, PAGE_HOST_TEE_ATTESTATION_URL: 'https://attestation.example/tee_attestation' }, /the attestation host alone/],
+    [{ ...tee, PAGE_HOST_TEE_WARDEN_URL: 'https://warden.example/?k=1' }, /must not carry a query/],
+    [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: 'cd'.repeat(31) }, /PAGE_HOST_TEE_REGISTRATION_ID must be 64 hex digits/],
+    [{ ...tee, PAGE_HOST_UMBRADB_URL: 'https://umbradb.example' }, /not both/],
+  ];
+  for (const [env, message] of bad) assert.throws(() => loadConfig({ ...base, ...env }), (e: Error) => e instanceof ConfigError && message.test(e.message), message.source);
+});
