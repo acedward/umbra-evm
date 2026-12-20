@@ -1,10 +1,11 @@
 // The UmbraDB check's comparison: the page's amounts against UmbraDB's holdings, per Passport token type and per
-// confidential token part, and the rows when UmbraDB refused a credential.
+// confidential token part, and the rows when UmbraDB refused a credential. And one credential's read: the routes it
+// calls, in order, over a transport that records them.
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 
-import { compare, type CredentialRead, type UmbraHolding } from '../../src/umbradb-check.ts';
+import { compare, hostTransport, readCredential, useUmbraTransport, type Credential, type CredentialRead, type UmbraHolding, type UmbraReply } from '../../src/umbradb-check.ts';
 
 const A = 'aa'.repeat(32);
 const B = 'bb'.repeat(32);
@@ -61,4 +62,52 @@ test('Passport: UmbraDB\'s asset ids name the color after shielded: or unshielde
     ['Taa', '4', 'match'],
     ['unshielded:night (unshielded)', '1', 'unread'],
   ]);
+});
+
+const CREDENTIAL: Credential = { source: 'passport', contract: ACCOUNT, key: 'cc'.repeat(32) };
+const reply = (status: number, body: unknown): UmbraReply => ({ status, text: JSON.stringify(body) });
+/** UmbraDB's answer to a path it does not serve. */
+const NOT_FOUND = reply(404, { error: { code: 'not-found', message: 'no module API route answers this method and path' } });
+
+/** A transport that records each call and answers with `routes`; any other path gets UmbraDB's 404. */
+function recording(routes: Record<string, UmbraReply>) {
+  const calls: { path: string; body: unknown }[] = [];
+  useUmbraTransport(async (path, body) => {
+    calls.push({ path, body: JSON.parse(body) });
+    return routes[path] ?? NOT_FOUND;
+  });
+  return calls;
+}
+
+afterEach(() => useUmbraTransport(hostTransport));
+
+test('one credential\'s read: open, the holdings read at the area\'s root, close', async () => {
+  const held = holding({ amount: '5' });
+  const calls = recording({
+    '/holdings/sessions/open': reply(200, { token: 'session-1' }),
+    '/holdings': reply(200, { height: '42', hash: `0x${'ef'.repeat(32)}`, holdings: [held] }),
+    '/holdings/sessions/close': reply(200, { closed: true }),
+  });
+  assert.deepEqual(await readCredential(CREDENTIAL), { ok: true, height: '42', holdings: [held] });
+  assert.deepEqual(calls, [
+    { path: '/holdings/sessions/open', body: { credentials: [{ source: 'passport', credential: { contract: `0x${ACCOUNT}`, key: `0x${CREDENTIAL.key}` } }] } },
+    { path: '/holdings', body: { token: 'session-1' } },
+    { path: '/holdings/sessions/close', body: { token: 'session-1' } },
+  ]);
+});
+
+test('a failed holdings read still closes the session; a refused open sends nothing more', async () => {
+  // The read fails while the session stays open at UmbraDB, so the close is what ends it.
+  const calls = recording({
+    '/holdings/sessions/open': reply(200, { token: 'session-2' }),
+    '/holdings': reply(502, { error: { code: 'upstream', message: 'UmbraDB did not answer' } }),
+    '/holdings/sessions/close': reply(200, { closed: true }),
+  });
+  assert.deepEqual(await readCredential(CREDENTIAL), { ok: false, error: '502 upstream: UmbraDB did not answer' });
+  assert.deepEqual(calls.map((c) => c.path), ['/holdings/sessions/open', '/holdings', '/holdings/sessions/close']);
+  assert.deepEqual(calls.at(-1)!.body, { token: 'session-2' });
+
+  const refused = recording({});
+  assert.deepEqual(await readCredential(CREDENTIAL), { ok: false, error: '404 not-found: no module API route answers this method and path' });
+  assert.deepEqual(refused.map((c) => c.path), ['/holdings/sessions/open']);
 });

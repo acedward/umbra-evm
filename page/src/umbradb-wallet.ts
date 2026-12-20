@@ -14,8 +14,9 @@ import { tokenFieldsProblem } from './umbradb.ts';
 import { teeSettings, type TeeSettings } from './umbradb-tee.ts';
 
 const RECORD = 'umbradb-session';
-const REST = '/holdings-rest-api/v1';
-const EVM = '/holdings-evm-rpc/v1';
+/** UmbraDB's holdings area (sessions) and EVM JSON-RPC area (bind, tokens). */
+const REST = '/holdings';
+const EVM = '/evm-rpc';
 
 /** The network UmbraDB answers for a session: what `wallet_addEthereumChain` adds. */
 export interface UmbraNetwork {
@@ -25,7 +26,7 @@ export interface UmbraNetwork {
   nativeCurrency: { name: string; symbol: string; decimals: number };
 }
 
-/** One token of the session, as `holdings-evm-rpc/v1/tokens` lists it. */
+/** One token of the session, as `/evm-rpc/tokens` lists it. */
 export interface UmbraToken {
   address: string;
   asset: string;

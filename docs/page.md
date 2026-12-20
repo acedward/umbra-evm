@@ -65,7 +65,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
 | `PAGE_HOST_TEST_PROOF_SERVER`, `PAGE_HOST_TEST_RELAY`, `PAGE_HOST_TEST_UMBRA` | none | A test stack's proof server, relay and UmbraDB JSON-RPC (http or https URLs), offered to the Config card's Use test values. Read from the environment only |
-| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, e.g. `https://midnight-tokens.zkdojo.com/preview`. The host forwards its holdings routes (`holdings-rest-api/v1/sources`, `sessions/open`, `holdings`, `sessions/close`) and its wallet routes (`holdings-evm-rpc/v1/bind`, `tokens`) under `/umbradb/`, for the page's Check UmbraDB and the EVM wallet card. Without it those routes answer 404, and the wallet card uses the mock |
+| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the page's Check UmbraDB and the EVM wallet card. Without it those routes answer 404, and the wallet card uses the mock unless `PAGE_HOST_TEE_*` is set. See "Running against a real UmbraDB" below |
 | `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none |
 | `PAGE_HOST_TEST_NETWORK` | none | The test stack's network for the same button (1 to 32 lower-case letters, digits or `-`) |
 
@@ -136,14 +136,15 @@ account, reads that session's holdings and closes it:
 
 Amounts are compared in base units. UmbraDB answers at its last committed block, so a transaction in the last few
 blocks can show as a difference until UmbraDB has followed it. A credential UmbraDB refuses, such as a token it does
-not follow, shows its reason on that account's rows. The credentials go only to that UmbraDB, through the page's own
-host, which logs only the route and the status.
+not follow, shows its reason on that account's rows. These sessions' credentials go only to that UmbraDB, through the
+page's own host, which logs only the route and the status. An address in Config's UmbraDB JSON-RPC field receives keys
+too, by another path: see "Running against a real UmbraDB" below.
 
 ## UmbraDB in the EVM wallet
 
-With `PAGE_HOST_UMBRADB_URL` set, the EVM wallet card's buttons show UmbraDB's own reads of the chain, and the page
-sends UmbraDB no amounts (the balance steps say "UmbraDB reads the chain itself"). Without it they use the mock, as
-before.
+With `PAGE_HOST_UMBRADB_URL` set, or an UmbraDB in a TEE, the EVM wallet card's buttons show UmbraDB's own reads of
+the chain, and the page sends that UmbraDB no amounts (with Config's UmbraDB JSON-RPC field empty, the balance steps
+say "UmbraDB reads the chain itself"). With neither set they use the mock, as before.
 
 - **The session.** Both buttons first open one UmbraDB session, through the page's host, with the same credentials
   Check UmbraDB sends: the Passport account and each registered confidential token (once its token key is signed).
@@ -152,22 +153,70 @@ before.
   credentials, never a key) and reuses it while UmbraDB knows it and the credentials are the same. A new token, a
   rotated key, or an UmbraDB that forgot the session (a restart) opens a new one, and closes the old one when it can.
 - **Add Network Automatically** asks the wallet to add the session's network (`wallet_addEthereumChain`). UmbraDB must
-  have its `holdings-evm-rpc` `publicUrl` set, as the wallet needs a full https URL.
+  have its `holdings-evm-rpc` `publicUrl` set, as the wallet needs a full URL: https, or http on `localhost` or
+  `127.0.0.1`.
 - **Watch Tokens Automatically** adds the network again when the session is new (its RPC URL changed) or when the
   wallet does not know the chain (error 4902), switches to it, then watches each token UmbraDB lists
-  (`holdings-evm-rpc/v1/tokens`) with `wallet_watchAsset`, name included: MetaMask 13.60.0 shows a token's name only
+  (`POST /evm-rpc/tokens`) with `wallet_watchAsset`, name included: MetaMask 13.60.0 shows a token's name only
   when the request gives it, and never calls the token's `name()`. A token MetaMask would refuse (a symbol over 11
   characters) is skipped and named in the step.
 - **The manual ways** show the kept session's network fields and tokens; before a session is open they say to press
   a button once.
 - **End UmbraDB session**, shown only with a real UmbraDB, asks UmbraDB to close the kept session
-  (`holdings-rest-api/v1/sessions/close`), so the RPC URL in the wallet answers nothing more, and forgets it here. The
+  (`POST /holdings/sessions/close`), so the RPC URL in the wallet answers nothing more, and forgets it here. The
   next Add Network opens a new session. A session UmbraDB had already ended (`closed: false`) is forgotten too. When
   UmbraDB cannot be reached, the page keeps the record, so you can try again. A page can add a network to a wallet but
   not remove one, so the step names the network to delete in MetaMask's network menu; its watched tokens go with it.
 
 The wallet then reads balances from UmbraDB itself, through Multicall3 on this network. MetaMask can keep showing an
 earlier 0 until it reads again: switching to another network and back makes it read.
+
+### Running against a real UmbraDB
+
+The page calls UmbraDB's routes by area, with no `/v1`, as UmbraDB `main` at `07fe26334` serves them. The paths were
+checked against that revision's sources; no real UmbraDB has answered this page on them yet.
+
+| Call | Route | Sent |
+| --- | --- | --- |
+| The sources a credential may name | `GET /holdings/sources` | through the host only; the page does not call it |
+| Open a session | `POST /holdings/sessions/open` | by the page |
+| Read the holdings | `POST /holdings` | by the page |
+| Close a session | `POST /holdings/sessions/close` | by the page |
+| Bind the session to the wallet's address | `POST /evm-rpc/bind` | by the page |
+| List the session's tokens | `POST /evm-rpc/tokens` | by the page |
+| The wallet's JSON-RPC | `POST /evm-rpc/rpc/<session token>` | by MetaMask itself, never through the host |
+
+The holdings read is the area's root: `/holdings/` (with a trailing slash) and `/holdings/holdings` answer 404, on
+UmbraDB and on the host. An UmbraDB from before the routes were named by area serves `/holdings-rest-api/v1/…` and
+`/holdings-evm-rpc/v1/…` instead, and answers 404 to every call of this page.
+
+- **Leave Config's UmbraDB JSON-RPC field empty.** That field is the mock's address, and Use test values fills it.
+  While it holds an address, every balance refresh still sends that address what the mock takes, whether or not a real
+  UmbraDB is set: the Passport account's contract address and inbox secret with its token amounts, once the inbox is
+  readable, and the contract address and viewing key of the confidential token in use with its amount, once it is
+  registered and its amount is readable. Check UmbraDB does this before it verifies an attested UmbraDB. The field is
+  kept in the browser's local storage, so clear a value saved earlier and press Save.
+- **MetaMask must reach the server.** The server's `holdings-evm-rpc` module needs its `publicUrl` set to the address
+  the browser reaches the server at: `https`, or `http` on `localhost` or `127.0.0.1`. The page refuses any other
+  RPC URL, as MetaMask would. MetaMask calls `<publicUrl>/evm-rpc/rpc/<session token>` directly, so a server in a TEE
+  serves that route on its public site.
+- **The server needs more than the two modules the page calls.** It runs `confidential-holdings`, `holdings-rest-api`
+  and `holdings-evm-rpc`, the source `holdings-passport`, and the source `holdings-oz-cft` with each confidential token
+  contract in use listed in its `contracts` setting, on a database synced on the page's network. The wallet card opens
+  one session with every credential, so one credential the server has no source for refuses the whole session.
+- **End the session before changing servers.** The page keeps one session record. A record for another server is not
+  used, and the next session replaces it, so the old session stays open on the old server: UmbraDB's sessions do not
+  expire. Press End UmbraDB session first, then change `PAGE_HOST_UMBRADB_URL`.
+
+**A network MetaMask saved under the old paths.** A network added before the routes were renamed holds the RPC URL
+`<publicUrl>/holdings-evm-rpc/v1/rpc/<session token>`, which answers 404. The next Add Network Automatically or Watch
+Tokens Automatically opens or rebinds the session and asks MetaMask to add the network with the new URL. The page
+saves the new session before MetaMask answers. If the request is declined, or MetaMask keeps the old URL for a chain
+id it already holds, press Add Network Automatically again; if the wallet still reads nothing, delete the network in
+MetaMask's network menu and add it again. Add Network Manually can go on showing the old URL after a new session is
+open: its fields are drawn again by a balance refresh, by a reload, or by Add Network Automatically succeeding while
+the panel is open, so refresh the balances before copying the URL from it. What MetaMask does with a new RPC URL for a
+chain id it already holds has not been tried.
 
 ## UmbraDB in a TEE
 

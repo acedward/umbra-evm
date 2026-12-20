@@ -9,11 +9,11 @@
 //   GET  /zk/cft/…                      the same files of the UmbraCft build (CFT_DIR); 404 without one
 //   POST /indexer (GET with a query)    -> the upstream GraphQL endpoint (?project_id=<key> added)
 //   GET  /indexer/ws (Upgrade)          -> the upstream subscription endpoint (?project_id=<key> added), byte for byte
-//   GET  /umbradb/holdings-rest-api/v1/sources, POST …/v1/sessions/open, …/v1/holdings, …/v1/sessions/close,
-//        POST /umbradb/holdings-evm-rpc/v1/bind, …/v1/tokens
+//   GET  /umbradb/holdings/sources, POST /umbradb/holdings/sessions/open, /umbradb/holdings (the holdings read,
+//        no trailing slash), /umbradb/holdings/sessions/close, POST /umbradb/evm-rpc/bind, /umbradb/evm-rpc/tokens
 //                                       -> the same paths under PAGE_HOST_UMBRADB_URL; 404 without one. The bodies carry
 //                                       credentials and session tokens: they are forwarded, never logged. The wallet
-//                                       calls UmbraDB's JSON-RPC (…/v1/rpc/<token>) itself, not through this host
+//                                       calls UmbraDB's JSON-RPC (/evm-rpc/rpc/<token>) itself, not through this host
 //   GET  /tee/attestation/attestation.json, /tee/attestation/tee_attestation/enclave-key,
 //   POST /tee/attestation/tee_attestation/session, …/session/complete, …/proxy
 //                                       -> the same paths on PAGE_HOST_TEE_ATTESTATION_URL; 404 without one
@@ -62,7 +62,8 @@ export interface PageHost {
 
 const MAX_BODY = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 60_000;
-const UMBRADB_ROUTE = /^\/umbradb(\/(?:holdings-rest-api\/v1\/(?:sources|sessions\/open|holdings|sessions\/close)|holdings-evm-rpc\/v1\/(?:bind|tokens)))$/;
+/** UmbraDB's six forwarded routes, by area: the holdings read is the area's root, `/holdings`. The RPC route is not one. */
+const UMBRADB_ROUTE = /^\/umbradb(\/(?:holdings(?:\/(?:sources|sessions\/open|sessions\/close))?|evm-rpc\/(?:bind|tokens)))$/;
 /** The relayed TEE routes: which upstream, the path on it, and its method. */
 const TEE_ROUTES: Record<string, { upstream: 'attestationUrl' | 'wardenUrl'; path: string; method: 'GET' | 'POST' }> = {
   '/tee/attestation/attestation.json': { upstream: 'attestationUrl', path: '/attestation.json', method: 'GET' },

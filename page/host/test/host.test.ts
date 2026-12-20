@@ -251,12 +251,12 @@ test('refuses cross-origin, non-JSON, foreign-host and oversized indexer request
 
 test('forwards UmbraDB\'s holdings routes under its base path, and logs no body', async () => {
   const before = host.counts.umbradb;
-  const sources = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/sources`, { headers: { origin: host.origin() } });
+  const sources = await fetch(`${host.origin()}/umbradb/holdings/sources`, { headers: { origin: host.origin() } });
   assert.equal(sources.status, 200);
-  assert.equal(seenHttp.at(-1)!.url, '/preview/holdings-rest-api/v1/sources');
+  assert.equal(seenHttp.at(-1)!.url, '/preview/holdings/sources');
   assert.equal(seenHttp.at(-1)!.method, 'GET');
   const secret = JSON.stringify({ credentials: [{ source: 'passport', credential: { contract: `0x${'ab'.repeat(32)}`, key: `0x${'cd'.repeat(32)}` } }] });
-  const open = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/sessions/open`, {
+  const open = await fetch(`${host.origin()}/umbradb/holdings/sessions/open`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: host.origin() },
     body: secret,
@@ -264,7 +264,7 @@ test('forwards UmbraDB\'s holdings routes under its base path, and logs no body'
   assert.equal(open.status, 200);
   assert.deepEqual(await open.json(), { data: { echo: secret } });
   const seen = seenHttp.at(-1)!;
-  assert.equal(seen.url, '/preview/holdings-rest-api/v1/sessions/open');
+  assert.equal(seen.url, '/preview/holdings/sessions/open');
   assert.equal(seen.body, secret);
   assert.equal(seen.headers.origin, undefined, 'the browser origin is not forwarded');
   assert.equal(host.counts.umbradb, before + 2);
@@ -273,14 +273,17 @@ test('forwards UmbraDB\'s holdings routes under its base path, and logs no body'
   assert.equal(status.umbradbUpstream, `http://127.0.0.1:${upstreamPort}/preview`);
 });
 
-test('forwards holdings-evm-rpc\'s bind and tokens routes, which carry the session token in their bodies', async () => {
+test('forwards the holdings read (the area\'s root), the session close, and holdings-evm-rpc\'s bind and tokens routes, which carry the session token in their bodies', async () => {
   for (const [route, body] of [
-    ['/holdings-evm-rpc/v1/bind', JSON.stringify({ token: 's'.repeat(40), address: `0x${'84'.repeat(20)}` })],
-    ['/holdings-evm-rpc/v1/tokens', JSON.stringify({ token: 's'.repeat(40) })],
+    ['/holdings', JSON.stringify({ token: 's'.repeat(40) })],
+    ['/holdings/sessions/close', JSON.stringify({ token: 's'.repeat(40) })],
+    ['/evm-rpc/bind', JSON.stringify({ token: 's'.repeat(40), address: `0x${'84'.repeat(20)}` })],
+    ['/evm-rpc/tokens', JSON.stringify({ token: 's'.repeat(40) })],
   ] as const) {
     const res = await fetch(`${host.origin()}/umbradb${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: host.origin() }, body });
     assert.equal(res.status, 200);
     assert.equal(seenHttp.at(-1)!.url, `/preview${route}`);
+    assert.equal(seenHttp.at(-1)!.method, 'POST');
     assert.equal(seenHttp.at(-1)!.body, body);
   }
   assert.ok(!logLines.join('\n').includes('s'.repeat(40)), 'the log never shows a session token');
@@ -291,14 +294,31 @@ test('refuses other UmbraDB paths, wrong methods and cross-origin requests befor
   const post = (path: string, headers: Record<string, string> = {}) =>
     fetch(`${host.origin()}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' });
   assert.equal((await post('/umbradb/admin/status')).status, 404);
-  assert.equal((await post('/umbradb/holdings-rest-api/v1/../../admin/status')).status, 404);
-  assert.equal((await post('/umbradb/holdings-rest-api/v1/sources')).status, 405);
+  assert.equal((await post('/umbradb/holdings/sessions/../../admin/status')).status, 404);
+  assert.equal((await post('/umbradb/holdings/sources')).status, 405);
+  // The holdings read is the area's root: UmbraDB answers 404 to a trailing slash and to /holdings/holdings.
+  for (const path of ['/umbradb/holdings/', '/umbradb/holdings/holdings', '/umbradb/', '/umbradb/holdings/sessions', '/umbradb/evm-rpc']) {
+    assert.equal((await post(path)).status, 404, path);
+  }
+  // The paths UmbraDB served before its routes were named by area, and a new area with the old `/v1` (the last one).
+  for (const path of [
+    '/umbradb/holdings-rest-api/v1/sessions/open',
+    '/umbradb/holdings-rest-api/v1/holdings',
+    '/umbradb/holdings-rest-api/v1/sessions/close',
+    '/umbradb/holdings-evm-rpc/v1/bind',
+    '/umbradb/holdings-evm-rpc/v1/tokens',
+    '/umbradb/holdings/v1/sessions/open',
+  ]) {
+    assert.equal((await post(path)).status, 404, path);
+  }
+  assert.equal((await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/sources`)).status, 404);
   // The wallet reaches the JSON-RPC itself: the host forwards no session's RPC.
+  assert.equal((await post(`/umbradb/evm-rpc/rpc/${'s'.repeat(40)}`)).status, 404);
   assert.equal((await post(`/umbradb/holdings-evm-rpc/v1/rpc/${'s'.repeat(40)}`)).status, 404);
-  assert.equal((await fetch(`${host.origin()}/umbradb/holdings-evm-rpc/v1/tokens`)).status, 405);
-  assert.equal((await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/holdings`)).status, 405);
-  assert.equal((await post('/umbradb/holdings-rest-api/v1/holdings', { origin: 'https://evil.example' })).status, 403);
-  const plain = await fetch(`${host.origin()}/umbradb/holdings-rest-api/v1/holdings`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
+  assert.equal((await fetch(`${host.origin()}/umbradb/evm-rpc/tokens`)).status, 405);
+  assert.equal((await fetch(`${host.origin()}/umbradb/holdings`)).status, 405);
+  assert.equal((await post('/umbradb/holdings', { origin: 'https://evil.example' })).status, 403);
+  const plain = await fetch(`${host.origin()}/umbradb/holdings`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
   assert.equal(plain.status, 415);
   assert.equal(seenHttp.length, n, 'nothing reached UmbraDB');
 });
@@ -308,7 +328,7 @@ test('without PAGE_HOST_UMBRADB_URL the UmbraDB routes answer 404', async () => 
   const bare = createPageHost(cfg, () => {});
   await listen(bare, cfg);
   try {
-    const res = await fetch(`${bare.origin()}/umbradb/holdings-rest-api/v1/sources`);
+    const res = await fetch(`${bare.origin()}/umbradb/holdings/sources`);
     assert.equal(res.status, 404);
     assert.match(await res.text(), /PAGE_HOST_UMBRADB_URL/);
   } finally {
@@ -479,7 +499,7 @@ test('attested UmbraDB: other paths, methods, queries, types and origins are ref
     const post = (path: string, headers: Record<string, string> = { 'content-type': 'application/json' }) =>
       fetch(`${origin}${path}`, { method: 'POST', headers, body: '{}' }).then((r) => r.status);
     assert.equal(await post('/tee/attestation/tee_attestation/run'), 404);
-    assert.equal(await post('/tee/attestation/holdings-rest-api/v1/sessions/open'), 404);
+    assert.equal(await post('/tee/attestation/holdings/sessions/open'), 404);
     assert.equal(await post('/tee/warden/dapps/register'), 404);
     assert.equal(await post('/tee/indexer'), 404, 'the page reads no registry');
     assert.equal(await post('/tee/attestation/attestation.json'), 405);

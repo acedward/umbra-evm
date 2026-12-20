@@ -13,7 +13,7 @@
 //   PAGE_HOST_TEST_RELAY                card's "Use test values" button: the user's proof server, the relay and the
 //   PAGE_HOST_TEST_UMBRA                UmbraDB URLs (http or https), and the Midnight network id; each optional
 //   PAGE_HOST_TEST_NETWORK
-//   PAGE_HOST_UMBRADB_URL               an UmbraDB base URL; the host forwards its holdings-rest-api under /umbradb/
+//   PAGE_HOST_UMBRADB_URL               an UmbraDB base URL; the host forwards its holdings and EVM JSON-RPC session routes under /umbradb/
 //   PAGE_HOST_TEE_ATTESTATION_URL       an UmbraDB in a Veritee TEE instead (all four, or none): its attestation host,
 //   PAGE_HOST_TEE_WARDEN_URL            the Warden it is registered with, its application id (SHA-256 of the
 //   PAGE_HOST_TEE_APPLICATION_ID        temenos_app_key) and its registration id. The page checks the hardware; the

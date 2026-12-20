@@ -56,7 +56,7 @@ export function switchEthereumChainParams(): [{ chainId: string }] {
 
 /**
  * `params` of `wallet_watchAsset` (EIP-747) for one private token, as `umbradb_listPrivateTokens` (or UmbraDB's
- * `holdings-evm-rpc/v1/tokens`) lists it. `name` is not in EIP-747 or MetaMask's API spec, but MetaMask 13.60.0 shows
+ * `/evm-rpc/tokens`) lists it. `name` is not in EIP-747 or MetaMask's API spec, but MetaMask 13.60.0 shows
  * the name given here and never calls the token's `name()` (tried on Midnight Preview, 2026-12-10): without it, MetaMask
  * shows only the symbol.
  */

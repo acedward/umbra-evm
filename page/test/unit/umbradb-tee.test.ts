@@ -91,11 +91,11 @@ test('verifies once, then sends UmbraDB\'s calls over the verified channel, the 
   assert.equal(await umbra.verify(), report, 'the session is kept');
 
   useUmbraTransport(umbra.transport, 'attested');
-  const r = await umbraPost<{ mock: boolean; echoBytes: number }>('/holdings-rest-api/v1/holdings', { token: 'secret-session' }, { token: '(session)' });
+  const r = await umbraPost<{ mock: boolean; echoBytes: number }>('/holdings', { token: 'secret-session' }, { token: '(session)' });
   assert.equal(r.mock, true);
   assert.equal(r.echoBytes, JSON.stringify({ token: 'secret-session' }).length);
   const channel = deps.channelBinder.channels.at(-1)!;
-  assert.deepEqual(channel.requests, [{ method: 'POST', path: '/holdings-rest-api/v1/holdings' }]);
+  assert.deepEqual(channel.requests, [{ method: 'POST', path: '/holdings' }]);
   assert.equal(deps.channelBinder.channels.length, 1, 'one channel');
 });
 
@@ -103,10 +103,10 @@ test('a failed verification sends nothing and is not kept: the next call verifie
   const { deps, umbra } = mocked();
   deps.wardenClient.simulateRejection = true;
   useUmbraTransport(umbra.transport, 'attested');
-  await assert.rejects(umbraPost('/holdings-rest-api/v1/sessions/open', { credentials: [] }, {}), (e: Error) => !(e instanceof UmbraError) && /Warden/i.test(e.message));
+  await assert.rejects(umbraPost('/holdings/sessions/open', { credentials: [] }, {}), (e: Error) => !(e instanceof UmbraError) && /Warden/i.test(e.message));
   assert.equal(deps.channelBinder.channels.length, 0, 'no channel was bound');
   deps.wardenClient.simulateRejection = false;
-  await umbraPost('/holdings-rest-api/v1/sessions/open', { credentials: [] }, {});
+  await umbraPost('/holdings/sessions/open', { credentials: [] }, {});
   assert.equal(deps.channelBinder.channels.length, 1);
 });
 

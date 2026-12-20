@@ -30,8 +30,9 @@ NETWORK_ID=preprod
 NODE_WS=ws://127.0.0.1:9944
 INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
 
-# Optional: an UmbraDB whose holdings the page's Check UmbraDB button compares with its own reads, e.g.
-# https://midnight-tokens.zkdojo.com/preview. The page's host forwards its holdings-rest-api; leave it empty for none.
+# Optional: an UmbraDB whose holdings the page's Check UmbraDB button compares with its own reads, for example
+# http://127.0.0.1:18500 (an example address). The page's host forwards its /holdings and /evm-rpc session routes;
+# leave it empty for none. Read "Running against a real UmbraDB" in docs/page.md before setting it.
 UMBRADB_URL=
 
 # Optional, instead of UMBRADB_URL: an UmbraDB in a Veritee TEE. The page checks the attestation's hardware and
