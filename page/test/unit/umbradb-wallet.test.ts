@@ -36,20 +36,20 @@ class FakeUmbra {
     this.calls.push({ route, body });
     const unknown = () => Response.json({ error: { code: 'unknown-session', message: 'the session is not open: open another' } }, { status: 404 });
     switch (route) {
-      case '/holdings-rest-api/v1/sessions/open': {
+      case '/holdings/sessions/open': {
         const token = `session${++this.next}`.padEnd(40, 'x');
         this.sessions.set(token, { credentials: body.credentials });
         return Response.json({ token });
       }
-      case '/holdings-rest-api/v1/sessions/close':
+      case '/holdings/sessions/close':
         if (this.closeFails) return Response.json({ error: { code: 'upstream', message: 'UmbraDB did not answer' } }, { status: this.closeFails });
         // As UmbraDB: `closed: false` for a session it does not know.
         return Response.json({ closed: this.sessions.delete(String(body.token)) });
-      case '/holdings-evm-rpc/v1/bind': {
+      case '/evm-rpc/bind': {
         const s = this.sessions.get(String(body.token));
         if (!s) return unknown();
         s.holder = String(body.address);
-        const rpcPath = `/holdings-evm-rpc/v1/rpc/${String(body.token)}`;
+        const rpcPath = `/evm-rpc/rpc/${String(body.token)}`;
         return Response.json({
           rpcUrl: this.publicUrl === null ? null : `${this.publicUrl}${rpcPath}`,
           rpcPath,
@@ -58,7 +58,7 @@ class FakeUmbra {
           nativeCurrency: { name: 'Dust', symbol: 'DUST', decimals: 18 },
         });
       }
-      case '/holdings-evm-rpc/v1/tokens':
+      case '/evm-rpc/tokens':
         return this.sessions.has(String(body.token)) ? Response.json({ tokens: TOKENS }) : unknown();
       default:
         return Response.json({ error: 'not found' }, { status: 404 });
@@ -110,7 +110,7 @@ test('opens one session with every credential, as 0x hex, bound to the wallet\'s
   const store = memoryStore();
   const s = await new UmbraWallet(store, UPSTREAM, EVM).session([PASSPORT, TOKEN]);
   assert.equal(s.fresh, true);
-  assert.equal(s.network.rpcUrl, `${UPSTREAM}/holdings-evm-rpc/v1/rpc/${s.token}`);
+  assert.equal(s.network.rpcUrl, `${UPSTREAM}/evm-rpc/rpc/${s.token}`);
   assert.equal(s.network.chainName, 'Midnight Preview (UmbraDB)');
   assert.deepEqual(umbra.calls[0]!.body, { credentials: [
     { source: 'passport', credential: { contract: `0x${PASSPORT.contract}`, key: `0x${PASSPORT.key}` } },
@@ -174,7 +174,7 @@ test('the wallet adds the network with the full RPC URL; the log shows it with t
   assert.deepEqual(requests, [{ method: 'wallet_addEthereumChain', params: [{
     chainId: '0x554d4256', chainName: 'Midnight Preview (UmbraDB)', nativeCurrency: { name: 'Dust', symbol: 'DUST', decimals: 18 }, rpcUrls: [s.network.rpcUrl],
   }] }]);
-  assert.equal(maskedRpcUrl(s.network, s.token), `${UPSTREAM}/holdings-evm-rpc/v1/rpc/${s.token.slice(0, 4)}…`);
+  assert.equal(maskedRpcUrl(s.network, s.token), `${UPSTREAM}/evm-rpc/rpc/${s.token.slice(0, 4)}…`);
 });
 
 test('switching to a chain the wallet does not know (4902) adds the network first; other failures are thrown', async () => {

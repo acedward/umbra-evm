@@ -2,7 +2,7 @@
 // (PAGE_HOST_BLOCKFROST_PROJECT_ID), read from the environment or from an env file; it is added to upstream indexer
 // requests only and never appears in a log, an answer or an error. The test values are the addresses and the network
 // of a running test stack, offered to the page's Config card; they never hold a token or anything from the env file.
-// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings-rest-api the host forwards to (optional). PAGE_HOST_TEE_* name an
+// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings routes the host forwards to (optional). PAGE_HOST_TEE_* name an
 // UmbraDB in a Veritee TEE instead: the page verifies its attestation and reaches it over the attested channel, and the
 // host only relays (those hosts answer no browser origin). The two are exclusive, so the page never falls back from the
 // attested UmbraDB to an unattested one.
@@ -32,7 +32,7 @@ export interface HostConfig {
   indexerWs: URL;
   /** The host's Blockfrost project id, if the upstream needs one. */
   projectId: string | undefined;
-  /** UmbraDB's base URL (its holdings-rest-api is under it), without a trailing slash; unset when none is forwarded to. */
+  /** UmbraDB's base URL (its `/holdings` and `/evm-rpc` routes are under it), without a trailing slash; unset when none is forwarded to. */
   umbradbUrl: URL | undefined;
   /** An UmbraDB in a Veritee TEE, reached over its attested channel; unset when none is set. */
   tee: TeeConfig | undefined;

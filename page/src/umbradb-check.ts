@@ -7,7 +7,8 @@
 
 import { logged } from './log.ts';
 
-const REST = '/holdings-rest-api/v1';
+/** UmbraDB's holdings area. The holdings read is the area's root, `POST /holdings`, with no trailing slash. */
+const REST = '/holdings';
 
 export interface UmbraHolding {
   source: string;
@@ -47,7 +48,7 @@ export interface UmbraReply {
   text: string;
 }
 
-/** Sends one JSON body to one of UmbraDB's routes (`path`, such as `/holdings-rest-api/v1/holdings`). */
+/** Sends one JSON body to one of UmbraDB's routes (`path`, such as `/holdings/sessions/open`). */
 export type UmbraTransport = (path: string, body: string) => Promise<UmbraReply>;
 
 /** Through the page's host: `path` under `/umbradb`. */
@@ -98,7 +99,7 @@ export async function readCredential(c: Credential): Promise<CredentialRead> {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
   try {
-    const r = await umbraPost<{ height: string; holdings: UmbraHolding[] }>(`${REST}/holdings`, { token }, { token: '(session)' });
+    const r = await umbraPost<{ height: string; holdings: UmbraHolding[] }>(REST, { token }, { token: '(session)' });
     return { ok: true, height: r.height, holdings: r.holdings };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
