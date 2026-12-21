@@ -1,30 +1,69 @@
 # umbra-evm
 
 A web page where a MetaMask user opens a Midnight Passport account, holds shielded tokens in it, and uses the
-network's standard confidential fungible tokens, on Midnight Preprod. MetaMask only signs: a relay pays every fee,
-and the balances are read back in MetaMask through an Ethereum JSON-RPC.
-
-| Part | Folder | What it does |
-|---|---|---|
-| Relay | `relay/` | Adds the DUST fee to a proved transaction from its own wallet, signs, binds and submits it |
-| Page | `page/` | Connects MetaMask and asks it only for signatures; builds every Passport and confidential-token transaction in the browser, has the user's own proof server prove it and the relay pay its fee; shows progress and balances. Its host serves the page and the circuit files and forwards the page's indexer reads |
-| Standard token | `umbra-cft/` | UmbraCft, the confidential token contract the page uses: OpenZeppelin's `ConfidentialFungibleToken` with an open mint and MIP-0018 metadata; its two Preprod deployments |
-| Mock UmbraDB | `mock-umbradb/` | API keys, registrations, and an Ethereum JSON-RPC that answers private-token balances |
-| Passport port | `passport-port/` | A patch that moves Passport PR 188 to Compact 0.36.1 and midnight-js 5.0.1 |
-| Docs | `docs/` | `docs/runbook.md` runs the four stories with MetaMask on Preprod; `docs/deployment.md` describes the deployment; `docs/page.md` the page |
-| Scripts | `scripts/` | Start and stop the whole stack on 127.0.0.1 (`stack-start.sh`, `stack-stop.sh`), the story 2 deposit (`stack-deposit.sh`), and the repository-text check |
-
-Every service listens on 127.0.0.1 only.
-
-## Deployment
+network's standard confidential fungible tokens, on Midnight Preprod. MetaMask sends no transaction: it signs, a relay
+pays every fee, and the balances are read back in MetaMask through an Ethereum JSON-RPC.
 
 ![The user's machine holds the EVM wallet, the page and the user's proof server; the page host, the relay and UmbraDB sit behind a TLS reverse proxy; the Midnight network has a node and an indexer](docs/architecture.svg)
 
-- MetaMask only signs; the page builds each transaction and the user's own proof server proves it.
-- The relay pays the DUST fee and submits.
-- UmbraDB shows the balances in MetaMask as an Ethereum JSON-RPC network; this repository has a mock of it.
+- **MetaMask sends no transaction**: the page builds each one and the user's own proof server proves it.
+- **The relay pays the DUST fee** and submits.
+- **Balances in MetaMask**: UmbraDB shows them as an Ethereum JSON-RPC network. This repository has a mock of it, and
+  the page can also read a real UmbraDB ([docs/page.md](docs/page.md#umbradb-in-the-evm-wallet)).
+- **Local only**: every service listens on 127.0.0.1.
 
-Settings, addresses and the run layouts: [docs/deployment.md](docs/deployment.md).
+## What it holds
+
+| Part | Folder | What it does |
+|---|---|---|
+| Page | `page/` | Connects MetaMask, builds every Passport and confidential-token transaction in the browser, shows progress and balances ([docs/page.md](docs/page.md)) |
+| Relay | `relay/` | Adds the DUST fee to a proved transaction from its own wallet, signs, binds and submits it ([README](relay/README.md)) |
+| Standard token | `umbra-cft/` | UmbraCft, the confidential token contract the page uses ([README](umbra-cft/README.md)) |
+| Mock UmbraDB | `mock-umbradb/` | API keys, registrations, and an Ethereum JSON-RPC that answers private-token balances ([README](mock-umbradb/README.md)) |
+| Passport port | `passport-port/` | A patch that moves Passport PR 188 to Compact 0.36.1 and midnight-js 5.0.1 ([README](passport-port/README.md)) |
+| Scripts | `scripts/` | Start and stop the whole stack, and the deposit of story 2 |
+
+## Quick start
+
+On one computer it needs Docker, Node 24 or later, and about 20 GB of memory for Docker: Passport's largest proofs use
+about 17 GiB. It also needs a Passport build and an UmbraCft build with their proving keys, a Midnight Preprod node,
+a Preprod wallet with DUST for the relay, two Blockfrost project ids, and a browser with MetaMask.
+[docs/runbook.md](docs/runbook.md) prepares each of them, step by step. Then:
+
+```sh
+cp scripts/stack.conf.example ~/umbra-evm.conf   # outside the repository; fill in every value
+scripts/stack-start.sh ~/umbra-evm.conf          # prints the page's URL and the values for its Config
+scripts/stack-stop.sh ~/umbra-evm.conf
+```
+
+The runbook then walks through four stories with MetaMask: create a Passport account, hold a shielded token in it,
+use a confidential token, and see the balances in MetaMask.
+
+## Configuration
+
+The stack's settings are one file of `KEY=value` lines, copied from `scripts/stack.conf.example`. The ones to fill in
+first:
+
+| Setting | What it is |
+|---|---|
+| `SECRETS_FILE` | A file of mode 600 with the relay wallet's mnemonic and the two Blockfrost project ids |
+| `PASSPORT_DIR`, `CFT_DIR` | The Passport build and the UmbraCft build, each compiled with its proving keys |
+| `NODE_WS` | A Midnight Preprod node's WebSocket URL; the relay submits through it |
+| `RELAY_STATE_DIR` | The relay's wallet state: with one saved the relay syncs in a minute or two, without one in hours |
+| `UMBRADB_URL` | Optional: a real UmbraDB for the page to check its reads against |
+| `PAGE_PORT` and the four after it | The ports on 127.0.0.1, 18480 to 18484 |
+
+`scripts/stack.conf.example` describes every setting; [docs/deployment.md](docs/deployment.md) has the addresses and
+the run layouts.
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/runbook.md](docs/runbook.md) | The four stories with MetaMask on Preprod, from what you need to what to do when something goes wrong |
+| [docs/deployment.md](docs/deployment.md) | The deployment: settings, addresses and run layouts |
+| [docs/page.md](docs/page.md) | The page: its build, its host, the confidential token, UmbraDB in the EVM wallet |
+| [docs/proof-server.md](docs/proof-server.md) | The user's own proof server |
 
 ## Licence
 
