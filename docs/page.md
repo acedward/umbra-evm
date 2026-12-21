@@ -251,15 +251,17 @@ Neither the attestation host nor the Warden sends CORS headers, so the page's ho
 relays only the paths the verifier uses. The relay sees public evidence and ciphertext. It can delay or drop them,
 but it cannot read or forge them.
 
-Each new deployment has a new registration id: the registry entry that its registration on the Warden creates. As an
-example, for a deployment on 12-14 through the staging Warden (the stack's `UMBRADB_TEE_*`), the settings were:
+Each new deployment has a new registration id: the registry entry that its registration on the Warden creates. Each
+network's deployment also has its own application id, and the Warden refuses a registration under another one. As an
+example, for the deployments verified on 12-21 through the staging Warden (the stack's `UMBRADB_TEE_*`), the settings
+were:
 
-| Setting | Value |
-| --- | --- |
-| `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preview.umbradb-tee.zkdojo.com` |
-| `PAGE_HOST_TEE_WARDEN_URL` | `https://staging.warden.wastedp.io` |
-| `PAGE_HOST_TEE_APPLICATION_ID` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` |
-| `PAGE_HOST_TEE_REGISTRATION_ID` | `bdad43d421e4fefd713c840cb43f44c20a9bcc59aa08dfd8cb9ce57459e98a8b` |
+| Setting | Preview | Preprod |
+| --- | --- | --- |
+| `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preview.umbradb-tee.zkdojo.com` | `https://attestation.preprod.umbradb-tee.zkdojo.com` |
+| `PAGE_HOST_TEE_WARDEN_URL` | `https://staging.warden.wastedp.io` | `https://staging.warden.wastedp.io` |
+| `PAGE_HOST_TEE_APPLICATION_ID` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` | `dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6` |
+| `PAGE_HOST_TEE_REGISTRATION_ID` | `26e70fd455b67cafea4222f177a07a5820fe3ec3c002905f6e360d4e96cb35c4` | `1e1db044da4f890b14d6bd916ea836d416f8053746e38ab3fd1ececa2dc99378` |
 
 ## Config
 
