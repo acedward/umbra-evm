@@ -16,7 +16,8 @@ say() {
   printf '%s\n' "$*"
 }
 
-# The settings a config file may hold. Each is read as written: nothing in the file is run or expanded.
+# The settings a config file may hold. Each is read as written: nothing in the file is run or expanded. MOCK_PORT,
+# the port of a mock UmbraDB the stack no longer starts, is accepted and ignored, so an older config still works.
 STACK_SETTINGS='STACK_DIR SECRETS_FILE RELAY_MNEMONIC_VAR PASSPORT_DIR CFT_DIR PAGE_DIST RELAY_STATE_DIR NETWORK_ID
 NODE_WS INDEXER_HTTP INDEXER_WS PAGE_PORT RELAY_PORT MOCK_PORT USER_PROOF_PORT RELAY_PROOF_PORT NAME PROOF_CPUS
 PROOF_MEMORY SYNC_WAIT DOCKER_CONTEXT UMBRADB_URL UMBRADB_TEE_ATTESTATION_URL UMBRADB_TEE_WARDEN_URL
@@ -61,10 +62,11 @@ read_config() {
   : "${PROOF_CPUS:=6}"
   : "${PROOF_MEMORY:=20g}"
   : "${SYNC_WAIT:=900}"
+  [ -z "$MOCK_PORT" ] || say "note: MOCK_PORT is no longer used (the stack starts no mock UmbraDB); you can remove it from $CONF" >&2
 
   local missing='' p
   for key in STACK_DIR SECRETS_FILE RELAY_MNEMONIC_VAR PASSPORT_DIR CFT_DIR PAGE_DIST RELAY_STATE_DIR NODE_WS \
-    PAGE_PORT RELAY_PORT MOCK_PORT USER_PROOF_PORT RELAY_PROOF_PORT; do
+    PAGE_PORT RELAY_PORT USER_PROOF_PORT RELAY_PROOF_PORT; do
     eval "value=\${$key}"
     [ -n "$value" ] || missing="$missing $key"
   done
@@ -74,7 +76,7 @@ read_config() {
     case $value in /*) ;; *) die "$key must be an absolute path (no ~): $value" ;; esac
   done
   local seen=' '
-  for key in PAGE_PORT RELAY_PORT MOCK_PORT USER_PROOF_PORT RELAY_PROOF_PORT; do
+  for key in PAGE_PORT RELAY_PORT USER_PROOF_PORT RELAY_PROOF_PORT; do
     eval "p=\${$key}"
     case $p in '' | *[!0-9]*) die "$key must be a port number: $p" ;; esac
     [ "$p" -ge 10000 ] && [ "$p" -le 65535 ] || die "$key must be from 10000 to 65535: $p"
@@ -89,8 +91,6 @@ read_config() {
   if [ -n "$DOCKER_CONTEXT" ]; then export DOCKER_CONTEXT; else unset DOCKER_CONTEXT; fi
 
   STARTED="$STACK_DIR/started"
-  TOKEN_FILE="$STACK_DIR/relay.token"
-  AUTH_FILE="$STACK_DIR/relay.auth"
 }
 
 # Exits 0 when nothing on this computer listens on 127.0.0.1:$1.

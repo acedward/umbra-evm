@@ -8,8 +8,9 @@ pays every fee, and the balances are read back in MetaMask through an Ethereum J
 
 - **MetaMask sends no transaction**: the page builds each one and the user's own proof server proves it.
 - **The relay pays the DUST fee** and submits.
-- **Balances in MetaMask**: UmbraDB shows them as an Ethereum JSON-RPC network. This repository has a mock of it, and
-  the page can also read a real UmbraDB ([docs/page.md](docs/page.md#umbradb-in-the-evm-wallet)).
+- **Balances in MetaMask**: UmbraDB shows them as an Ethereum JSON-RPC network. The page reaches a real UmbraDB,
+  attested in a TEE when the site configures one, and sends it read-only viewing keys only after the user has checked
+  what it runs ([docs/page.md](docs/page.md#umbradb-in-the-evm-wallet)).
 - **Local only**: every service listens on 127.0.0.1.
 
 ## What it holds
@@ -19,7 +20,6 @@ pays every fee, and the balances are read back in MetaMask through an Ethereum J
 | Page | `page/` | Connects MetaMask, builds every Passport and confidential-token transaction in the browser, shows progress and balances ([docs/page.md](docs/page.md)) |
 | Relay | `relay/` | Adds the DUST fee to a proved transaction from its own wallet, signs, binds and submits it ([README](relay/README.md)) |
 | Standard token | `umbra-cft/` | UmbraCft, the confidential token contract the page uses ([README](umbra-cft/README.md)) |
-| Mock UmbraDB | `mock-umbradb/` | API keys, registrations, and an Ethereum JSON-RPC that answers private-token balances ([README](mock-umbradb/README.md)) |
 | Passport port | `passport-port/` | A patch that moves Passport PR 188 to Compact 0.36.1 and midnight-js 5.0.1 ([README](passport-port/README.md)) |
 | Scripts | `scripts/` | Start and stop the whole stack, and the deposit of story 2 |
 
@@ -32,7 +32,7 @@ a Preprod wallet with DUST for the relay, two Blockfrost project ids, and a brow
 
 ```sh
 cp scripts/stack.conf.example ~/umbra-evm.conf   # outside the repository; fill in every value
-scripts/stack-start.sh ~/umbra-evm.conf          # prints the page's URL and the values for its Config
+scripts/stack-start.sh ~/umbra-evm.conf          # prints the page's URL; the page needs nothing entered
 scripts/stack-stop.sh ~/umbra-evm.conf
 ```
 
@@ -50,8 +50,8 @@ first:
 | `PASSPORT_DIR`, `CFT_DIR` | The Passport build and the UmbraCft build, each compiled with its proving keys |
 | `NODE_WS` | A Midnight Preprod node's WebSocket URL; the relay submits through it |
 | `RELAY_STATE_DIR` | The relay's wallet state: with one saved the relay syncs in a minute or two, without one in hours |
-| `UMBRADB_URL` | Optional: a real UmbraDB for the page to check its reads against |
-| `PAGE_PORT` and the four after it | The ports on 127.0.0.1, 18480 to 18484 |
+| `UMBRADB_URL`, `UMBRADB_TEE_*` | Optional: the UmbraDB behind the page's EVM wallet card, plain or attested in a TEE; with neither, the page shows no such card |
+| `PAGE_PORT`, `RELAY_PORT`, `USER_PROOF_PORT`, `RELAY_PROOF_PORT` | The ports on 127.0.0.1: 18480, 18481, 18483 and 18484 |
 
 `scripts/stack.conf.example` describes every setting; [docs/deployment.md](docs/deployment.md) has the addresses and
 the run layouts.

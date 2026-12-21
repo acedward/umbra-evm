@@ -38,7 +38,7 @@ after(async () => {
   await indexer.close();
 });
 
-test('loads in Chromium with no console error and no third-party request; the mock\'s layout and words', async () => {
+test('loads in Chromium with no console error and no third-party request; the layout and words', async () => {
   const o = await openPage(host.url, StubWallet.random());
   try {
     await o.page.evaluate(() => document.fonts.ready);
@@ -49,11 +49,11 @@ test('loads in Chromium with no console error and no third-party request; the mo
     assert.ok(o.requests.some((r) => /\.wasm$/.test(new URL(r.url).pathname)), 'the ledger WASM is loaded');
     assert.equal(await o.page.title(), 'Midnight<>EVM');
     const text = (await o.page.textContent('main'))!;
-    for (const words of ['Create your Midnight account', 'Create a Midnight Account with your EVM wallet. Free, no fees.', 'Create account', 'Config', 'Your proof server', 'Relay', 'UmbraDB JSON-RPC', 'UmbraDB indexer']) {
+    for (const words of ['Create your Midnight account', 'Create a Midnight Account with your EVM wallet. Free, no fees.', 'Create account', 'Settings', 'Your proof server', 'Relay', 'Midnight network']) {
       assert.ok(text.includes(words), words);
     }
     assert.ok(!/Bridge/.test(text), 'no Bridge');
-    assert.ok(!/mock:/i.test(text), 'no mock badge');
+    for (const gone of ['UmbraDB JSON-RPC', 'UmbraDB indexer', 'Relay token', 'Use test values']) assert.ok(!text.includes(gone), `no ${gone}`);
     for (const id of ['#start', '#configCard']) assert.equal(await o.page.isVisible(id), true, id);
     for (const id of ['#op', '#balances', '#evmCard']) assert.equal(await o.page.isVisible(id), false, id);
     assert.equal(await o.page.inputValue('#cfgProof'), 'http://localhost:6300');
@@ -65,20 +65,18 @@ test('loads in Chromium with no console error and no third-party request; the mo
   }
 });
 
-test('Config keeps the settings; the relay token only for the tab', async () => {
+test('Settings keeps the values the user changes; the page keeps no relay token', async () => {
   const o = await openPage(host.url, StubWallet.random());
   try {
     await o.page.click('#cfgHead');
     await o.page.fill('#cfgRelay', 'http://127.0.0.1:12345/');
     await o.page.fill('#cfgProof', 'http://localhost:16300');
-    await o.page.fill('#cfgToken', 'tab-only-token');
     await o.page.click('#cfgSave');
     await o.page.waitForFunction(() => document.getElementById('cfgMsg')!.textContent === 'Saved.');
     assert.equal(await o.page.textContent('#dockerLine'), 'docker run --rm -p 127.0.0.1:16300:6300 midnightntwrk/proof-server:9.0.2');
-    const stored = JSON.parse(await dumpStorage(o.page));
-    assert.deepEqual(JSON.parse(stored.local['umbra-evm:settings']), { proofServer: 'http://localhost:16300', relayUrl: 'http://127.0.0.1:12345', umbraUrl: '', networkId: 'preprod', umbraIndexerUrl: 'https://preprod-umbradb.zkdojo.com' });
-    assert.equal(stored.session['umbra-evm:relay-token'], 'tab-only-token');
-    assert.ok(!JSON.stringify(stored.local).includes('tab-only-token'));
+    const kept = JSON.parse(await dumpStorage(o.page));
+    assert.deepEqual(JSON.parse(kept.local['umbra-evm:my-settings']), { proofServer: 'http://localhost:16300', relayUrl: 'http://127.0.0.1:12345' });
+    assert.deepEqual(Object.keys(kept.session).filter((k) => k.startsWith('umbra-evm:')), [], 'nothing in the tab\'s session');
     await o.page.fill('#cfgProof', 'ftp://x');
     await o.page.click('#cfgSave');
     await o.page.waitForFunction(() => /Proof server/.test(document.getElementById('cfgMsg')!.textContent ?? ''));

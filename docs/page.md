@@ -11,8 +11,8 @@ to Blockfrost's Midnight indexer with the host's own project id. The project id 
 - An UmbraCft build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
 - A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see `relay/README.md`.
 - The user's proof server: see `docs/proof-server.md`.
-- For the EVM wallet card, an UmbraDB: a real one through the page's host (`PAGE_HOST_UMBRADB_URL`), an attested one
-  in a Veritee TEE (`PAGE_HOST_TEE_*`), or the stand-in `mock-umbradb/` (Config's UmbraDB JSON-RPC).
+- For the EVM wallet card, an UmbraDB: an attested one in a Veritee TEE (`PAGE_HOST_TEE_*`), or one the page's host
+  forwards to (`PAGE_HOST_UMBRADB_URL`), which nothing attests. Without either, the page shows no EVM wallet card.
 
 ## The UmbraCft build
 
@@ -64,18 +64,19 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_INDEXER_WS` | the GraphQL URL as `ws(s)` plus `/ws` | The upstream subscription URL, with no key |
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
-| `PAGE_HOST_TEST_PROOF_SERVER`, `PAGE_HOST_TEST_RELAY`, `PAGE_HOST_TEST_UMBRA` | none | A test stack's proof server, relay and UmbraDB JSON-RPC (http or https URLs), offered to the Config card's Use test values. Read from the environment only |
-| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the page's Check UmbraDB and the EVM wallet card. Without it those routes answer 404, and the wallet card uses the mock unless `PAGE_HOST_TEE_*` is set. See "Running against a real UmbraDB" below |
-| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none |
-| `PAGE_HOST_TEST_NETWORK` | none | The test stack's network for the same button (1 to 32 lower-case letters, digits or `-`) |
+| `PAGE_HOST_PROOF_SERVER`, `PAGE_HOST_RELAY` | none | The site's proof server and relay (http or https URLs), which the page uses unless the user changes them in its Settings card. Read from the environment only |
+| `PAGE_HOST_NETWORK` | none | The site's Midnight network (1 to 32 lower-case letters, digits or `-`), likewise; the page's default is `preprod` |
+| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the EVM wallet card. Without it those routes answer 404, and the page shows no EVM wallet card unless `PAGE_HOST_TEE_*` is set. See "Running against a real UmbraDB" below |
+| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none | none |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name. The relay's
 `RELAY_CORS_ORIGINS` must list the origin you open. The indexer routes
 answer only the page's own origin, so another web site cannot use the host's project id. `GET /host/status` returns the
-host's request counts. `GET /host/test-config` returns the `PAGE_HOST_TEST_*` values that are set, as JSON, or 204
-when none is; a bad value stops the host at start with the setting's name. `scripts/stack-start.sh` sets all four.
+host's request counts. `GET /host/config` returns the page settings that are set (`proofServer`, `relayUrl`,
+`networkId`), as JSON, `{}` when none is; a bad value stops the host at start with the setting's name, and so does a
+setting under its earlier name (`PAGE_HOST_TEST_*`). `scripts/stack-start.sh` sets all three to the stack's own.
 
-For a local network, point the host at the local indexer and set the network in the page's Config to `undeployed`:
+For a local network, point the host at the local indexer and set `PAGE_HOST_NETWORK=undeployed`:
 
 ```sh
 PAGE_HOST_INDEXER_HTTP=http://127.0.0.1:8088/api/v4/graphql PAGE_HOST_INDEXER_WS=ws://127.0.0.1:8088/api/v4/graphql/ws …
@@ -116,16 +117,66 @@ The page shows and takes amounts in the token's unit: 100,000 base units of Umbr
 decimals, so its amounts are whole numbers (100,000 base units are 100000, and "5.5" is refused). Amounts on chain are
 encrypted. The page reads them with the account's key: it finds an amount up to 2^32 base units by search, and a
 larger one only when it equals the amount last read in this browser or a sum of the account's credit memos. 2^32 base
-units are about 4,295 UmbraCFT-A and 4,294,967,296 UmbraCFT-C. The page cannot spend a balance it cannot read. With
-UmbraDB set, the page registers the account as kind `cft-5442686` (the commit that adds `umbra-cft/`) with its viewing
-key (the ElGamal secret scalar, 32 bytes little-endian): it reads the amounts and cannot spend them. The amount it
-posts is the spendable plus the incoming amount, in base units, with the token's decimals.
+units are about 4,295 UmbraCFT-A and 4,294,967,296 UmbraCFT-C. The page cannot spend a balance it cannot read. The
+viewing key UmbraDB gets (the ElGamal secret scalar, 32 bytes little-endian) reads the amounts and cannot spend them.
 
-## Check UmbraDB
+## UmbraDB in the EVM wallet
 
-Check UmbraDB, in the account card, compares UmbraDB's holdings with the page's own reads. It reads the balances
-first, as Refresh does. Then, through the page's host (`PAGE_HOST_UMBRADB_URL`), it opens one UmbraDB session for each
-account, reads that session's holdings and closes it:
+With an UmbraDB on the site (`PAGE_HOST_TEE_*`, or `PAGE_HOST_UMBRADB_URL`), the EVM wallet card shows UmbraDB's own
+reads of the chain in MetaMask. The page sends UmbraDB no amounts. Without one, the card is hidden. The card has
+three numbered steps, each its own press, so that the user sees what UmbraDB runs before any key of theirs is sent:
+
+1. **Verify UmbraDB** ("Check what UmbraDB is running"). For an UmbraDB in a TEE, the page verifies its attestation
+   (see "UmbraDB in a TEE" below) and sends nothing of the user's. The step then lists what the verification
+   established, each with what it means:
+   - **Hardware:** AMD SEV-SNP, and how many of the hardware checks passed in this page.
+   - **Registration:** the deployment's registration id, under its application id, with Copy.
+   - **Software:** whether the Warden matched the measurements with the registration, and the Warden's record (job id)
+     when it gives one.
+   - **App disk:** the dm-verity root hash of the software image running in the enclave, with Copy.
+   - **Channel:** the enclave's key that the session is encrypted to.
+
+   The registration and the app disk are what the audience compares with the public registry and the build they
+   name. Pressing Verify again verifies afresh. For a forwarded UmbraDB, the step says that it is not attested and
+   that nothing proves what software runs there.
+2. **Share viewing keys** ("Let UmbraDB read your balances"), enabled once step 1 is done in this page load. It opens
+   one UmbraDB session with the credentials of the Passport account (its contract address and X25519 inbox secret) and
+   of each registered confidential token (its contract address and the viewing key, once the token key is signed).
+   This is the only request that carries a key. UmbraDB binds the session to the wallet's address and answers the
+   network: its name, chain id, currency, and an RPC URL that names the session. The page keeps the session in this
+   wallet's storage (its token and a digest of the credentials, never a key) and reuses it while UmbraDB knows it and
+   the credentials are the same. A new token, a rotated key, or an UmbraDB that forgot the session (a restart) opens a
+   new one, and closes the old one when it can. The step shows as done while a session is kept for the current
+   credentials.
+3. **Add to MetaMask** ("Show them in MetaMask"), enabled once a session is kept for the current credentials. It
+   binds the kept session again (sending its token, no key), asks the wallet to add the session's network
+   (`wallet_addEthereumChain`) when the wallet was not given its RPC URL from this page yet, switches to it (adding it
+   when the wallet does not know the chain, error 4902), then watches each token UmbraDB lists (`POST /evm-rpc/tokens`)
+   with `wallet_watchAsset`, name included: MetaMask 13.60.0 shows a token's name only when the request gives it, and
+   never calls the token's `name()`. A token MetaMask would refuse (a symbol over 11 characters) is skipped and named
+   in the step. UmbraDB must have its `holdings-evm-rpc` `publicUrl` set, as the wallet needs a full URL: https, or
+   http on `localhost` or `127.0.0.1`.
+
+**Add them by hand instead**, under step 3, shows the kept session's network fields (its RPC URL with the session token
+cut to 4 characters; Copy copies the full URL) and the Custom token fields of each token; before a session is open it
+says to share the viewing keys first.
+
+After a reload, step 1 must be done again before step 2; step 3 works with the kept session.
+
+**End UmbraDB session** asks UmbraDB to close the kept session (`POST /holdings/sessions/close`), so the RPC URL in
+the wallet answers nothing more, and forgets it here. The next Share viewing keys opens a new session. A session
+UmbraDB had already ended (`closed: false`) is forgotten too. When UmbraDB cannot be reached, the page keeps the record,
+so you can try again. A page can add a network to a wallet but not remove one, so the step names the network to delete
+in MetaMask's network menu; its watched tokens go with it.
+
+The wallet then reads balances from UmbraDB itself, through Multicall3 on this network. MetaMask can keep showing an
+earlier 0 until it reads again: switching to another network and back makes it read.
+
+### Compare UmbraDB with this page
+
+Compare UmbraDB with this page, under the three steps, compares UmbraDB's holdings with the page's own reads; it needs
+step 1. It reads the balances first, as Refresh does. Then it opens one UmbraDB session for each account, reads that
+session's holdings and closes it:
 
 - **Passport account:** the credential is the account's contract address and its X25519 inbox secret. Each token type
   compares the sum of the page's unspent coins with UmbraDB's shielded amount. UmbraDB's unshielded holdings get rows
@@ -136,40 +187,8 @@ account, reads that session's holdings and closes it:
 
 Amounts are compared in base units. UmbraDB answers at its last committed block, so a transaction in the last few
 blocks can show as a difference until UmbraDB has followed it. A credential UmbraDB refuses, such as a token it does
-not follow, shows its reason on that account's rows. These sessions' credentials go only to that UmbraDB, through the
-page's own host, which logs only the route and the status. An address in Config's UmbraDB JSON-RPC field receives keys
-too, by another path: see "Running against a real UmbraDB" below.
-
-## UmbraDB in the EVM wallet
-
-With `PAGE_HOST_UMBRADB_URL` set, or an UmbraDB in a TEE, the EVM wallet card's buttons show UmbraDB's own reads of
-the chain, and the page sends that UmbraDB no amounts (with Config's UmbraDB JSON-RPC field empty, the balance steps
-say "UmbraDB reads the chain itself"). With neither set they use the mock, as before.
-
-- **The session.** Both buttons first open one UmbraDB session, through the page's host, with the same credentials
-  Check UmbraDB sends: the Passport account and each registered confidential token (once its token key is signed).
-  UmbraDB binds it to the wallet's address and answers the network: its name, chain id, currency, and an RPC URL that
-  names the session. The page keeps the session in this wallet's storage (its token and a digest of the
-  credentials, never a key) and reuses it while UmbraDB knows it and the credentials are the same. A new token, a
-  rotated key, or an UmbraDB that forgot the session (a restart) opens a new one, and closes the old one when it can.
-- **Add Network Automatically** asks the wallet to add the session's network (`wallet_addEthereumChain`). UmbraDB must
-  have its `holdings-evm-rpc` `publicUrl` set, as the wallet needs a full URL: https, or http on `localhost` or
-  `127.0.0.1`.
-- **Watch Tokens Automatically** adds the network again when the session is new (its RPC URL changed) or when the
-  wallet does not know the chain (error 4902), switches to it, then watches each token UmbraDB lists
-  (`POST /evm-rpc/tokens`) with `wallet_watchAsset`, name included: MetaMask 13.60.0 shows a token's name only
-  when the request gives it, and never calls the token's `name()`. A token MetaMask would refuse (a symbol over 11
-  characters) is skipped and named in the step.
-- **The manual ways** show the kept session's network fields and tokens; before a session is open they say to press
-  a button once.
-- **End UmbraDB session**, shown only with a real UmbraDB, asks UmbraDB to close the kept session
-  (`POST /holdings/sessions/close`), so the RPC URL in the wallet answers nothing more, and forgets it here. The
-  next Add Network opens a new session. A session UmbraDB had already ended (`closed: false`) is forgotten too. When
-  UmbraDB cannot be reached, the page keeps the record, so you can try again. A page can add a network to a wallet but
-  not remove one, so the step names the network to delete in MetaMask's network menu; its watched tokens go with it.
-
-The wallet then reads balances from UmbraDB itself, through Multicall3 on this network. MetaMask can keep showing an
-earlier 0 until it reads again: switching to another network and back makes it read.
+not follow, shows its reason on that account's rows. These sessions' credentials go only to that UmbraDB: over the
+attested channel, or through the page's own host, which logs only the route and the status.
 
 ### Running against a real UmbraDB
 
@@ -190,12 +209,6 @@ The holdings read is the area's root: `/holdings/` (with a trailing slash) and `
 UmbraDB and on the host. An UmbraDB from before the routes were named by area serves `/holdings-rest-api/v1/…` and
 `/holdings-evm-rpc/v1/…` instead, and answers 404 to every call of this page.
 
-- **Leave Config's UmbraDB JSON-RPC field empty.** That field is the mock's address, and Use test values fills it.
-  While it holds an address, every balance refresh still sends that address what the mock takes, whether or not a real
-  UmbraDB is set: the Passport account's contract address and inbox secret with its token amounts, once the inbox is
-  readable, and the contract address and viewing key of the confidential token in use with its amount, once it is
-  registered and its amount is readable. Check UmbraDB does this before it verifies an attested UmbraDB. The field is
-  kept in the browser's local storage, so clear a value saved earlier and press Save.
 - **MetaMask must reach the server.** The server's `holdings-evm-rpc` module needs its `publicUrl` set to the address
   the browser reaches the server at: `https`, or `http` on `localhost` or `127.0.0.1`. The page refuses any other
   RPC URL, as MetaMask would. MetaMask calls `<publicUrl>/evm-rpc/rpc/<session token>` directly, so a server in a TEE
@@ -208,21 +221,18 @@ UmbraDB and on the host. An UmbraDB from before the routes were named by area se
   used, and the next session replaces it, so the old session stays open on the old server: UmbraDB's sessions do not
   expire. Press End UmbraDB session first, then change `PAGE_HOST_UMBRADB_URL`.
 
-**A network MetaMask saved under the old paths.** A network added before the routes were renamed holds the RPC URL
-`<publicUrl>/holdings-evm-rpc/v1/rpc/<session token>`, which answers 404. The next Add Network Automatically or Watch
-Tokens Automatically opens or rebinds the session and asks MetaMask to add the network with the new URL. The page
-saves the new session before MetaMask answers. If the request is declined, or MetaMask keeps the old URL for a chain
-id it already holds, press Add Network Automatically again; if the wallet still reads nothing, delete the network in
-MetaMask's network menu and add it again. Add Network Manually can go on showing the old URL after a new session is
-open: its fields are drawn again by a balance refresh, by a reload, or by Add Network Automatically succeeding while
-the panel is open, so refresh the balances before copying the URL from it. What MetaMask does with a new RPC URL for a
-chain id it already holds has not been tried.
+**A network MetaMask saved under the old paths.** A network added before the routes were named by area holds the RPC
+URL `<publicUrl>/holdings-evm-rpc/v1/rpc/<session token>`, which answers 404. Delete that network in MetaMask's network
+menu, then Share viewing keys and Add to MetaMask. What MetaMask does with a new RPC URL for a chain id it already
+holds has not been tried.
 
 ## UmbraDB in a TEE
 
 With `PAGE_HOST_TEE_*` set, UmbraDB runs in a Veritee confidential VM (AMD SEV-SNP), and the page checks it before
-sending it a key. It uses `@veritee-io/attestation-verifier` and runs these phases in the first step of Check
-UmbraDB, Add network and Watch tokens. Each phase shows in the step's note.
+sending it a key. It uses `@veritee-io/attestation-verifier` and runs these phases when Verify UmbraDB is pressed
+(step 1 of the EVM wallet card), and again whenever the verified session has run out by the time another UmbraDB call
+is made. Each phase shows in the step's note, and the EVM wallet card then lists what the verification established.
+Nothing of the user's is sent during verification: the keys go only in step 2, after the user has seen it.
 
 1. **Evidence.** The page fetches the SNP report and the attestation, with a new nonce, and the enclave's key.
 2. **Registration.** This is the configured registration id. The page reads no registry.
@@ -256,22 +266,22 @@ network's deployment also has its own application id, and the Warden refuses a r
 example, for the deployments verified on 12-21 through the staging Warden (the stack's `UMBRADB_TEE_*`), the settings
 were:
 
-| Setting | Preview | Preprod |
+| Setting | Preprod | Preview |
 | --- | --- | --- |
-| `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preview.umbradb-tee.zkdojo.com` | `https://attestation.preprod.umbradb-tee.zkdojo.com` |
+| `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preprod.umbradb-tee.zkdojo.com` | `https://attestation.preview.umbradb-tee.zkdojo.com` |
 | `PAGE_HOST_TEE_WARDEN_URL` | `https://staging.warden.wastedp.io` | `https://staging.warden.wastedp.io` |
-| `PAGE_HOST_TEE_APPLICATION_ID` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` | `dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6` |
-| `PAGE_HOST_TEE_REGISTRATION_ID` | `26e70fd455b67cafea4222f177a07a5820fe3ec3c002905f6e360d4e96cb35c4` | `1e1db044da4f890b14d6bd916ea836d416f8053746e38ab3fd1ececa2dc99378` |
+| `PAGE_HOST_TEE_APPLICATION_ID` | `dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` |
+| `PAGE_HOST_TEE_REGISTRATION_ID` | `1e1db044da4f890b14d6bd916ea836d416f8053746e38ab3fd1ececa2dc99378` | `26e70fd455b67cafea4222f177a07a5820fe3ec3c002905f6e360d4e96cb35c4` |
 
-## Config
+## Settings
 
-The page's Config card holds the proof server URL, the relay URL, the relay's token, the UmbraDB URL, the network and
-the UmbraDB indexer URL. They are kept in the browser's local storage, except the relay's token, which is kept only
-for the tab. The card is closed on every load; its title line shows the network and whether the relay and UmbraDB are
-set. When the page's host offers test values, the card has a Use test values button: it fills the proof server, relay,
-UmbraDB and network fields with them, never the token, and saves nothing until Save. The UmbraDB indexer
-(default `https://preprod-umbradb.zkdojo.com`) is saved only: the page calls nothing with it, and saving a change to
-it alone does not reload the page. A change to any of the other four reloads a connected page.
+The page's Settings card holds the proof server URL, the relay URL and the network. The site gives their values
+(`GET /host/config`, from `PAGE_HOST_PROOF_SERVER`, `PAGE_HOST_RELAY` and `PAGE_HOST_NETWORK`), so a page opened fresh
+needs nothing entered. A value the user changes and saves is kept in the browser's local storage, and only the values
+that differ from the site's are kept, so a change on the site reaches every browser that did not change that setting
+itself. Use this site's settings forgets the user's values. The card is closed on every load; its title line shows the
+network, "no relay" when none is set, and whether the site's or the user's own settings are in use. A change to any
+of the three reloads a connected page. The page sends the relay no token: run the relay without `RELAY_TOKEN`.
 
 The start button reads Reconnect when this browser holds an account of the address the wallet shows the page
 (`eth_accounts`), and Create account otherwise. When the wallet shows no address (it is locked, or has not allowed the

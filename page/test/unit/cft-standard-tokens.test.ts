@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { formatAmount, parseAmount } from '../../src/cft/amounts.ts';
 import { standardTokens } from '../../src/cft/standard-tokens.ts';
-import { tokenFieldsProblem } from '../../src/umbradb.ts';
+import { tokenFieldsProblem } from '../../src/umbradb-wallet.ts';
 
 test('Preprod has exactly UmbraCFT-A (6 decimals) and UmbraCFT-C (0 decimals); a local network has none', () => {
   assert.deepEqual(standardTokens('preprod').map((t) => [t.name, t.symbol, t.decimals, t.address]), [

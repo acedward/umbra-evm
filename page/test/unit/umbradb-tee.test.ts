@@ -11,7 +11,7 @@ import { afterEach, test } from 'node:test';
 import { AttestationVerifier, type CheckResult, type LocalVerifier, type PhaseEvent } from '@veritee-io/attestation-verifier';
 import { buildFixtureEvidence, createMockDependencies, FIXTURE_CONFIG } from '@veritee-io/attestation-verifier/mocks';
 import { hostTransport, umbraPost, UmbraError, useUmbraTransport } from '../../src/umbradb-check.ts';
-import { AttestedUmbra, delegatedRegistry, hardwareChecks, phaseText, WARDEN_CHECKS, relayFetch, reportText, teeSettings, verifierConfig, type TeeSettings } from '../../src/umbradb-tee.ts';
+import { AttestedUmbra, attestedIdentity, delegatedRegistry, hardwareChecks, phaseText, WARDEN_CHECKS, relayFetch, reportText, teeSettings, verifierConfig, type TeeSettings } from '../../src/umbradb-tee.ts';
 import { hostUmbradb } from '../../src/umbradb-wallet.ts';
 
 const SETTINGS: TeeSettings = {
@@ -89,6 +89,7 @@ test('verifies once, then sends UmbraDB\'s calls over the verified channel, the 
   assert.match(reportText(report), /^registration [0-9a-f]{16}… · \d+ of \d+ hardware checks passed.* · Warden verified the software · /);
   assert.equal(phaseText({ phase: 'warden-verify', status: 'started' }), 'Warden (registry and software)…');
   assert.equal(await umbra.verify(), report, 'the session is kept');
+  assert.equal(umbra.report, report, 'what it established is held');
 
   useUmbraTransport(umbra.transport, 'attested');
   const r = await umbraPost<{ mock: boolean; echoBytes: number }>('/holdings', { token: 'secret-session' }, { token: '(session)' });
@@ -105,6 +106,7 @@ test('a failed verification sends nothing and is not kept: the next call verifie
   useUmbraTransport(umbra.transport, 'attested');
   await assert.rejects(umbraPost('/holdings/sessions/open', { credentials: [] }, {}), (e: Error) => !(e instanceof UmbraError) && /Warden/i.test(e.message));
   assert.equal(deps.channelBinder.channels.length, 0, 'no channel was bound');
+  assert.equal(umbra.report, undefined, 'nothing established');
   deps.wardenClient.simulateRejection = false;
   await umbraPost('/holdings/sessions/open', { credentials: [] }, {});
   assert.equal(deps.channelBinder.channels.length, 1);
@@ -136,4 +138,28 @@ test('the hardware checks: the library\'s own, less the three against the regist
   assert.deepEqual(heard, r.checks.map((c) => c.id));
   const failed = await hardwareChecks(all('snp-signature-chain')).verify(evidence, expected, []);
   assert.equal(failed.ok, false, 'a failed hardware check fails');
+});
+
+test('what a verification established, as the page shows it: hardware, registration, software, app disk, channel', async () => {
+  const { umbra } = mocked();
+  assert.equal(umbra.report, undefined, 'nothing before a verification');
+  const report = await umbra.verify();
+  const lines = attestedIdentity(report, SETTINGS);
+  assert.deepEqual(lines.map((l) => l.label), ['Hardware', 'Registration', 'Software', 'App disk', 'Channel']);
+  const by = Object.fromEntries(lines.map((l) => [l.label, l]));
+  assert.match(by.Hardware!.value, /^AMD SEV-SNP · \d+ of \d+ checks passed in this page$/);
+  assert.equal(by.Registration!.full, report.expected.record.registrationId);
+  assert.equal(by.Registration!.value, `${report.expected.record.registrationId.slice(0, 8)}…${report.expected.record.registrationId.slice(-8)}`);
+  assert.match(by.Registration!.hint, /abababab…abababab/, 'names the application');
+  assert.equal(by.Software!.value, 'matches the registration');
+  assert.match(by.Software!.hint, /warden\.example/);
+  assert.equal(by['App disk']!.full, report.evidence.attestationJson.applicationDiskRoothash);
+  // The library's mocked evidence has no enclave key; an AKX deployment's always has one (the binder refuses others).
+  assert.equal(by.Channel!.value, report.evidence.enclaveKey ? `encrypted to the enclave's key (epoch ${report.evidence.enclaveKey.epoch})` : 'no enclave key');
+  const withKey = attestedIdentity({ ...report, evidence: { ...report.evidence, enclaveKey: { epoch: 7 } as never } }, SETTINGS);
+  assert.equal(withKey.find((l) => l.label === 'Channel')!.value, 'encrypted to the enclave\'s key (epoch 7)');
+  const refused = attestedIdentity({ ...report, wardenVerdict: { verified: false } }, SETTINGS);
+  assert.equal(refused.find((l) => l.label === 'Software')!.value, 'does not match the registration');
+  await umbra.close();
+  assert.equal(umbra.report, undefined, 'closing forgets it');
 });

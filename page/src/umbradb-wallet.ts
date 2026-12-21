@@ -1,22 +1,50 @@
-// The real UmbraDB in the EVM wallet: one holdings session for the page's accounts (the Passport account and each
-// registered confidential token), bound to the wallet's address. UmbraDB reads the chain itself, so the page sends it
-// no amounts. The page's host forwards the session routes (PAGE_HOST_UMBRADB_URL), or the page sends them over an
+// UmbraDB in the EVM wallet: one holdings session for the page's accounts (the Passport account and each registered
+// confidential token), bound to the wallet's address. UmbraDB reads the chain itself, so the page sends it no amounts. The page's host forwards the session routes (PAGE_HOST_UMBRADB_URL), or the page sends them over an
 // attested UmbraDB's channel (umbradb-tee.ts); the wallet calls the session's JSON-RPC URL itself, and that URL names
 // the session. So the session is kept in this wallet's page storage and
 // reused while UmbraDB still knows it and it was opened with the page's current credentials; otherwise a new one is
 // opened (the old one closed), and the wallet must add the network again, with the new URL.
 
-import { watchAssetParams } from '../../mock-umbradb/src/metamask.ts';
 import { walletAction, WalletFailed, type Eip1193 } from './eip1193.ts';
 import type { PageStore } from './storage.ts';
 import { hex0x, umbraPost, UmbraError, type Credential } from './umbradb-check.ts';
-import { tokenFieldsProblem } from './umbradb.ts';
 import { teeSettings, type TeeSettings } from './umbradb-tee.ts';
 
 const RECORD = 'umbradb-session';
 /** UmbraDB's holdings area (sessions) and EVM JSON-RPC area (bind, tokens). */
 const REST = '/holdings';
 const EVM = '/evm-rpc';
+
+/**
+ * Why UmbraDB and MetaMask cannot show a token with these fields (`wallet_watchAsset` takes a symbol of 2 to 11
+ * characters and 0 to 36 decimals), or undefined when they can.
+ */
+export function tokenFieldsProblem(t: { name: string; symbol: string; decimals: number }): string | undefined {
+  if (t.name.length < 1 || t.name.length > 64) return 'its name is not 1 to 64 characters';
+  if (t.symbol.length < 2 || t.symbol.length > 11) return 'its symbol is not 2 to 11 characters';
+  if (!Number.isInteger(t.decimals) || t.decimals < 0 || t.decimals > 36) return 'its decimals are not 0 to 36';
+  return undefined;
+}
+
+/** `params` of `wallet_watchAsset` (EIP-747) for one token. */
+export interface WatchAssetParameter {
+  type: 'ERC20';
+  options: { address: string; symbol: string; decimals: number; name?: string };
+}
+
+/**
+ * `params` of `wallet_watchAsset` for one token as `/evm-rpc/tokens` lists it. `name` is not in EIP-747 or MetaMask's
+ * API spec, but MetaMask 13.60.0 shows the name given here and never calls the token's `name()` (tried on Midnight
+ * Preview, 2026-12-10): without it, MetaMask shows only the symbol.
+ */
+export function watchAssetParams(token: { address: string; symbol: string; decimals: number; name?: string }): WatchAssetParameter {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(token.address)) throw new Error('a token address is 0x and 40 hex characters');
+  if (token.symbol.length < 2 || token.symbol.length > 11) throw new Error('MetaMask takes a token symbol of 2 to 11 characters');
+  if (!Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 36) throw new Error('MetaMask takes token decimals from 0 to 36');
+  const options: WatchAssetParameter['options'] = { address: token.address, symbol: token.symbol, decimals: token.decimals };
+  if (token.name !== undefined && token.name !== '') options.name = token.name;
+  return { type: 'ERC20', options };
+}
 
 /** The network UmbraDB answers for a session: what `wallet_addEthereumChain` adds. */
 export interface UmbraNetwork {
@@ -44,12 +72,18 @@ interface SessionRecord {
   credentials: string;
   token: string;
   network: UmbraNetwork;
+  /** The RPC URL last added to the wallet from this page for this session; unset until one is. */
+  walletRpcUrl?: string;
 }
 
-/** A session ready for the wallet; `fresh` when its RPC URL is not the one last added to the wallet from this page. */
+/**
+ * A session ready for the wallet: `opened` when it was opened just now (not the kept one), `fresh` when its RPC URL is
+ * not the one last added to the wallet from this page.
+ */
 export interface UmbraSession {
   token: string;
   network: UmbraNetwork;
+  opened: boolean;
   fresh: boolean;
 }
 
@@ -115,7 +149,7 @@ export class UmbraWallet {
         try {
           const network = await this.bind(kept.token);
           if (network.rpcUrl !== kept.network.rpcUrl) await this.keep({ ...kept, network });
-          return { token: kept.token, network, fresh: network.rpcUrl !== kept.network.rpcUrl };
+          return { token: kept.token, network, opened: false, fresh: network.rpcUrl !== kept.walletRpcUrl };
         } catch (e) {
           // UmbraDB forgot it (a restart, or an idle session): open another.
           if (!(e instanceof UmbraError && e.code === 'unknown-session')) throw e;
@@ -129,7 +163,38 @@ export class UmbraWallet {
     });
     const network = await this.bind(token);
     await this.keep({ upstream: this.upstream, evm: this.evm, credentials: digest, token, network });
-    return { token, network, fresh: true };
+    return { token, network, opened: true, fresh: true };
+  }
+
+  /**
+   * The kept session, when it was opened with `credentials` and UmbraDB still knows it (bound again to the wallet's
+   * address); undefined otherwise. It sends UmbraDB no credential: only the session's token.
+   */
+  async current(credentials: readonly Credential[]): Promise<UmbraSession | undefined> {
+    const kept = await this.store.record<SessionRecord>(RECORD);
+    if (!kept || kept.upstream !== this.upstream || kept.evm !== this.evm) return undefined;
+    if (credentials.length === 0 || kept.credentials !== (await digestOf(credentials))) return undefined;
+    try {
+      const network = await this.bind(kept.token);
+      if (network.rpcUrl !== kept.network.rpcUrl) await this.keep({ ...kept, network });
+      return { token: kept.token, network, opened: false, fresh: network.rpcUrl !== kept.walletRpcUrl };
+    } catch (e) {
+      if (e instanceof UmbraError && e.code === 'unknown-session') return undefined;
+      throw e;
+    }
+  }
+
+  /** Whether this browser keeps a session opened with `credentials` (UmbraDB is not asked whether it still knows it). */
+  async keptFor(credentials: readonly Credential[]): Promise<boolean> {
+    const kept = await this.store.record<SessionRecord>(RECORD);
+    return !!kept && kept.upstream === this.upstream && kept.evm === this.evm && credentials.length > 0
+      && kept.credentials === (await digestOf(credentials));
+  }
+
+  /** Notes that the wallet was given the kept session's RPC URL, so the next `current` is not `fresh` for it. */
+  async addedToWallet(rpcUrl: string): Promise<void> {
+    const kept = await this.store.record<SessionRecord>(RECORD);
+    if (kept && kept.upstream === this.upstream && kept.evm === this.evm) await this.keep({ ...kept, walletRpcUrl: rpcUrl });
   }
 
   /** The kept session's network and token, without asking UmbraDB; undefined when none is kept for this UmbraDB. */

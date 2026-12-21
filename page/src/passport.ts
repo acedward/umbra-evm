@@ -144,7 +144,7 @@ export function explain(e: unknown): Error {
 
 /** Stops before any signature when the relay or (for a proving operation) the proof server is not reachable. */
 export async function preflight(settings: Settings, needsProofs: boolean, opts: { sameNetwork?: boolean } = {}): Promise<void> {
-  if (!settings.relayUrl) throw new PageError('Set the relay in Config first.');
+  if (!settings.relayUrl) throw new PageError('Set the relay in Settings first.');
   // The relay's wallet can be unsynced for a moment, for example just after it submits: wait up to a minute.
   let status = await relayStatus(settings);
   for (let waited = 0; status.synced !== true; waited += 2000) {
@@ -154,7 +154,7 @@ export async function preflight(settings: Settings, needsProofs: boolean, opts: 
   }
   const relayNetwork = opts.sameNetwork ? otherRelayNetwork(settings.networkId, status.networkId) : undefined;
   if (relayNetwork !== undefined) {
-    throw new PageError(`Config's network is "${settings.networkId}", but the relay is on "${relayNetwork}". Set Network to "${relayNetwork}" in Config, Save, and try again. Nothing was signed.`);
+    throw new PageError(`The page's network is "${settings.networkId}", but the relay is on "${relayNetwork}". Set Midnight network to "${relayNetwork}" in Settings, Save, and try again. Nothing was signed.`);
   }
   if (needsProofs && !(await proofServerAnswers(settings.proofServer))) {
     const line = proofServerCommand(settings.proofServer);
@@ -310,7 +310,7 @@ export class Session {
    */
   async create(op: Op): Promise<{ address: string; earlier?: DeploymentRecord }> {
     try {
-      // A new account's device is enrolled under Config's network id: refuse one that is not the relay's.
+      // A new account's device is enrolled under the page's network id: refuse one that is not the relay's.
       await this.preflight(true, { sameNetwork: true });
       const earlier = await this.deployment();
       let previous: DeploymentRecord | undefined;
@@ -400,7 +400,7 @@ export class Session {
       op.state(2, 'signing', 'signing');
       const { device, enc } = await this.enrol();
       if (!(await evmK256DeviceFinds(account)(device))) {
-        // The entry is derived with Config's network id: a different relay network is the likely cause. An account
+        // The entry is derived with the page's network id: a different relay network is the likely cause. An account
         // enrolled under another id than its network's still restores under that id, so this is a hint, not a check.
         const relayNetwork = this.settings.relayUrl
           ? otherRelayNetwork(this.networkId, await relayStatus(this.settings).then((s) => s.networkId, () => undefined))
@@ -408,7 +408,7 @@ export class Session {
         throw new PageError(
           relayNetwork === undefined
             ? 'That account holds no device entry of this wallet. Nothing was stored.'
-            : `That account holds no device entry of this wallet under the network "${this.networkId}", and the relay is on "${relayNetwork}". Set Network to "${relayNetwork}" in Config, Save, and restore again. Nothing was stored.`,
+            : `That account holds no device entry of this wallet under the network "${this.networkId}", and the relay is on "${relayNetwork}". Set Midnight network to "${relayNetwork}" in Settings, Save, and restore again. Nothing was stored.`,
         );
       }
       const l = await account.ledgerState();

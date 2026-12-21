@@ -11,8 +11,8 @@ At the end you fill in the results table.
 
 ## What MetaMask is asked to do
 
-MetaMask only signs. The page reads your address and asks for two wallet actions: Add Network Automatically and Watch
-Tokens Automatically.
+MetaMask only signs. The page reads your address and asks for one wallet action, Add to MetaMask, which adds
+UmbraDB's network and watches your tokens.
 MetaMask never sends a transaction, and your address needs no ETH: the relay pays every Midnight fee.
 
 | Request | When | What MetaMask shows |
@@ -21,8 +21,8 @@ MetaMask never sends a transaction, and your address needs no ETH: the relay pay
 | `personal_sign`, twice | Create account | "Midnight Passport account privacy key (v1)", the same text both times |
 | `eth_signTypedData_v4`, twice | Send of a token held in the Passport account | A "Midnight Passport" request that names the recipient, the amount, the coin and the change; then one that records the change |
 | `personal_sign`, once | The first Register for use | "Midnight confidential token keys", with the network and your address |
-| `wallet_addEthereumChain` | Add Network Automatically | The network "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency UMBRA |
-| `wallet_switchEthereumChain` and `wallet_watchAsset` | Watch Tokens Automatically | A switch to that network, then one request per token to add it |
+| `wallet_addEthereumChain` | Add to MetaMask, when MetaMask has not been given the session's RPC URL yet | The network UmbraDB answers for your session: its name, chain ID, currency and RPC URL |
+| `wallet_switchEthereumChain` and `wallet_watchAsset` | Add to MetaMask | A switch to that network, then one request per token to add it |
 
 ## Two layouts
 
@@ -44,6 +44,9 @@ On the computer that runs the services:
   deposit in story 2.
 - Two Blockfrost project ids for Midnight Preprod, one for the relay and one for the page's host. They may be the same
   id.
+- For story 4, an UmbraDB synced on Preprod: an attested one in a Veritee TEE (the preprod deployment in the
+  `UMBRADB_TEE_*` comment of `scripts/stack.conf.example`), or the base URL of one you run. Without one, the page shows
+  no EVM wallet card and story 4 is skipped.
 
 On the computer that runs the browser:
 
@@ -58,8 +61,8 @@ On the computer that runs the browser:
 | The relay's mnemonic | In the secrets file, under the name in `RELAY_MNEMONIC_VAR` | The relay's wallet. It pays every fee and makes the deposit in story 2 |
 | `RELAY_BLOCKFROST_PROJECT_ID` | In the secrets file | The relay's Blockfrost project id. The deposit uses it too |
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | In the secrets file | The page host's Blockfrost project id. It never reaches the browser |
-| The relay token | `<STACK_DIR>/relay.token`, made by `stack-start.sh` | The relay answers only requests that carry it. You enter it in the page's Config |
-| The ports | `PAGE_PORT`, `RELAY_PORT`, `MOCK_PORT`, `USER_PROOF_PORT`, `RELAY_PROOF_PORT` in the config file | Ports on 127.0.0.1. The browser uses the first four |
+| The UmbraDB | `UMBRADB_TEE_ATTESTATION_URL`, `UMBRADB_TEE_WARDEN_URL`, `UMBRADB_TEE_APPLICATION_ID`, `UMBRADB_TEE_REGISTRATION_ID`, or `UMBRADB_URL`, in the config file | Optional. The UmbraDB for story 4: one in a TEE, whose attestation the page verifies, or one the page's host forwards to, which nothing attests. With neither, the page has no EVM wallet card |
+| The ports | `PAGE_PORT`, `RELAY_PORT`, `USER_PROOF_PORT`, `RELAY_PROOF_PORT` in the config file | Ports on 127.0.0.1. The browser uses the first three |
 
 In this runbook, `<CONFIG>` is the path of your config file, and `<STACK_DIR>` and the ports are the values in it.
 
@@ -79,7 +82,7 @@ Run these steps on the computer that runs the services.
 2. Install the packages:
 
    ```sh
-   (cd relay && npm ci) && (cd mock-umbradb && npm ci) && (cd page && npm ci)
+   (cd relay && npm ci) && (cd page && npm ci)
    ```
 
    Each `npm ci` ends with a line such as `added 512 packages`.
@@ -115,7 +118,9 @@ Run these steps on the computer that runs the services.
    cp scripts/stack.conf.example <CONFIG>
    ```
 
-   Open `<CONFIG>` and fill in every value. Its comments say what each one is.
+   Open `<CONFIG>` and fill in every value. Its comments say what each one is. For story 4, set the four
+   `UMBRADB_TEE_*` values or `UMBRADB_URL`, not both. The TEE values in the file's comment are the umbradb-preview
+   deployment, which follows Midnight Preview: use them with `NETWORK_ID=preview` and Preview's node and indexer.
 
 ## Start the stack
 
@@ -126,52 +131,51 @@ Run these steps on the computer that runs the services.
    ```
 
    You see one line per service as it starts, then `The relay's wallet is synced:` with its DUST and shielded
-   address. Then the page's URL, the five values for the page's Config (step 10), and the `ssh` line for layout b. It
-   takes one to three minutes. If a port is in use, the script says which one and starts nothing: change it in `<CONFIG>`.
+   address. Then the page's URL, "The page uses this stack's proof server, relay and network: there is nothing to
+   enter.", a line that names the UmbraDB (or says "No UmbraDB is set: the page shows no EVM wallet card."), and the
+   `ssh` line for layout b. It takes one to three minutes. If a port is in use, the script says which one and starts
+   nothing: change it in `<CONFIG>`.
 
-8. Layout b only: on your own computer, forward the four ports (the start script prints this line with your ports):
+8. Layout b only: on your own computer, forward the three ports (the start script prints this line with your ports):
 
    ```sh
-   ssh -N -L 127.0.0.1:<PAGE_PORT>:127.0.0.1:<PAGE_PORT> -L 127.0.0.1:<RELAY_PORT>:127.0.0.1:<RELAY_PORT> -L 127.0.0.1:<MOCK_PORT>:127.0.0.1:<MOCK_PORT> -L 127.0.0.1:<USER_PROOF_PORT>:127.0.0.1:<USER_PROOF_PORT> <user>@<server>
+   ssh -N -L 127.0.0.1:<PAGE_PORT>:127.0.0.1:<PAGE_PORT> -L 127.0.0.1:<RELAY_PORT>:127.0.0.1:<RELAY_PORT> -L 127.0.0.1:<USER_PROOF_PORT>:127.0.0.1:<USER_PROOF_PORT> <user>@<server>
    ```
 
    With the example config's ports, this is:
 
    ```sh
-   ssh -N -L 127.0.0.1:18480:127.0.0.1:18480 -L 127.0.0.1:18481:127.0.0.1:18481 -L 127.0.0.1:18482:127.0.0.1:18482 -L 127.0.0.1:18483:127.0.0.1:18483 <user>@<server>
+   ssh -N -L 127.0.0.1:18480:127.0.0.1:18480 -L 127.0.0.1:18481:127.0.0.1:18481 -L 127.0.0.1:18483:127.0.0.1:18483 <user>@<server>
    ```
 
    It prints nothing and keeps running. In a second terminal on your computer, `curl http://127.0.0.1:<USER_PROOF_PORT>/version`
-   prints `9.0.2`.
+   prints `9.0.2`. The page reaches UmbraDB through the page's host, but MetaMask calls UmbraDB's RPC URL itself: an
+   UmbraDB in a TEE answers on its public https address, while an `UMBRADB_URL` on the server's 127.0.0.1 needs its
+   port forwarded too.
 
 9. Open `http://127.0.0.1:<PAGE_PORT>` in the browser with MetaMask. You see "Midnight<>EVM", "Create your
-   Midnight account" and, at the bottom, the Config card, closed. Under its title a line shows the network and whether
-   the relay and UmbraDB are set, for example `preprod · relay not set · UmbraDB not set`.
+   Midnight account" and, at the bottom, the Settings card, closed. Under its title a line shows the network and whose
+   settings are in use: `preprod · this site's settings`.
 
-10. Click Config to open the card (or move the focus to it and press Enter). Press Use test values. It fills four
-    fields with the values the start script printed, and says "Test values filled in. Paste the relay token, then
-    Save.":
+10. Click Settings to open the card (or move the focus to it and press Enter). It says "This site sets these for
+    you." Its three fields hold the stack's values, from the page's host:
 
     | Field | Value |
     |---|---|
     | Your proof server | `http://127.0.0.1:<USER_PROOF_PORT>` |
     | Relay | `http://127.0.0.1:<RELAY_PORT>` |
-    | UmbraDB JSON-RPC | `http://127.0.0.1:<MOCK_PORT>` |
     | Midnight network | `preprod` |
 
-    The same values serve layout b, because the `ssh` line forwards the same port numbers. Paste the relay token, the
-    text in `<STACK_DIR>/relay.token`, into Relay token. To copy it on macOS: `pbcopy < <STACK_DIR>/relay.token`
-    (layout a) or `ssh <user>@<server> cat <STACK_DIR>/relay.token | pbcopy` (layout b). Press Save. You see "Saved."
-    The relay token is kept only for this tab: enter it again in a new tab. Leave UmbraDB indexer as it is
-    (`https://preprod-umbradb.zkdojo.com`): the page saves it and calls nothing with it. The card closes again on every
-    reload; its line then reads `preprod · relay set · UmbraDB set`.
+    The same values serve layout b, because the `ssh` line forwards the same port numbers. There is nothing to enter
+    or save. A value you change and Save is kept in this browser, and the line then reads `preprod · your own
+    settings`; Use this site's settings forgets it. The card closes again on every reload.
 
 ## Record the starting values
 
 11. Read the relay's wallet:
 
     ```sh
-    curl -s -H @<STACK_DIR>/relay.auth http://127.0.0.1:<RELAY_PORT>/status
+    curl -s http://127.0.0.1:<RELAY_PORT>/status
     ```
 
     It prints JSON. Note `balances.dust`, `addresses.shielded`, and one token type under `balances.shielded` with at
@@ -275,42 +279,62 @@ signature.
 
 ## Story 4: the balances in MetaMask
 
-30. With account A, find the card "See your balances in a EVM wallet." Open Add Network Manually: its Default RPC URL
-    is `http://127.0.0.1:<MOCK_PORT>/?api-key=<key>`, shown with the key cut to its first 4 characters; its Copy
-    button copies the whole URL. The same item lists the other fields of MetaMask's "Add a custom network" form.
+This story needs an UmbraDB in `<CONFIG>`: the four `UMBRADB_TEE_*` values or `UMBRADB_URL`. Without one, the page
+shows no EVM wallet card: do step 35 only, and leave SC-004 and the UmbraDB rows of the ETH table empty. The card has
+three numbered steps, each its own button; only the card's step 2 sends UmbraDB a key.
 
-31. Press Add Network Automatically. MetaMask shows "Mock UmbraDB (Midnight Preprod)", chain ID 1431126610, currency
-    UMBRA and that RPC URL. Approve. The page ends with "Network added."
+30. With account A, find the card "See your private balances in MetaMask". The card's step 1, "Check what UmbraDB is
+    running", has the button Verify UmbraDB; Share viewing keys is disabled until it is done. Press Verify UmbraDB.
 
-32. Press Watch Tokens Automatically. MetaMask asks to switch to the network: approve. Then it asks to add each token: the
-    confidential token's symbol, UmbraCFT-A, and the symbol of the Passport account's token. Approve each. The page
-    ends with "Tokens watched."
+    - With `UMBRADB_TEE_*`: the steps card "Verify UmbraDB" shows each phase of the attestation check, with "nothing
+      of yours is sent", and ends with "UmbraDB verified: see what it runs in step 1." The card's step 1 lists
+      Hardware ("AMD SEV-SNP · N of N checks passed in this page"), Registration (the same id as
+      `UMBRADB_TEE_REGISTRATION_ID`, with Copy), Software ("matches the registration", checked by the Warden), App
+      disk (the dm-verity root hash, with Copy) and Channel ("encrypted to the enclave's key").
+    - With `UMBRADB_URL`: the page ends with "This UmbraDB is not attested." The card's step 1 says that this site's
+      server forwards to `UMBRADB_URL`, and nothing proves what software runs there.
+
+31. Press Share viewing keys. The page opens an UmbraDB session with the Passport account's inbox key and
+    UmbraCFT-A's viewing key: over the attested channel with a TEE, through the page's host otherwise. It ends with
+    "Viewing keys shared. Next: Add to MetaMask." The card's step 2 reads "Shared: UmbraDB reads … for this wallet."
+
+32. Press Add to MetaMask. The page reuses the session and sends no key. MetaMask asks to add the network UmbraDB
+    answered, with its name, chain ID, currency and RPC URL: approve. Then it asks to switch to that network: approve.
+    Then it asks to add each token: the confidential token, UmbraCFT-A, and the Passport account's token, under the
+    symbols UmbraDB gives. Approve each. The page ends with "Your private balances are in MetaMask." Open "Add them by
+    hand instead": its Default RPC URL is `<UmbraDB's public URL>/evm-rpc/rpc/<session token>`, shown with the token
+    cut to its first 4 characters; its Copy button copies the whole URL. Copy it for step 37. The same item lists the
+    other fields of MetaMask's "Add a custom network" form and each token's Custom token fields.
 
 33. In MetaMask, on that network, the token list shows 0.0975 UmbraCFT-A and 3 for the Passport token: the same as
-    the page's Balance column. MetaMask reads balances every 30 seconds.
+    the page's Balance column. Press Compare UmbraDB with this page: the page reads the same accounts from the chain
+    and from UmbraDB, and each row's Result reads `match`.
 
-34. Optional: in MetaMask, start a Send of one of these tokens. MetaMask cannot estimate the fee, because the network
-    refuses `eth_estimateGas`: cancel. The network has no method that sends or signs.
+34. Reload the page. The card's step 1 shows as not done, and Share viewing keys is disabled until you press Verify
+    UmbraDB. Add to MetaMask is enabled: it works with the session this browser keeps, and sends only the session
+    token.
 
 35. Same wallet, fresh browser data (story 3): clear this site's data (in Chrome: the icon left of the address →
-    Site settings → Delete data), and reload. Fill the Config again (step 10) and Save. The page connects to
-    MetaMask by itself, because MetaMask keeps the site connected: the button reads Connected and the top right shows
-    A's short address. If the button reads Connect wallet, press it. Open the Confidential token card and press
-    UmbraCFT-A's Register for use. Sign the token-key request. The account is registered already, so the page submits
-    nothing. "Your id to receive UmbraCFT-A" shows the same id as before, and the balances row shows 0.0975.
+    Site settings → Delete data), and reload. The Settings line reads `preprod · this site's settings`. The page
+    connects to MetaMask by itself, because MetaMask keeps the site connected: the button reads Connected and the top
+    right shows A's short address. If the button reads Connect wallet, press it. Open the Confidential token card and
+    press UmbraCFT-A's Register for use. Sign the token-key request. The account is registered already, so the page
+    submits nothing. "Your id to receive UmbraCFT-A" shows the same id as before, and the balances row shows 0.0975.
 
 ## Record the end values
 
 36. Read the relay's wallet again (step 11). Write `balances.dust` in the results table: the difference from step 11
     is the DUST all the stories cost.
 
-37. Read A's and B's ETH balance and nonce on Ethereum Mainnet again (step 12). Then read them on the mock network,
-    with the RPC URL from step 30:
+37. Read A's and B's ETH balance and nonce on Ethereum Mainnet again (step 12). With an UmbraDB (story 4), read them
+    on UmbraDB's network too, with the RPC URL copied in step 32:
 
     ```sh
-    curl -s -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["<address>","latest"]}' 'http://127.0.0.1:<MOCK_PORT>/?api-key=<key>'
-    curl -s -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["<address>","latest"]}' 'http://127.0.0.1:<MOCK_PORT>/?api-key=<key>'
+    curl -s -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["<address>","latest"]}' '<RPC URL>'
+    curl -s -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["<address>","latest"]}' '<RPC URL>'
     ```
+
+    The RPC URL names your session; do not paste it anywhere else.
 
 38. List every transaction id: `grep '"msg":"submitted"' <STACK_DIR>/relay.log`, plus the deposit's `txId` from
     step 18. Fill in the results table.
@@ -336,25 +360,31 @@ signature.
 | SC-001: one Passport account is created on Preprod from MetaMask, every transaction accepted, every fee paid by the relay | Step 14 ends with 15 transactions accepted; step 15 lists them | 15 tx ids; time of step 14; relay DUST in steps 11 and 15 | |
 | SC-002: one shielded deposit and one MetaMask-approved withdrawal are accepted, and the relay wallet's balance changes by the amounts sent | Step 18's `walletAfter` is 5 lower; after step 20 the relay holds 3 fewer than in step 11 | deposit tx id; send and change tx ids; token type; relay balance in steps 11, 18 and 21 | |
 | SC-003: on a standard token, one register, mint, sweep (Claim) and transfer (Send) accepted on Preprod, with keys from the same MetaMask address; the page deploys no contract other than the Passport account | Steps 22 to 29: A reads 0.0975 UmbraCFT-A (97,500 base units), B 0.0025 incoming (2,500); step 35 finds the same account id | A's register, mint, claim and send tx ids; B's register tx id; UmbraCFT-A's contract address | |
-| SC-004: MetaMask on the custom network shows the same amounts as the page | Step 33 | MetaMask's two amounts; the page's two amounts | |
+| SC-004: MetaMask on UmbraDB's network shows the same amounts as the page | Steps 30 and 33: the card's step 1 shows what UmbraDB runs before any key is sent; MetaMask and Compare UmbraDB with this page agree with the page | MetaMask's two amounts; the page's two amounts; the registration id and app disk from step 30 (with a TEE) | |
 | SC-005: the MetaMask addresses hold no ETH and send no Ethereum transaction | The ETH table below: balance and nonce unchanged on every network | the ETH table | |
 
 | Address | Network | Balance before | Nonce before | Balance after | Nonce after |
 |---|---|---|---|---|---|
 | A | Ethereum Mainnet | | | | |
-| A | Mock UmbraDB | | | | |
+| A | UmbraDB's network | | | | |
 | B | Ethereum Mainnet | | | | |
-| B | Mock UmbraDB | | | | |
+| B | UmbraDB's network | | | | |
 
 ## If something goes wrong
 
-- **The page shows a `docker run` line and stops.** It cannot reach your proof server. Check that Config holds
+- **The page shows a `docker run` line and stops.** It cannot reach your proof server. Check that Settings holds
   `http://127.0.0.1:<USER_PROOF_PORT>`, and in layout b that the `ssh` command still runs.
 - **An operation waits with "not synced".** The relay's wallet is still syncing. `<STACK_DIR>/relay.log` shows
   `sync progress` lines once a minute and `wallet synced` at the end.
-- **An operation stops with a relay error 401.** The relay token in Config is missing or wrong (step 10).
-- **The Config card has no Use test values button.** The page's host was not started by `stack-start.sh`, so it has
-  no values to offer. Enter step 10's four values by hand.
+- **The Settings line says "no relay", or Settings holds `http://localhost:6300`.** The page's host was not started
+  by `stack-start.sh`, or it runs without `PAGE_HOST_RELAY` and `PAGE_HOST_PROOF_SERVER`, so it gives the page no
+  site settings. Start the stack with the script, or enter step 10's three values and Save.
+- **The Settings line says "your own settings".** This browser keeps values saved earlier. Open Settings and press
+  Use this site's settings.
+- **The page has no EVM wallet card.** `<CONFIG>` sets no UmbraDB: the start script said "No UmbraDB is set". Set the
+  `UMBRADB_TEE_*` values or `UMBRADB_URL`, then stop and start the stack.
+- **Share viewing keys is disabled.** The EVM wallet card's step 1 is not done in this page load: press Verify
+  UmbraDB (step 30), again after each reload.
 - **The start script stops with an error.** It removes what it had started. Read the error and the log it names in
   `<STACK_DIR>`, fix the setting, and run it again.
 - **The page was closed during an operation.** Open it again: it shows what the chain has of the transactions already

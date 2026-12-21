@@ -187,8 +187,9 @@ export async function openPage(url: string, stub: StubWallet, settings?: Partial
   await context.exposeFunction('__evmRequest', (method: string, params: string) => stub.answer(method, params));
   await context.addInitScript(browserStubScript);
   if (settings) {
-    const value = JSON.stringify({ proofServer: 'http://localhost:6300', relayUrl: '', umbraUrl: '', networkId: 'preprod', ...settings });
-    await context.addInitScript(`if (!localStorage.getItem('umbra-evm:settings')) localStorage.setItem('umbra-evm:settings', ${JSON.stringify(value)});`);
+    // As the user's own values, over whatever the host gives: the page keeps those that differ from the site's.
+    const value = JSON.stringify({ proofServer: 'http://localhost:6300', relayUrl: '', networkId: 'preprod', ...settings });
+    await context.addInitScript(`if (!localStorage.getItem('umbra-evm:my-settings')) localStorage.setItem('umbra-evm:my-settings', ${JSON.stringify(value)});`);
   }
   await prepare?.(context);
   const page = await context.newPage();
@@ -206,11 +207,11 @@ export async function openPage(url: string, stub: StubWallet, settings?: Partial
 export async function opOutcome(page: Page, timeout = 300_000): Promise<{ state: string; error: string; docker: string }> {
   await page.waitForFunction(() => {
     const state = document.getElementById('opState')?.textContent;
-    return state === 'done' || state === 'stopped' || ['startErr', 'actErr', 'cftErr'].some((id) => !document.getElementById(id)!.hidden);
+    return state === 'done' || state === 'stopped' || ['startErr', 'actErr', 'cftErr', 'evmErr'].some((id) => !document.getElementById(id)!.hidden);
   }, undefined, { timeout });
   return page.evaluate(() => ({
     state: document.getElementById('opState')!.textContent ?? '',
-    error: [document.getElementById('opErr'), document.getElementById('startErr'), document.getElementById('actErr'), document.getElementById('cftErr')]
+    error: [document.getElementById('opErr'), document.getElementById('startErr'), document.getElementById('actErr'), document.getElementById('cftErr'), document.getElementById('evmErr')]
       .filter((e) => e && !e.hidden)
       .map((e) => e!.textContent)
       .join(' | '),

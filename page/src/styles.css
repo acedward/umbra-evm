@@ -148,9 +148,16 @@ td.tok .short { margin-top: 2px; } td.tok .short code { color: var(--muted); fon
 .copy { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 11px; font-family: var(--body); line-height: 1.5; }
 .copy:hover { color: var(--ink); border-color: var(--ink); }
 /* The EVM wallet card: four ways, two buttons and two sets of manual steps */
-.evm-ways { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 10px; }
-.evm-ways > li::marker { color: var(--muted); font-size: 13px; }
-.end-session { margin: 16px 0 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.evm-steps { margin: 16px 0 0; padding-left: 22px; display: grid; gap: 14px; }
+.evm-steps > li::marker { color: var(--muted); font-size: 14px; font-weight: 600; }
+.evm-steps > li[data-done="true"]::marker { color: var(--ink); }
+.step-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.step-head b { font-weight: 600; font-size: 15px; }
+.evm-steps > li[data-done="true"] .step-head b::after { content: " ✓"; }
+.evm-steps > li > .hint { margin: 4px 0 0; font-size: 13px; }
+.evm-steps .kv dd .hint { display: block; font-family: var(--body); font-size: 12px; margin-top: 2px; }
+.evm-steps .warn { color: var(--bad); }
+.evm-more { margin: 18px 0 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .manual > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
 .manual .kv { margin-top: 8px; }
 .manual .how { margin: 8px 0 0; padding-left: 20px; font-size: 13px; display: grid; gap: 3px; }

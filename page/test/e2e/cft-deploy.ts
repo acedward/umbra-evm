@@ -23,7 +23,6 @@ export interface DeployTarget {
   /** The page's host: circuit files under /zk/cft/, the indexer under /indexer. */
   hostUrl: string;
   relayUrl: string;
-  relayToken?: string;
   proofServer: string;
   networkId: string;
   /** `<UmbraCft build>/contract/managed`. */
@@ -64,7 +63,7 @@ function memoryPrivateStateProvider(): PrivateStateProvider {
 
 export async function deployToken(t: DeployTarget, fields: { name: string; symbol: string; decimals: number }): Promise<DeployedToken> {
   const zk = new FetchZkConfigProvider<string>(`${t.hostUrl}/zk/cft`, { fetchFunc: (u: string, i?: RequestInit) => globalThis.fetch(u, i) } as never);
-  const relay = relayClient({ url: t.relayUrl, token: t.relayToken, fetch: (u, i) => globalThis.fetch(u, i) });
+  const relay = relayClient({ url: t.relayUrl, fetch: (u, i) => globalThis.fetch(u, i) });
   const keys = ledger.ZswapSecretKeys.fromSeed(getRandomValues(new Uint8Array(32)));
   const publicDataProvider = indexerPublicDataProvider({
     queryURL: `${t.hostUrl}/indexer`,

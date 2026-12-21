@@ -10,8 +10,7 @@
 //   scenario 2     A presses Mint tokens, mints 100,000 base units to itself and claims: 100,000 spendable
 //   scenario 3     profile B (another key) registers for use and is offered Mint tokens too; A sends 2,500 to B's id
 //                  to receive. The independent test: A reads 97,500 spendable, B 2,500 incoming, in the balances
-//                  table and on the token's row in the card; UmbraDB (the mock, in this process) holds the same
-//                  amounts for both wallets
+//                  table and on the token's row in the card
 //   scenario 4     a fresh profile with A's key registers for use: the same id and amounts, and no transaction
 //
 // The page shows and takes amounts in the token's unit: with 6 decimals, 100,000 base units are 0.1; with 0 decimals
@@ -20,9 +19,8 @@
 // Each operation also checks its circuit files: each prover key is downloaded at most once by one open page, and its
 // activity-log line ends after the last byte with the MiB and the seconds; the page host sends nothing large besides.
 //
-// Runs only with E2E_PROVING=1 and the settings of proving.test.ts (E2E_RELAY_URL, E2E_RELAY_TOKEN_FILE,
-// E2E_PROOF_SERVER, E2E_NETWORK, PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS,
-// PAGE_HOST_SECRETS_ENV_FILE), and:
+// Runs only with E2E_PROVING=1 and the settings of proving.test.ts (E2E_RELAY_URL, E2E_PROOF_SERVER,
+// E2E_NETWORK, PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS, PAGE_HOST_SECRETS_ENV_FILE), and:
 //   CFT_DIR            the UmbraCft build (the host serves its circuit files; a deployment reads its contract)
 //   E2E_EVIDENCE_FILE  (optional) where the run's transactions, declared fees, times and counts are written as JSON
 //   E2E_OPERATION_TIMEOUT_S  (optional) how long one operation may take, 3600 by default
@@ -33,17 +31,13 @@
 //                      (relay-forwarder.ts) that sends the page's relay requests on without the browser's Origin
 
 import assert from 'node:assert/strict';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { startMock, type RunningMock } from '../../../mock-umbradb/src/http.ts';
-import { rpcUrlFor } from '../../../mock-umbradb/src/metamask.ts';
-import { LIST_TOKENS_METHOD } from '../../../mock-umbradb/src/network.ts';
 import { formatAmount } from '../../src/cft/amounts.ts';
 import { accountIdOf } from '../../src/cft/keys.ts';
 import { standardTokens } from '../../src/cft/standard-tokens.ts';
-import { CFT_KIND } from '../../src/umbradb.ts';
 import { hexToBytes } from '../../vendor/passport/src/wallet/hex.js';
 import { SoftwareEvmWallet } from '../../vendor/passport/src/wallet/signer-evm-k256.js';
 import { StubWallet } from '../evm-stub.ts';
@@ -67,7 +61,6 @@ function required(name: string): string {
 }
 
 let host: RunningHost;
-let umbra: RunningMock;
 let forwarder: RelayForwarder | undefined;
 const evidence: Record<string, unknown> = { operations: [] };
 const operations = evidence.operations as Record<string, unknown>[];
@@ -94,20 +87,13 @@ const settings = () => ({
   relayUrl: required('E2E_RELAY_URL'),
   proofServer: process.env.E2E_PROOF_SERVER?.trim() || 'http://localhost:6300',
   networkId: process.env.E2E_NETWORK?.trim() || 'undeployed',
-  umbraUrl: umbra.url,
 });
 /** The relay URL the page uses: the forwarder when there is one, else the relay. */
 const pageRelayUrl = () => forwarder?.url ?? settings().relayUrl;
 
-const relayToken = (): string | undefined => {
-  const file = process.env.E2E_RELAY_TOKEN_FILE?.trim();
-  return file ? readFileSync(file, 'utf8').trim() : undefined;
-};
-
 /** The relay's DUST balance, from its `/status`. */
 async function relayDust(): Promise<{ dust: string; dustSpecks: string }> {
-  const token = relayToken();
-  const res = await fetch(`${settings().relayUrl}/status`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${settings().relayUrl}/status`);
   const s = (await res.json()) as { balances: { dust: string; dustSpecks: string } };
   return { dust: s.balances.dust, dustSpecks: s.balances.dustSpecks };
 }
@@ -120,7 +106,6 @@ before(async () => {
     if (process.env[k]?.trim()) pass[k] = process.env[k]!.trim();
   }
   host = await startHost(pass);
-  umbra = await startMock({ host: '127.0.0.1', port: 0, corsOrigin: '*', log: () => {}, now: Date.now });
   if (process.env.E2E_RELAY_FROM_NODE === '1') forwarder = await startRelayForwarder(settings().relayUrl, new URL(host.url).origin);
   evidence.relayDustBefore = await relayDust();
   evidence.startedAt = new Date().toISOString();
@@ -131,7 +116,6 @@ after(async () => {
   evidence.finishedAt = new Date().toISOString();
   evidence.relayDustAfter = await relayDust().catch((e) => ({ error: String(e) }));
   await host.close();
-  await umbra.close();
   await forwarder?.close();
   evidence.relayAnswers = relayAnswers;
   evidence.indexerRequests = {
@@ -143,7 +127,7 @@ after(async () => {
   if (process.env.E2E_EVIDENCE_FILE) writeFileSync(process.env.E2E_EVIDENCE_FILE, `${JSON.stringify(evidence, null, 2)}\n`);
 });
 
-/** A fresh browser profile for `stub`, with the relay token in the tab's session, as Config keeps it. */
+/** A fresh browser profile for `stub`, connected, with the token card shown. */
 async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
   const o = await openPage(host.url, stub, { ...settings(), relayUrl: pageRelayUrl() });
   opened.push(o);
@@ -161,12 +145,6 @@ async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
       () => relayAnswers.push({ profile, path, at: Date.now() }),
     );
   });
-  const token = relayToken();
-  if (token) {
-    await o.page.evaluate((t) => sessionStorage.setItem('umbra-evm:relay-token', t), token);
-    await o.page.reload();
-    await o.page.waitForSelector('body[data-ready="true"]');
-  }
   await o.page.click('#connect');
   await o.page.waitForSelector('#cftCard', { state: 'visible' });
   return o;
@@ -284,20 +262,6 @@ async function tokenRow(o: OpenPage): Promise<{ spendable: string; incoming: str
 
 const clickRow = (o: OpenPage, name: string) => o.page.locator('#rows tr.cft').getByRole('button', { name }).click();
 
-/** UmbraDB's answer for the wallet: the token's entry and its balance through the JSON-RPC MetaMask reads. */
-async function umbraBalance(o: OpenPage, evm: string, token: string): Promise<bigint> {
-  const { apiKey } = (await records(o.page, evm)).umbradb as { apiKey: string };
-  const rpc = async (method: string, params: unknown[]) => {
-    const res = await fetch(rpcUrlFor(umbra.url, apiKey), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-    return ((await res.json()) as { result: unknown }).result;
-  };
-  const listed = (await rpc(LIST_TOKENS_METHOD, [evm])) as { kind: string; contractAddress: string; address: string; symbol: string; decimals: number }[];
-  const entry = listed.find((t) => t.kind === CFT_KIND && t.contractAddress === token);
-  assert.ok(entry, `UmbraDB lists the token for ${evm}`);
-  assert.deepEqual([entry.symbol, entry.decimals], [TOKEN!.symbol, TOKEN!.decimals]);
-  return BigInt((await rpc('eth_call', [{ to: entry.address, data: `0x70a08231${'0'.repeat(24)}${evm.slice(2)}` }, 'latest'])) as string);
-}
-
 // Shared by the scenarios, in order.
 const skA = SoftwareEvmWallet.generate().sk;
 let A: { o: OpenPage; stub: StubWallet; account: string } | undefined;
@@ -352,9 +316,8 @@ test('scenario 1: profile A registers for use with a token the page does not dep
   if (standard) TOKEN = { ...standard, standard: true };
   else {
     const started = Date.now();
-    const token = relayToken();
     const d = await deployToken({
-      hostUrl: host.url, relayUrl: settings().relayUrl, relayToken: token, proofServer: settings().proofServer, networkId: network,
+      hostUrl: host.url, relayUrl: settings().relayUrl, proofServer: settings().proofServer, networkId: network,
       managedDir: join(required('CFT_DIR'), 'contract', 'managed'),
     }, LOCAL_TOKEN);
     TOKEN = { address: d.address, ...LOCAL_TOKEN, standard: false };
@@ -396,7 +359,7 @@ test('scenario 2: A mints 100,000 base units to itself through Mint tokens and c
   assert.equal(A.stub.count('personal_sign'), 1, 'no further signature');
 });
 
-test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 spendable and B 2,500 incoming, in the page and in UmbraDB', { skip }, async () => {
+test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 spendable and B 2,500 incoming, in the balances table and the card', { skip }, async () => {
   assert.ok(A && TOKEN, 'scenario 2 ran first');
   const S = TOKEN.symbol;
   const stub = StubWallet.random();
@@ -425,13 +388,11 @@ test('scenario 3 and the independent test: A sends 2,500 to B; A reads 97,500 sp
   const cardB = `spendable ${shown(0n)} · incoming ${shown(2_500n)}`;
   assert.equal(await cardAmounts(o, cardB), cardB, 'B in the card');
 
-  assert.equal(await umbraBalance(A.o, A.stub.address, TOKEN.address), 97_500n);
-  assert.equal(await umbraBalance(o, stub.address, TOKEN.address), 2_500n);
   const needles = secretNeedles();
   for (const p of [A.o, o]) assert.equal(hits(needles, await dumpStorage(p.page)), 0, 'no mnemonic or key in the browser storage');
   evidence.independentTest = {
     unit: `base units; the page shows them with ${TOKEN.decimals} decimals`,
-    aSpendable: '97500', bIncoming: '2500', umbraA: '97500', umbraB: '2500',
+    aSpendable: '97500', bIncoming: '2500',
     pageA: shown(97_500n), pageB: shown(2_500n), cardA, cardB,
   };
 });

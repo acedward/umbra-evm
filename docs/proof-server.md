@@ -10,10 +10,12 @@ proves only the DUST spend that pays the fee.
 docker run --rm -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2
 ```
 
-`-p 127.0.0.1:…` publishes the port on this computer only. The page's Config holds the proof server's URL; the default
-is `http://localhost:6300`. To use another port, change the first number of `-p` and the URL in Config together, for
-example `-p 127.0.0.1:16300:6300` and `http://localhost:16300`. Config shows the `docker run` line for the URL it
-holds.
+`-p 127.0.0.1:…` publishes the port on this computer only. The page's Settings card holds the proof server's URL. The
+site gives it (`scripts/stack-start.sh` sets it to the stack's own proof server); without one it is
+`http://localhost:6300`. To use your own proof server, or another port, change the first number of `-p` and the URL in
+Settings together, and Save, for example `-p 127.0.0.1:16300:6300` and `http://localhost:16300`. The page keeps a
+changed URL in this browser; Use this site's settings goes back to the site's. Settings shows the `docker run` line
+for the URL it holds.
 
 ## Check it
 
@@ -51,7 +53,7 @@ browser and contract build:
   first stored file asks the browser to keep the storage (persistent), and the log shows its answer.
 - A page without Cache Storage (served over plain http from another computer) keeps the files in memory only.
 
-Config shows the stored keys: "Stored proving keys: N files, X MiB of Y MiB available; persistent: yes/no", where Y is
+Settings shows the stored keys: "Stored proving keys: N files, X MiB of Y MiB available; persistent: yes/no", where Y is
 what is stored plus what the browser has free. "Clear stored keys" deletes them. The first Send in a new browser
 therefore moves about 0.8 GB from the host to the browser.
 

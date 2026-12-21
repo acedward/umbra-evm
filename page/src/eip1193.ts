@@ -1,7 +1,6 @@
 // MetaMask (any EIP-1193 provider) as Passport's EvmWallet. The page asks the wallet for the address and for
 // signatures only (`eth_requestAccounts`, `eth_accounts`, `personal_sign`, `eth_signTypedData_v4`), plus the wallet
-// actions that add an UmbraDB network (the mock's or UmbraDB's), switch to it and watch its tokens. It never asks the
-// wallet to send.
+// actions that add UmbraDB's network, switch to it and watch its tokens. It never asks the wallet to send.
 
 import type { EvmWallet } from '../vendor/passport/src/wallet/signer-evm-k256.js';
 import type { Eip712TypedData } from '../vendor/passport/src/wallet/evm-k256-codec.js';

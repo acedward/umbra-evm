@@ -23,8 +23,8 @@
 //                                       or forge, as those hosts answer no browser origin. Only route and status are
 //                                       logged.
 //   GET  /host/status                   request counts, and the attested UmbraDB's settings (umbradbTee); never the key
-//   GET  /host/test-config              the test stack's values for the page's Config card (PAGE_HOST_TEST_*); 204
-//                                       when none is set (a 4xx would be an error in the browser's console)
+//   GET  /host/config                   the site's values for the page's settings (PAGE_HOST_PROOF_SERVER,
+//                                       PAGE_HOST_RELAY, PAGE_HOST_NETWORK): a JSON object of those set, `{}` for none
 //
 // The indexer and UmbraDB routes answer only same-origin browser requests (an Origin header, when present, must be the host's
 // own), so another site cannot use the host's key; the Host header must name the host (no DNS rebinding).
@@ -159,13 +159,7 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
       }), 'application/json');
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(res, 405, 'method not allowed');
-    if (url.pathname === '/host/test-config') {
-      if (!config.testValues) {
-        res.writeHead(204, { ...COMMON_HEADERS, 'cache-control': 'no-store' });
-        return void res.end();
-      }
-      return answer(res, 200, JSON.stringify(config.testValues), 'application/json');
-    }
+    if (url.pathname === '/host/config') return answer(res, 200, JSON.stringify(config.pageSettings), 'application/json');
     if (url.pathname.startsWith('/zk/')) {
       const m = CIRCUIT_FILE.exec(url.pathname);
       const dir = m?.[1] === 'cft' ? config.cftCircuitDir : config.circuitDir;
