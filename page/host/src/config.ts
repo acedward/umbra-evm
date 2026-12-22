@@ -3,10 +3,10 @@
 // requests only and never appears in a log, an answer or an error. The page's settings (PAGE_HOST_PROOF_SERVER,
 // PAGE_HOST_RELAY, PAGE_HOST_NETWORK) are the site's values for the page, which it uses unless the user changes them;
 // they never hold a token or anything from the env file.
-// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings routes the host forwards to (optional). PAGE_HOST_TEE_* name an
+// PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings and chain routes the host forwards to. PAGE_HOST_TEE_* name an
 // UmbraDB in a Veritee TEE instead: the page verifies its attestation and reaches it over the attested channel, and the
 // host only relays (those hosts answer no browser origin). The two are exclusive, so the page never falls back from the
-// attested UmbraDB to an unattested one.
+// attested UmbraDB to an unattested one. One of them is required: the page reads its accounts' coins from UmbraDB.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -245,6 +245,9 @@ export function loadConfig(env: Env = process.env): HostConfig {
 
   const tee = loadTee(env);
   if (tee && umbradbUrl) throw new ConfigError('Set PAGE_HOST_UMBRADB_URL or PAGE_HOST_TEE_*, not both: the page reaches one UmbraDB');
+  if (!tee && !umbradbUrl) {
+    throw new ConfigError('An UmbraDB is required: set PAGE_HOST_UMBRADB_URL, or PAGE_HOST_TEE_* for one in a TEE. The page reads its accounts\' coins from it');
+  }
 
   return {
     address,

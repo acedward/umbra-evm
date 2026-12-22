@@ -1,11 +1,12 @@
-// Read-only, on Preprod: the page restores an existing Passport account through its host and Blockfrost's Preprod
-// indexer, and keeps it across a reload without a new signature. Nothing is proved or submitted. The page's indexer
+// Read-only, on Preprod: the page restores an existing Passport account through its host, Blockfrost's Preprod
+// indexer and UmbraDB, and keeps it across a reload without a new signature. Nothing is proved or submitted. The page's indexer
 // requests are held to five a second.
 //
 // Runs only with E2E_PREPROD=1 and:
 //   E2E_ACCOUNT            the account's contract address (64 hex)
 //   E2E_EVM_KEY_FILE       a file holding the hex secp256k1 key of a device of that account (read by the test only)
 //   PAGE_HOST_SECRETS_ENV_FILE  the env file the host reads PAGE_HOST_BLOCKFROST_PROJECT_ID from
+//   PAGE_HOST_UMBRADB_URL, or PAGE_HOST_TEE_*  the Preprod UmbraDB, passed to the page's host
 //   E2E_SECRETS_ENV_FILE   (optional) mnemonics and project ids that must never appear in what the page sends or stores
 //   E2E_EVIDENCE_FILE      (optional) where the request counts are written as JSON
 
@@ -18,6 +19,7 @@ import {
   dumpStorage,
   fullValue,
   hits,
+  liveUmbradb,
   mostInWindow,
   opOutcome,
   openPage,
@@ -38,7 +40,7 @@ const PER_SECOND = 5;
 let host: RunningHost;
 before(async () => {
   if (!enabled) return;
-  host = await startHost({ PAGE_HOST_SECRETS_ENV_FILE: required('PAGE_HOST_SECRETS_ENV_FILE') });
+  host = await startHost({ PAGE_HOST_SECRETS_ENV_FILE: required('PAGE_HOST_SECRETS_ENV_FILE'), ...liveUmbradb() });
 });
 after(async () => {
   if (!enabled) return;

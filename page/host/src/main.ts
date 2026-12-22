@@ -14,7 +14,7 @@
 //   PAGE_HOST_PROOF_SERVER              the site's values for the page's settings, at /host/config: the user's proof
 //   PAGE_HOST_RELAY                     server and the relay (http or https URLs), and the Midnight network id; each
 //   PAGE_HOST_NETWORK                   optional. The page uses them unless the user changes them in its Settings
-//   PAGE_HOST_UMBRADB_URL               an UmbraDB base URL; the host forwards its holdings and EVM JSON-RPC session routes under /umbradb/
+//   PAGE_HOST_UMBRADB_URL               an UmbraDB base URL; the host forwards its holdings, EVM JSON-RPC session and chain routes under /umbradb/
 //   PAGE_HOST_TEE_ATTESTATION_URL       an UmbraDB in a Veritee TEE instead (all four, or none): its attestation host,
 //   PAGE_HOST_TEE_WARDEN_URL            the Warden it is registered with, its application id (SHA-256 of the
 //   PAGE_HOST_TEE_APPLICATION_ID        temenos_app_key) and its registration id. The page checks the hardware; the

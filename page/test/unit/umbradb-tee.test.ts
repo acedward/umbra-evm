@@ -10,7 +10,7 @@ import { afterEach, test } from 'node:test';
 
 import { AttestationVerifier, type CheckResult, type LocalVerifier, type PhaseEvent } from '@veritee-io/attestation-verifier';
 import { buildFixtureEvidence, createMockDependencies, FIXTURE_CONFIG } from '@veritee-io/attestation-verifier/mocks';
-import { hostTransport, umbraPost, UmbraError, useUmbraTransport } from '../../src/umbradb-check.ts';
+import { hostTransport, umbraGet, umbraPost, UmbraError, useUmbraTransport } from '../../src/umbradb-check.ts';
 import { AttestedUmbra, attestedIdentity, delegatedRegistry, hardwareChecks, phaseText, WARDEN_CHECKS, relayFetch, reportText, teeSettings, verifierConfig, type TeeSettings } from '../../src/umbradb-tee.ts';
 import { hostUmbradb } from '../../src/umbradb-wallet.ts';
 
@@ -95,8 +95,12 @@ test('verifies once, then sends UmbraDB\'s calls over the verified channel, the 
   const r = await umbraPost<{ mock: boolean; echoBytes: number }>('/holdings', { token: 'secret-session' }, { token: '(session)' });
   assert.equal(r.mock, true);
   assert.equal(r.echoBytes, JSON.stringify({ token: 'secret-session' }).length);
+  // A chain read goes over the same channel, as a GET with its query and no body.
+  const g = await umbraGet<{ mock: boolean; echoBytes: number }>('/contracts/deploy', { address: `0x${'ab'.repeat(32)}` });
+  assert.equal(g.mock, true);
+  assert.equal(g.echoBytes, 0);
   const channel = deps.channelBinder.channels.at(-1)!;
-  assert.deepEqual(channel.requests, [{ method: 'POST', path: '/holdings' }]);
+  assert.deepEqual(channel.requests, [{ method: 'POST', path: '/holdings' }, { method: 'GET', path: '/contracts/deploy' }]);
   assert.equal(deps.channelBinder.channels.length, 1, 'one channel');
 });
 

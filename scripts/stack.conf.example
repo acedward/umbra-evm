@@ -37,13 +37,13 @@ INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
 # hours.
 DEPOSIT_START_STATE=
 
-# Optional: the UmbraDB that shows the page's balances in MetaMask, for example http://127.0.0.1:18500 (an example
-# address). The page's host forwards its /holdings and /evm-rpc session routes. Nothing attests it: the page says so
-# before the user shares a key. Leave it empty, with UMBRADB_TEE_* empty too, for no EVM wallet card. Read "Running
-# against a real UmbraDB" in docs/page.md before setting it.
+# Required, this or UMBRADB_TEE_*: the UmbraDB the page reads its accounts' coins from and that shows its balances in
+# MetaMask, for example http://127.0.0.1:18500 (an example address). The page's host forwards its /holdings and
+# /evm-rpc session routes and its /contracts and /chain reads. Nothing attests it: the page says so before the user
+# shares a key. Read "Running against a real UmbraDB" in docs/page.md before setting it.
 UMBRADB_URL=
 
-# Optional, instead of UMBRADB_URL: an UmbraDB in a Veritee TEE. The page checks the attestation's hardware and
+# Or, instead of UMBRADB_URL: an UmbraDB in a Veritee TEE. The page checks the attestation's hardware and
 # bindings itself; the Warden reads the public registry and checks the software against the registration given here,
 # which must belong to the application id. Then the page reaches UmbraDB over the attested channel; the page's host
 # only relays. A new deployment has a new registration id. The values below are the umbradb-preprod and umbradb-preview
@@ -56,7 +56,7 @@ UMBRADB_TEE_REGISTRATION_ID=
 #   UMBRADB_TEE_ATTESTATION_URL=https://attestation.preprod.umbradb-tee.zkdojo.com
 #   UMBRADB_TEE_WARDEN_URL=https://staging.warden.wastedp.io
 #   UMBRADB_TEE_APPLICATION_ID=dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6
-#   UMBRADB_TEE_REGISTRATION_ID=1e1db044da4f890b14d6bd916ea836d416f8053746e38ab3fd1ececa2dc99378
+#   UMBRADB_TEE_REGISTRATION_ID=f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39
 # or, for preview:
 #   UMBRADB_TEE_ATTESTATION_URL=https://attestation.preview.umbradb-tee.zkdojo.com
 #   UMBRADB_TEE_WARDEN_URL=https://staging.warden.wastedp.io

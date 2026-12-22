@@ -2,7 +2,7 @@
 // one row per confidential token, each with its own buttons. A token cell shows the token's name over its id
 // as first 4 "..." last 4; the Coins column shows a shielded token's unspent coins and "—" for a confidential token;
 // every other address shows as first 6 "..." last 6, with the full value in its tooltip and a copy button that
-// copies the full value. The EVM wallet card shows only when the site has an UmbraDB, as three steps, each its own
+// copies the full value. The EVM wallet card (the site always has an UmbraDB) has three steps, each its own
 // press: Verify UmbraDB (nothing of the user's is sent), Share viewing keys (the only request that carries a key),
 // Add to MetaMask (the session's token only); by hand, MetaMask's fields for a custom network and each token. The
 // indexer and UmbraDB are stand-ins (UmbraDB behind the page's host, not attested), and MetaMask is the EIP-1193
@@ -247,18 +247,6 @@ test('a confidential token row: its name over its contract address 4...4, Coins 
     assert.equal(await copied(o, '#who'), evm);
     assert.equal(await copied(o, tokenRow), TOKEN);
     assert.equal(await o.page.locator(`${tokenRow} > .short button.copy`).textContent(), 'Copied');
-  } finally {
-    await o.close();
-  }
-});
-
-test('without an UmbraDB on the site, the EVM wallet card stays hidden', async () => {
-  const stub = StubWallet.random();
-  const o = await openWithClipboard(stub);
-  try {
-    await withToken(o, stub);
-    assert.equal(await o.page.isVisible('#balances'), true);
-    assert.equal(await o.page.isVisible('#evmCard'), false);
   } finally {
     await o.close();
   }

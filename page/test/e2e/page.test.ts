@@ -1,6 +1,6 @@
 // The page in Chromium, proof-free: it loads, and it stops before anything is proved or submitted when the wallet,
-// the proof server or the account is not right. The relay, the proof server and the indexer are stand-ins that record
-// every request; MetaMask is the EIP-1193 stub.
+// the proof server or the account is not right. The relay, the proof server, the indexer and UmbraDB are stand-ins
+// that record every request; MetaMask is the EIP-1193 stub.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -29,7 +29,7 @@ const STANDIN_KEY = 'standinBlockfrostKeyForPageTests01';
 let indexer: StandIn;
 let host: RunningHost;
 before(async () => {
-  // An indexer that knows no contract.
+  // An indexer that knows no contract (UmbraDB is the harness's, which knows none either).
   indexer = await standIn((_req, res) => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}'));
   host = await startHost({ PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: STANDIN_KEY });
 });
@@ -128,8 +128,35 @@ test('with a proof server that does not answer, the page shows the docker line a
   }
 });
 
-test('the indexer key never reaches the browser: the host adds it upstream only; an unknown account is refused before any signature', async () => {
+test('the indexer key never reaches the browser: the host adds it upstream only', async () => {
   const before = { indexer: indexer.seen.length, http: host.host.counts.indexerHttp };
+  const stub = StubWallet.random();
+  const o = await openPage(host.url, stub);
+  try {
+    // midnight-js's query, as the page sends it: to its own origin, with no key.
+    const answer = await o.page.evaluate(async () => {
+      const res = await fetch('/indexer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { block { height } }' }) });
+      return { status: res.status, text: await res.text() };
+    });
+    assert.equal(answer.status, 200);
+    const forwarded = indexer.seen.slice(before.indexer);
+    assert.equal(forwarded.length, 1, 'the page read the indexer through the host');
+    assert.equal(host.host.counts.indexerHttp - before.http, 1);
+    assert.equal(new URL(forwarded[0]!.path, 'http://x').searchParams.get('project_id'), STANDIN_KEY, 'the upstream request carries the key');
+    assert.ok(o.requests.some((r) => new URL(r.url).pathname === '/indexer'), 'the browser used the same-origin path');
+    const needles = [new RegExp(STANDIN_KEY, 'i'), ...secretNeedles()];
+    assert.equal(hits(needles, sentText(o) + answer.text), 0, 'no key or mnemonic in what the browser sent or got');
+    assert.equal(hits(needles, await dumpStorage(o.page)), 0, 'no key or mnemonic in the browser storage');
+    assert.equal(hits(needles, (await o.page.textContent('#entries')) ?? ''), 0, 'none in the Activity log');
+    assert.equal(hits([new RegExp(STANDIN_KEY, 'i')], host.log.join('\n')), 0, 'none in the host log');
+  } finally {
+    await o.close();
+  }
+});
+
+test('an unknown account is refused before any signature: UmbraDB, asked through the host, knows no deploy of it', async () => {
+  const umbra = host.umbra!;
+  const before = umbra.seen.length;
   const stub = StubWallet.random();
   const o = await openPage(host.url, stub);
   try {
@@ -139,16 +166,8 @@ test('the indexer key never reaches the browser: the host adds it upstream only;
     const out = await opOutcome(o.page);
     assert.equal(out.state, 'stopped');
     assert.match(out.error, /There is no contract at that address on preprod\. Nothing was signed\./);
-    const forwarded = indexer.seen.slice(before.indexer);
-    assert.ok(forwarded.length >= 1, 'the page read the indexer through the host');
-    assert.equal(host.host.counts.indexerHttp - before.http, forwarded.length);
-    assert.ok(forwarded.every((s) => new URL(s.path, 'http://x').searchParams.get('project_id') === STANDIN_KEY), 'upstream requests carry the key');
-    assert.ok(o.requests.some((r) => new URL(r.url).pathname === '/indexer'), 'the browser used the same-origin path');
-    const needles = [new RegExp(STANDIN_KEY, 'i'), ...secretNeedles()];
-    assert.equal(hits(needles, sentText(o)), 0, 'no key or mnemonic in what the browser sent');
-    assert.equal(hits(needles, await dumpStorage(o.page)), 0, 'no key or mnemonic in the browser storage');
-    assert.equal(hits(needles, (await o.page.textContent('#entries')) ?? ''), 0, 'none in the Activity log');
-    assert.equal(hits([new RegExp(STANDIN_KEY, 'i')], host.log.join('\n')), 0, 'none in the host log');
+    assert.deepEqual(umbra.seen.slice(before).map((s) => `${s.method} ${s.path}`), [`GET /contracts/deploy?address=0x${'ab'.repeat(32)}`]);
+    assert.ok(o.requests.some((r) => new URL(r.url).pathname === '/umbradb/contracts/deploy'), 'the browser used the same-origin path');
     assert.equal(stub.count('personal_sign'), 0, 'no signature before the account is found');
   } finally {
     await o.close();

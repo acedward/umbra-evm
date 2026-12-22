@@ -1,8 +1,9 @@
 # Running the page
 
 The page is a static web app. Its host, a small Node server on 127.0.0.1, serves the built page and the circuit files
-of the page's two contracts (the Passport account and the confidential token), and forwards the page's indexer reads
-to Blockfrost's Midnight indexer with the host's own project id. The project id never reaches the browser.
+of the page's two contracts (the Passport account and the confidential token), and forwards midnight-js's indexer
+reads to Blockfrost's Midnight indexer with the host's own project id. The project id never reaches the browser. The
+page's own chain reads (whether a contract exists, and the coins the Passport account holds) go to UmbraDB.
 
 ## What it needs
 
@@ -11,8 +12,9 @@ to Blockfrost's Midnight indexer with the host's own project id. The project id 
 - An UmbraCft build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
 - A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see midnight-relay's `README.md`.
 - The user's proof server: see `docs/proof-server.md`.
-- For the EVM wallet card, an UmbraDB: an attested one in a Veritee TEE (`PAGE_HOST_TEE_*`), or one the page's host
-  forwards to (`PAGE_HOST_UMBRADB_URL`), which nothing attests. Without either, the page shows no EVM wallet card.
+- An UmbraDB: an attested one in a Veritee TEE (`PAGE_HOST_TEE_*`), or one the page's host forwards to
+  (`PAGE_HOST_UMBRADB_URL`), which nothing attests. The host does not start without one. The page reads its
+  accounts' coins from it, and the EVM wallet card uses it.
 
 ## The UmbraCft build
 
@@ -67,8 +69,8 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_SECRETS_ENV_FILE` | none | A `KEY=value` file that holds `PAGE_HOST_BLOCKFROST_PROJECT_ID` instead |
 | `PAGE_HOST_PROOF_SERVER`, `PAGE_HOST_RELAY` | none | The site's proof server and relay (http or https URLs), which the page uses unless the user changes them in its Settings card. Read from the environment only |
 | `PAGE_HOST_NETWORK` | none | The site's Midnight network (1 to 32 lower-case letters, digits or `-`), likewise; the page's default is `preprod` |
-| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the EVM wallet card. Without it those routes answer 404, and the page shows no EVM wallet card unless `PAGE_HOST_TEE_*` is set. See "Running against a real UmbraDB" below |
-| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none |
+| `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the EVM wallet card, and its chain routes (`GET /contracts/deploy`, `GET /contracts/states`, `GET /chain/blocks`, with their query) for the page's chain reads. This or `PAGE_HOST_TEE_*` is required. See "Running against a real UmbraDB" below |
+| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both, or neither, stops the host): see "UmbraDB in a TEE" below. All or none |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name but `PAGE_HOST_PUBLIC_ORIGIN`'s
 (see docs/deployment.md for hosting the page behind nginx). The relay's
@@ -206,6 +208,15 @@ checked against that revision's sources; no real UmbraDB has answered this page 
 | Bind the session to the wallet's address | `POST /evm-rpc/bind` | by the page |
 | List the session's tokens | `POST /evm-rpc/tokens` | by the page |
 | The wallet's JSON-RPC | `POST /evm-rpc/rpc/<session token>` | by MetaMask itself, never through the host |
+| Whether a contract exists, and its deploy height | `GET /contracts/deploy?address=` | by the page, before Restore and Register for use sign anything |
+| The heights at which the Passport account's state changed | `GET /contracts/states?address=&since=` | by the page, when it reads the account's coins |
+| Each of those blocks' coin outputs and spends | `GET /chain/blocks?from=&to=&include=zswap` | likewise |
+
+The chain reads carry no key. The page keeps what it read of the account's coins in the browser and asks only for
+blocks newer than the last read. UmbraDB answers `contract-not-found` (404) for an address it knows no deploy of, and
+reads finalized blocks only, a few blocks behind the tip: a coin from the last few blocks shows as waiting for its
+index until a later read. These three routes were checked against UmbraDB 0.10.0 on Preprod, and the commitments,
+Merkle indexes and nullifiers it gives against the ledger's own decoding of the same transactions.
 
 The holdings read is the area's root: `/holdings/` (with a trailing slash) and `/holdings/holdings` answer 404, on
 UmbraDB and on the host. An UmbraDB from before the routes were named by area serves `/holdings-rest-api/v1/…` and
@@ -232,8 +243,8 @@ holds has not been tried.
 
 With `PAGE_HOST_TEE_*` set, UmbraDB runs in a Veritee confidential VM (AMD SEV-SNP), and the page checks it before
 sending it a key. It uses `@veritee-io/attestation-verifier` and runs these phases when Verify UmbraDB is pressed
-(step 1 of the EVM wallet card), and again whenever the verified session has run out by the time another UmbraDB call
-is made. Each phase shows in the step's note, and the EVM wallet card then lists what the verification established.
+(step 1 of the EVM wallet card), when the page first reads the chain from UmbraDB, and again whenever the verified
+session has run out by the time another UmbraDB call is made. Each phase shows in the step's note, and the EVM wallet card then lists what the verification established.
 Nothing of the user's is sent during verification: the keys go only in step 2, after the user has seen it.
 
 1. **Evidence.** The page fetches the SNP report and the attestation, with a new nonce, and the enclave's key.
@@ -252,7 +263,10 @@ Nothing of the user's is sent during verification: the keys go only in step 2, a
 
 UmbraDB's session routes then go over that channel, encrypted to the enclave: `sessions/open`, `holdings`,
 `sessions/close`, `bind` and `tokens`. On the TEE deployment, `sessions/open` exists only there. MetaMask still
-calls the RPC URL that `bind` gives, on UmbraDB's public site.
+calls the RPC URL that `bind` gives, on UmbraDB's public site. The page's chain reads (`/contracts/deploy`,
+`/contracts/states`, `/chain/blocks`) go over the same channel, so the deployment's proxy allowlist must admit them.
+A verification a chain read made sends no key and does not count as step 1: step 2 stays disabled until the user has
+pressed Verify UmbraDB.
 
 If any phase fails, the step fails, and the page never falls back to an unattested UmbraDB. A registration id the
 Warden doesn't know fails at phase 4 with `unknown dapp_id`. The verified session is kept until the library's TTL
@@ -273,7 +287,7 @@ were:
 | `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preprod.umbradb-tee.zkdojo.com` | `https://attestation.preview.umbradb-tee.zkdojo.com` |
 | `PAGE_HOST_TEE_WARDEN_URL` | `https://staging.warden.wastedp.io` | `https://staging.warden.wastedp.io` |
 | `PAGE_HOST_TEE_APPLICATION_ID` | `dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` |
-| `PAGE_HOST_TEE_REGISTRATION_ID` | `1e1db044da4f890b14d6bd916ea836d416f8053746e38ab3fd1ececa2dc99378` | `26e70fd455b67cafea4222f177a07a5820fe3ec3c002905f6e360d4e96cb35c4` |
+| `PAGE_HOST_TEE_REGISTRATION_ID` | `f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39` | `26e70fd455b67cafea4222f177a07a5820fe3ec3c002905f6e360d4e96cb35c4` |
 
 ## Settings
 

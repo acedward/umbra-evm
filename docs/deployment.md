@@ -29,11 +29,15 @@
   `NETWORK_ID`.
 - The page sends the relay no token, so the relay it uses must run without `RELAY_TOKEN`. On a test network its DUST
   regenerates, so it pays the fee for anyone who reaches it.
-- UmbraDB is optional. The page host either forwards UmbraDB's holdings and wallet routes to `PAGE_HOST_UMBRADB_URL`,
-  which nothing attests, or relays to an UmbraDB in a Veritee TEE named by `PAGE_HOST_TEE_*`, whose attestation the
-  page verifies before it sends a key; the stack sets these from `UMBRADB_URL` or `UMBRADB_TEE_*`. UmbraDB reads the
-  chain itself: the page sends it viewing keys, never amounts. MetaMask calls UmbraDB's RPC URL directly, so UmbraDB's
-  public address must be one the browser reaches. With neither set, the page shows no EVM wallet card.
+- UmbraDB is required: the page host does not start without one. It either forwards UmbraDB's holdings, wallet and
+  chain routes to `PAGE_HOST_UMBRADB_URL`, which nothing attests, or relays to an UmbraDB in a Veritee TEE named by
+  `PAGE_HOST_TEE_*`, whose attestation the page verifies before it sends a key; the stack sets these from
+  `UMBRADB_URL` or `UMBRADB_TEE_*`. UmbraDB reads the chain itself: the page sends it viewing keys, never amounts.
+  MetaMask calls UmbraDB's RPC URL directly, so UmbraDB's public address must be one the browser reaches.
+- The page's own chain reads go to UmbraDB as well: whether a contract exists and where it was deployed
+  (`/contracts/deploy`), and the coins the Passport account holds, with their Merkle indexes and whether they are
+  spent (`/contracts/states`, `/chain/blocks`). Blockfrost serves only midnight-js's contract-state reads and
+  subscriptions. An UmbraDB in a TEE must admit those three routes in its proxy allowlist (`proxy_allowed_paths`).
 - `docs/runbook.md` runs every hosted service on one machine on 127.0.0.1, with no reverse proxy: the browser on the
   same machine (layout a) or through `ssh -L` forwards (layout b).
 
@@ -85,7 +89,7 @@ The files below are indented here only because they sit in a numbered list: writ
    PAGE_HOST_TEE_ATTESTATION_URL=https://attestation.preprod.umbradb-tee.zkdojo.com
    PAGE_HOST_TEE_WARDEN_URL=https://staging.warden.wastedp.io
    PAGE_HOST_TEE_APPLICATION_ID=dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6
-   PAGE_HOST_TEE_REGISTRATION_ID=1e1db044da4f890b14d6bd916ea836d416f8053746e38ab3fd1ececa2dc99378
+   PAGE_HOST_TEE_REGISTRATION_ID=f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39
    ```
 
    A new TEE deployment has a new registration id: change it here and restart.

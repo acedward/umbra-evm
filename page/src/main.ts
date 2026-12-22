@@ -31,7 +31,7 @@ import {
   type SiteSettings,
 } from './settings.ts';
 import { $, actionButton, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type Step, type TokenRow } from './ui.ts';
-import { compare, hex0x, readCredential, UmbraError, useUmbraTransport, type CheckRow, type Credential, type CredentialRead, type PageAmounts } from './umbradb-check.ts';
+import { compare, hex0x, hostTransport, readCredential, UmbraError, useUmbraTransport, type CheckRow, type Credential, type CredentialRead, type PageAmounts } from './umbradb-check.ts';
 import { AttestedUmbra, attestedIdentity, phaseText, reportText } from './umbradb-tee.ts';
 import { addUmbraNetwork, hostUmbradb, maskedRpcUrl, switchToUmbra, UmbraWallet, watchUmbraTokens, type HostUmbra } from './umbradb-wallet.ts';
 
@@ -60,8 +60,15 @@ const umbraUpstreamRead: Promise<HostUmbra | null> = hostUmbradb().then((u) => {
   if (u?.tee) {
     attested = new AttestedUmbra(u.tee);
     useUmbraTransport(attested.transport, 'attested');
+  } else {
+    useUmbraTransport(hostTransport);
   }
   return u;
+});
+// The page's chain reads go to UmbraDB too: a call made before the host has said which UmbraDB it reaches waits for it.
+useUmbraTransport(async (req) => {
+  await umbraUpstreamRead;
+  return (attested?.transport ?? hostTransport)(req);
 });
 
 /** How the page reaches UmbraDB, for a step's note. */
@@ -1037,16 +1044,20 @@ $('fOther').addEventListener('submit', (e) => {
 const VERIFY_FIRST = 'Verify UmbraDB first (step 1): the page sends it no key before you have seen what it runs.';
 const SHARE_FIRST = 'Share your viewing keys first (step 2): UmbraDB has no session for your accounts as they are now.';
 
-/** With an UmbraDB that is not attested: the user pressed Verify and was shown that nothing proves what it runs. */
+/**
+ * The user pressed Verify and saw its outcome: the attestation verified, or that nothing proves what this UmbraDB
+ * runs. The page's chain reads go over the attested channel too and may verify it before then; that sends no key and
+ * does not count as step 1.
+ */
 let umbraSeen = false;
 
-/** Whether step 1 is done: the attested UmbraDB verified (a verified session is held), or the user saw it is not attested. */
-const umbraChecked = (): boolean => (attested ? attested.report !== undefined : umbraSeen);
+/** Whether step 1 is done: the user verified the attested UmbraDB (and a verified session is held), or saw it is not attested. */
+const umbraChecked = (): boolean => umbraSeen && (!attested || attested.report !== undefined);
 
 /** Step 1's fields: what the verification established, each value with what it means. */
 function drawIdentity(): void {
   const fields = $('verifyFields');
-  const report = attested?.report;
+  const report = umbraChecked() ? attested?.report : undefined;
   fields.hidden = !report;
   if (!attested || !report) return;
   fields.replaceChildren(...attestedIdentity(report, attested.settings).flatMap((line) => {
@@ -1065,7 +1076,7 @@ async function drawEvm(): Promise<void> {
   const upstream = await umbraUpstreamRead;
   if (!upstream || !session) return;
   const checked = umbraChecked();
-  const report = attested?.report;
+  const report = checked ? attested?.report : undefined;
   $('evmVerify').dataset.done = String(checked);
   $('verifyText').textContent = attested
     ? report
@@ -1129,11 +1140,13 @@ $('bVerify').onclick = () => run(async (ctx) => {
   const op = startOp('Verify UmbraDB', [{ title: 'Verify UmbraDB\'s TEE attestation', note: 'nothing of yours is sent' }]);
   ctx.current = op;
   // A fresh verification each time, so its checks run in front of whoever is watching.
+  umbraSeen = false;
   await attested.close();
   await drawEvm();
   const verified = await verifyUmbra(op, 0);
   op.note(0, verified ?? '');
   op.done(0, 'verified');
+  umbraSeen = true;
   await drawEvm();
   op.finish('UmbraDB verified: see what it runs in step 1. Show the steps');
 }, 'evmErr');

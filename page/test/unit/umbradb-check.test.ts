@@ -72,9 +72,11 @@ const NOT_FOUND = reply(404, { error: { code: 'not-found', message: 'no module A
 /** A transport that records each call and answers with `routes`; any other path gets UmbraDB's 404. */
 function recording(routes: Record<string, UmbraReply>) {
   const calls: { path: string; body: unknown }[] = [];
-  useUmbraTransport(async (path, body) => {
-    calls.push({ path, body: JSON.parse(body) });
-    return routes[path] ?? NOT_FOUND;
+  useUmbraTransport(async (req) => {
+    assert.equal(req.method, 'POST');
+    if (req.method !== 'POST') return NOT_FOUND;
+    calls.push({ path: req.path, body: JSON.parse(req.body) });
+    return routes[req.path] ?? NOT_FOUND;
   });
   return calls;
 }

@@ -1,204 +1,105 @@
-// The page's chain reads: the indexer through the page's host (`/indexer`, `/indexer/ws`; the host adds the key), and
-// the Zswap arithmetic the page needs to spend a coin the account holds:
-//
-// - a coin's Merkle index: the position of its commitment among the outputs of the transaction that created it,
-//   plus that transaction's `zswapStartIndex`. The ledger inserts a transaction's commitments in this order: the
-//   guaranteed offer, then the fallible offers by ascending segment; in each offer its outputs, then its transients.
-// - whether a coin is spent: a contract-owned coin's nullifier depends on the coin and the contract address only (not
-//   on its Merkle index), so the page computes it and looks for it among the inputs of the account's transactions.
+// The page's chain reads. midnight-js reads contract state from the indexer through the page's host (`/indexer`,
+// `/indexer/ws`; the host adds the key). The page's own reads go to UmbraDB, through the transport in use (the host's
+// forward, or the attested TEE channel): whether a contract exists and where it was deployed, and the Zswap coins a
+// contract holds. A coin the account holds is spent through its Merkle index; whether it is already spent is told by
+// its nullifier. A contract-owned coin's commitment and nullifier depend on the coin and the contract address only, so
+// the page computes both and looks them up among the outputs and inputs UmbraDB lists for the contract's blocks.
 
 import * as ledger from '@midnightntwrk/ledger-v9';
-import { logged } from './log.ts';
+import { hex0x, umbraGet, UmbraError } from './umbradb-check.ts';
 
 export const indexerHttpUrl = (): string => `${location.origin}/indexer`;
 export const indexerWsUrl = (): string => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/indexer/ws`;
 
-/** One GraphQL query through the host, logged. */
-export async function graphql<T>(what: string, query: string, variables: Record<string, unknown>): Promise<T> {
-  return logged('chain', `indexer · ${what}`, variables, async () => {
-    const res = await fetch(indexerHttpUrl(), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query, variables }),
-    });
-    if (!res.ok) throw new Error(`indexer: HTTP ${res.status}`);
-    const body = (await res.json()) as { data?: T; errors?: { message?: string }[] };
-    if (body.errors?.length) throw new Error(`indexer: ${body.errors.map((e) => e.message ?? '?').join('; ')}`);
-    if (body.data === undefined) throw new Error('indexer: no data');
-    return body.data;
-  });
-}
-
-export interface ChainTransaction {
-  hash: string;
+export interface ContractDeploy {
   height: number;
-  status: string;
-  zswapStartIndex: number;
-  zswapEndIndex: number;
-  /** The serialized transaction, hex. */
-  raw: string;
-}
-
-/** A transaction by hash, with its serialized bytes and its window in the Zswap commitment tree. */
-export async function transactionByHash(hash: string): Promise<ChainTransaction> {
-  const data = await graphql<{ transactions: Record<string, unknown>[] }>(
-    'transaction',
-    `query($offset: TransactionOffset!) { transactions(offset: $offset) {
-      hash raw block { height }
-      ... on RegularTransaction { zswapStartIndex zswapEndIndex transactionResult { status } }
-    } }`,
-    { offset: { hash: hash.replace(/^0x/, '') } },
-  );
-  const t = data.transactions[0];
-  if (t === undefined) throw new Error(`the indexer has no transaction ${hash.slice(0, 16)}…`);
-  if (typeof t.zswapStartIndex !== 'number' || typeof t.zswapEndIndex !== 'number') {
-    throw new Error(`transaction ${hash.slice(0, 16)}… is not a regular transaction`);
-  }
-  return {
-    hash: String(t.hash),
-    height: Number((t.block as { height?: unknown } | undefined)?.height ?? 0),
-    status: String((t.transactionResult as { status?: unknown } | undefined)?.status ?? ''),
-    zswapStartIndex: t.zswapStartIndex,
-    zswapEndIndex: t.zswapEndIndex,
-    raw: String(t.raw),
-  };
-}
-
-/** The chain tip's height. */
-export async function tipHeight(): Promise<number> {
-  const data = await graphql<{ block: { height: number } | null }>('latest block', 'query { block { height } }', {});
-  return Number(data.block?.height ?? 0);
-}
-
-export interface ContractAction {
-  kind: 'ContractDeploy' | 'ContractCall' | 'ContractUpdate';
-  entryPoint?: string;
   txHash: string;
-  identifiers: string[];
-  height: number;
-}
-
-const TX_FIELDS = 'transaction { hash block { height } ... on RegularTransaction { identifiers } }';
-const ACTION_FIELDS = `__typename
-  ... on ContractDeploy { ${TX_FIELDS} }
-  ... on ContractCall { entryPoint ${TX_FIELDS} }
-  ... on ContractUpdate { ${TX_FIELDS} }`;
-
-function toAction(a: Record<string, unknown>): ContractAction {
-  const t = (a.transaction ?? {}) as { hash?: unknown; block?: { height?: unknown }; identifiers?: unknown[] };
-  return {
-    kind: a.__typename as ContractAction['kind'],
-    entryPoint: typeof a.entryPoint === 'string' ? a.entryPoint : undefined,
-    txHash: String(t.hash ?? ''),
-    identifiers: (t.identifiers ?? []).map(String),
-    height: Number(t.block?.height ?? 0),
-  };
-}
-
-/** The contract's latest action, or null when the indexer knows no contract at the address. */
-export async function latestContractAction(address: string): Promise<ContractAction | null> {
-  const data = await graphql<{ contractAction: Record<string, unknown> | null }>(
-    'latest contract action',
-    `query($address: HexEncoded!) { contractAction(address: $address) { ${ACTION_FIELDS} } }`,
-    { address },
-  );
-  return data.contractAction ? toAction(data.contractAction) : null;
 }
 
 /**
- * Every action of the contract from `fromHeight` (its deployment's block, when known) to its latest one: the
- * `contractActions` subscription replays them in order from the first block, and the actions below `fromHeight` are
- * dropped; it is closed once the latest action has arrived. A
- * subscription that sends nothing for `idleMs` is closed and opened again, up to `attempts` times in all: a public
- * indexer's subscription can stay silent while a new one replays the same actions in seconds.
+ * Where the contract at `address` was deployed, or null when UmbraDB knows no deploy of it. UmbraDB reads finalized
+ * blocks only: a contract deployed in the last few blocks is not known yet.
  */
-export async function contractActions(address: string, fromHeight = 0, idleMs = 20_000, attempts = 3): Promise<ContractAction[]> {
-  const frontier = await latestContractAction(address);
-  if (!frontier) return [];
-  return logged('chain', 'indexer · contract actions (subscription)', { address, fromHeight }, async () => {
-    let silent: SilentReplay | undefined;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      try {
-        return await replayActions(address, fromHeight, frontier.txHash, idleMs);
-      } catch (e) {
-        if (!(e instanceof SilentReplay)) throw e;
-        silent = e;
-      }
-    }
-    throw new Error(`the indexer's action replay stopped sending, ${attempts} times (${silent!.received} actions before the last stop)`);
-  }, (v) => [`${v.length} actions`]);
-}
-
-class SilentReplay extends Error {
-  readonly received: number;
-  constructor(received: number) {
-    super('the action replay sent nothing for a while');
-    this.received = received;
+export async function contractDeploy(address: string): Promise<ContractDeploy | null> {
+  try {
+    const r = await umbraGet<{ deploy: { height: string; txHash: string } }>('/contracts/deploy', { address: hex0x(address) });
+    return { height: Number(r.deploy.height), txHash: r.deploy.txHash };
+  } catch (e) {
+    if (e instanceof UmbraError && e.code === 'contract-not-found') return null;
+    throw e;
   }
 }
 
-/** One `contractActions` subscription, until the action of `frontierTx` is in; `SilentReplay` after `idleMs` of silence. */
-function replayActions(address: string, fromHeight: number, frontierTx: string, idleMs: number): Promise<ContractAction[]> {
-  return new Promise<ContractAction[]>((resolve, reject) => {
-    const actions: ContractAction[] = [];
-    const ws = new WebSocket(indexerWsUrl(), 'graphql-transport-ws');
-    let settled = false;
-    let drain: ReturnType<typeof setTimeout> | undefined;
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(idle);
-      if (drain) clearTimeout(drain);
-      try {
-        ws.close();
-      } catch {
-        // Already closed.
+/** What the page has read of one contract's Zswap coins, kept between reads so that each read asks only for newer blocks. */
+export interface ZswapScan {
+  /** The last height read: newer blocks are asked for from the height after it. */
+  height: number;
+  /** The contract's coin outputs: commitment (hex, no prefix) to its Merkle index and the transaction that made it. */
+  outputs: Record<string, { mtIndex: string; txHash?: string }>;
+  /** The nullifiers (hex, no prefix) of the contract's spent coins. */
+  nullifiers: string[];
+}
+
+/** A scan with nothing read yet, from the block of the contract's deployment. */
+export const emptyScan = (deployHeight: number): ZswapScan => ({ height: Math.max(0, deployHeight - 1), outputs: {}, nullifiers: [] });
+
+const STATES_PAGE = '1000';
+
+interface ZswapBlock {
+  height: string;
+  transactions: { hash: string; txIndex: number }[] | null;
+  zswap?: {
+    outputs: { txIndex: number; commitment: string; treeIndex: string; contract: string | null }[];
+    inputs: { txIndex: number; nullifier: string; contract: string | null }[];
+  };
+}
+
+/**
+ * `prior` brought up to UmbraDB's committed height. Every call of the contract records its state, so the heights at
+ * which UmbraDB recorded one (`/contracts/states`) are the blocks that can move its coins; each of those blocks'
+ * Zswap outputs and inputs owned by the contract are kept. Only blocks above `prior.height` are read.
+ */
+export async function scanContractZswap(address: string, prior: ZswapScan): Promise<ZswapScan> {
+  const contract = hex0x(address);
+  const heights = new Set<string>();
+  let read: number | undefined;
+  let cursor: string | null = null;
+  do {
+    const query: Record<string, string> = cursor === null
+      ? { address: contract, since: String(prior.height), limit: STATES_PAGE }
+      : { address: contract, cursor, limit: STATES_PAGE };
+    const page: { height: string; states: { height: string }[]; nextCursor: string | null } = await umbraGet('/contracts/states', query);
+    // The first page's committed height: the rows up to it are all read once the pages are. A row above it, from a
+    // later page, is read again next time, which keeps the same coins.
+    read ??= Number(page.height);
+    for (const s of page.states) heights.add(s.height);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+
+  const outputs = { ...prior.outputs };
+  const nullifiers = new Set(prior.nullifiers);
+  for (const h of [...heights].sort((a, b) => Number(a) - Number(b))) {
+    for (const block of await zswapBlocks(h)) {
+      const txHash = new Map((block.transactions ?? []).map((t) => [t.txIndex, t.hash]));
+      for (const o of block.zswap?.outputs ?? []) {
+        if (o.contract === contract) outputs[o.commitment.replace(/^0x/, '')] = { mtIndex: o.treeIndex, txHash: txHash.get(o.txIndex)?.replace(/^0x/, '') };
       }
-      if (error) reject(error);
-      else resolve(actions);
-    };
-    const watch = () => {
-      clearTimeout(idle);
-      idle = setTimeout(() => finish(new SilentReplay(actions.length)), idleMs);
-    };
-    watch();
-    ws.addEventListener('error', () => finish(new Error('indexer subscription: connection error')));
-    ws.addEventListener('close', (e) => {
-      if (!drain) finish(new Error(`indexer subscription closed (${e.code}) before the latest action arrived`));
-    });
-    ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'connection_init' })));
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(String(ev.data)) as { type: string; payload?: { data?: { contractActions: Record<string, unknown> }; errors?: unknown[] } };
-      if (msg.type === 'connection_ack') {
-        watch();
-        ws.send(JSON.stringify({
-          id: '1',
-          type: 'subscribe',
-          payload: {
-            query: `subscription($address: HexEncoded!, $height: Int!) { contractActions(address: $address, offset: { height: $height }) { ${ACTION_FIELDS} } }`,
-            // Replayed from the first block: Blockfrost's Preprod indexer sends nothing for a later height offset.
-            variables: { address, height: 0 },
-          },
-        }));
-      } else if (msg.type === 'next') {
-        if (msg.payload?.errors?.length) return finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload.errors)}`));
-        if (!drain) watch();
-        const a = toAction(msg.payload!.data!.contractActions);
-        if (a.height >= fromHeight) actions.push(a);
-        // The stream stays open for new actions; stop once the latest one is in, after a short wait for actions of
-        // the same transaction.
-        if (a.txHash === frontierTx && !drain) {
-          clearTimeout(idle);
-          drain = setTimeout(() => finish(), 500);
-        }
-      } else if (msg.type === 'error') {
-        finish(new Error(`indexer subscription: ${JSON.stringify(msg.payload)}`));
-      } else if (msg.type === 'complete') {
-        finish();
-      }
-    });
-  });
+      for (const i of block.zswap?.inputs ?? []) if (i.contract === contract) nullifiers.add(i.nullifier.replace(/^0x/, ''));
+    }
+  }
+  return { height: Math.max(prior.height, read ?? prior.height), outputs, nullifiers: [...nullifiers] };
+}
+
+/** The block at `height` with its Zswap outputs and inputs (UmbraDB may split an answer: each part is asked for). */
+async function zswapBlocks(height: string): Promise<ZswapBlock[]> {
+  const blocks: ZswapBlock[] = [];
+  let from: string | null = height;
+  while (from !== null && BigInt(from) <= BigInt(height)) {
+    const r: { blocks: ZswapBlock[]; next: string | null } = await umbraGet('/chain/blocks', { from, to: height, include: 'zswap' });
+    blocks.push(...r.blocks);
+    from = r.next;
+  }
+  return blocks;
 }
 
 // ── Zswap arithmetic (no network) ──────────────────────────────────────────
@@ -232,51 +133,4 @@ export function contractCoinNullifier(coin: CoinData, address: string): string {
   let [state] = new ledger.ZswapChainState().tryApply(ledger.ZswapOffer.fromOutput(output, info.type, info.value));
   state = state.postBlockUpdate(new Date(), 3600n);
   return ledger.ZswapInput.newContractOwned({ ...info, mt_index: 0n }, 0, address, state).nullifier;
-}
-
-function decodeTransaction(rawHex: string) {
-  const raw = rawHex.replace(/^0x/, '');
-  const bytes = new Uint8Array(raw.length / 2);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(raw.slice(2 * i, 2 * i + 2), 16);
-  return ledger.Transaction.deserialize('signature', 'proof', 'binding', bytes);
-}
-
-function offersInOrder(tx: ReturnType<typeof decodeTransaction>) {
-  const offers = [];
-  if (tx.guaranteedOffer) offers.push(tx.guaranteedOffer);
-  if (tx.fallibleOffer) for (const segment of [...tx.fallibleOffer.keys()].sort((a, b) => a - b)) offers.push(tx.fallibleOffer.get(segment)!);
-  return offers;
-}
-
-/** The commitments a transaction inserts into the Zswap tree, in the order the ledger inserts them. */
-export function commitmentsInOrder(rawHex: string): string[] {
-  const out: string[] = [];
-  for (const offer of offersInOrder(decodeTransaction(rawHex))) {
-    for (const o of offer.outputs) out.push(o.commitment);
-    for (const t of offer.transients) out.push(t.commitment);
-  }
-  return out;
-}
-
-/** The nullifiers a transaction records (its inputs' and its transients'). */
-export function nullifiersOf(rawHex: string): string[] {
-  const out: string[] = [];
-  for (const offer of offersInOrder(decodeTransaction(rawHex))) {
-    for (const i of offer.inputs) out.push(i.nullifier);
-    for (const t of offer.transients) out.push(t.nullifier);
-  }
-  return out;
-}
-
-/**
- * The Merkle index of the commitment `commitment` created by `tx`, or undefined when `tx` does not create it. Refuses
- * a transaction whose commitment count does not fill its tree window (the order above would not hold).
- */
-export function merkleIndexIn(tx: ChainTransaction, commitment: string): bigint | undefined {
-  const all = commitmentsInOrder(tx.raw);
-  if (all.length !== tx.zswapEndIndex - tx.zswapStartIndex) {
-    throw new Error(`transaction ${tx.hash.slice(0, 16)}…: ${all.length} commitments for a tree window of ${tx.zswapEndIndex - tx.zswapStartIndex}`);
-  }
-  const at = all.indexOf(commitment);
-  return at < 0 ? undefined : BigInt(tx.zswapStartIndex + at);
 }

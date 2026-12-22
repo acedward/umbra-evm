@@ -288,15 +288,11 @@ export class AttestedUmbra {
   }
 
   /** Sends one UmbraDB call over the attested channel. */
-  readonly transport: UmbraTransport = async (path: string, body: string): Promise<UmbraReply> => {
+  readonly transport: UmbraTransport = async (req): Promise<UmbraReply> => {
     const session = await this.#established();
-    const r = await session.request({
-      method: 'POST',
-      path,
-      body: new TextEncoder().encode(body),
-      headers: { 'content-type': 'application/json' },
-      timeoutMs: REQUEST_TIMEOUT_MS,
-    });
+    const r = await session.request(req.method === 'POST'
+      ? { method: 'POST', path: req.path, body: new TextEncoder().encode(req.body), headers: { 'content-type': 'application/json' }, timeoutMs: REQUEST_TIMEOUT_MS }
+      : { method: 'GET', path: req.path, query: req.query, timeoutMs: REQUEST_TIMEOUT_MS });
     return { status: r.status, text: new TextDecoder().decode(r.body) };
   };
 
