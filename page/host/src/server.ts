@@ -27,7 +27,8 @@
 //                                       PAGE_HOST_RELAY, PAGE_HOST_NETWORK): a JSON object of those set, `{}` for none
 //
 // The indexer and UmbraDB routes answer only same-origin browser requests (an Origin header, when present, must be the host's
-// own), so another site cannot use the host's key; the Host header must name the host (no DNS rebinding).
+// own), so another site cannot use the host's key; the Host header must name the host (no DNS rebinding). Behind a TLS
+// reverse proxy, PAGE_HOST_PUBLIC_ORIGIN names the public origin: its Host and Origin are the host's own too.
 
 import { createReadStream, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -120,19 +121,24 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     return `http://${a}:${port()}`;
   }
 
-  /** The Host header names this host, by its address or as localhost. */
+  /** The Host header names this host: by its address, as localhost, or as its public name behind the proxy. */
   function hostAllowed(req: IncomingMessage): boolean {
     const host = req.headers.host;
     if (!host) return false;
     const p = port();
     const a = config.address.includes(':') ? `[${config.address}]` : config.address;
-    return host === `${a}:${p}` || host === `localhost:${p}`;
+    return host === `${a}:${p}` || host === `localhost:${p}` || host === config.publicOrigin?.host;
   }
 
-  /** No Origin header (not a browser page), or the host's own origin. */
+  /**
+   * No Origin header (not a browser page), or the host's own origin: `http://` with its loopback Host, or the public
+   * origin with the public Host.
+   */
   function originAllowed(req: IncomingMessage): boolean {
     const o = req.headers.origin;
-    return o === undefined || o === `http://${req.headers.host}`;
+    if (o === undefined) return true;
+    if (config.publicOrigin && req.headers.host === config.publicOrigin.host) return o === config.publicOrigin.origin;
+    return o === `http://${req.headers.host}`;
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {

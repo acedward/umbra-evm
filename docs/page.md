@@ -60,6 +60,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_DIST` | `page/dist` | The built page |
 | `PAGE_HOST_PORT` | `8080` | The port |
 | `PAGE_HOST_ADDRESS` | `127.0.0.1` | A loopback address (127.x.x.x or ::1) |
+| `PAGE_HOST_PUBLIC_ORIGIN` | none | The https origin a reverse proxy serves the page at, for example `https://evm-demo.umbradb.com`. The host then also answers that `Host`, and on it takes only that `Origin`. http only for a loopback name |
 | `PAGE_HOST_INDEXER_HTTP` | `https://midnight-preprod.blockfrost.io/api/v0` | The upstream GraphQL URL, with no key |
 | `PAGE_HOST_INDEXER_WS` | the GraphQL URL as `ws(s)` plus `/ws` | The upstream subscription URL, with no key |
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |
@@ -67,9 +68,10 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_PROOF_SERVER`, `PAGE_HOST_RELAY` | none | The site's proof server and relay (http or https URLs), which the page uses unless the user changes them in its Settings card. Read from the environment only |
 | `PAGE_HOST_NETWORK` | none | The site's Midnight network (1 to 32 lower-case letters, digits or `-`), likewise; the page's default is `preprod` |
 | `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the EVM wallet card. Without it those routes answer 404, and the page shows no EVM wallet card unless `PAGE_HOST_TEE_*` is set. See "Running against a real UmbraDB" below |
-| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none | none |
+| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both stops the host): see "UmbraDB in a TEE" below. All or none |
 
-Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name. The relay's
+Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name but `PAGE_HOST_PUBLIC_ORIGIN`'s
+(see docs/deployment.md for hosting the page behind nginx). The relay's
 `RELAY_CORS_ORIGINS` must list the origin you open. The indexer routes
 answer only the page's own origin, so another web site cannot use the host's project id. `GET /host/status` returns the
 host's request counts. `GET /host/config` returns the page settings that are set (`proofServer`, `relayUrl`,

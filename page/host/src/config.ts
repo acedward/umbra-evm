@@ -19,6 +19,11 @@ export class ConfigError extends Error {
 export interface HostConfig {
   /** A loopback address: 127.0.0.0/8 or ::1. */
   address: string;
+  /**
+   * The public origin a TLS reverse proxy serves the page at (`https://<name>`), whose `Host` and `Origin` the host
+   * accepts besides its own loopback ones; unset when the page is reached on loopback only.
+   */
+  publicOrigin: URL | undefined;
   /** 0 picks a free port. */
   port: number;
   /** The built page (Vite's `dist/`). */
@@ -177,9 +182,30 @@ function loadTee(env: Env): TeeConfig | undefined {
   return tee as unknown as TeeConfig;
 }
 
+/** PAGE_HOST_PUBLIC_ORIGIN: an https origin (http only on loopback, for a local test), with no path, query or credentials. */
+function loadPublicOrigin(env: Env): URL | undefined {
+  const text = env.PAGE_HOST_PUBLIC_ORIGIN?.trim().replace(/\/+$/, '');
+  if (!text) return undefined;
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    throw new ConfigError('PAGE_HOST_PUBLIC_ORIGIN is not a URL');
+  }
+  const local = isLoopback(u.hostname) || u.hostname === 'localhost';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) {
+    throw new ConfigError('PAGE_HOST_PUBLIC_ORIGIN must be an https origin (http only on loopback, for a local test)');
+  }
+  if (u.pathname !== '/' || u.search || u.hash || u.username || u.password) {
+    throw new ConfigError('PAGE_HOST_PUBLIC_ORIGIN must be an origin alone, as https://<name>, with no path, query or credentials');
+  }
+  return u;
+}
+
 export function loadConfig(env: Env = process.env): HostConfig {
   const address = env.PAGE_HOST_ADDRESS?.trim() || '127.0.0.1';
   if (!isLoopback(address)) throw new ConfigError('PAGE_HOST_ADDRESS must be a loopback address (127.x.x.x or ::1)');
+  const publicOrigin = loadPublicOrigin(env);
 
   const portText = env.PAGE_HOST_PORT?.trim() || '8080';
   if (!/^\d+$/.test(portText) || Number(portText) > 65535) throw new ConfigError('PAGE_HOST_PORT must be a port number');
@@ -222,6 +248,7 @@ export function loadConfig(env: Env = process.env): HostConfig {
 
   return {
     address,
+    publicOrigin,
     port: Number(portText),
     distDir: resolve(env.PAGE_HOST_DIST?.trim() || join(PAGE_DIR, 'dist')),
     circuitDir,

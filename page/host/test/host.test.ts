@@ -388,6 +388,55 @@ async function withHost(env: Record<string, string>, work: (origin: string) => P
   }
 }
 
+/** One request to `origin` with any headers (fetch cannot set Host): its status. */
+function statusOf(origin: string, path: string, method: string, headers: Record<string, string>, body = ''): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(`${origin}${path}`, { method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('behind a proxy: the public origin\'s Host and Origin are the host\'s own; another name or origin is still refused', async () => {
+  const env = { PAGE_HOST_INDEXER_HTTP: `http://127.0.0.1:${upstreamPort}/api/v0`, PAGE_HOST_PUBLIC_ORIGIN: 'https://evm-demo.example/' };
+  await withHost(env, async (origin) => {
+    const json = { 'content-type': 'application/json' };
+    const pub = { host: 'evm-demo.example' };
+    const n = seenHttp.length;
+    assert.equal(await statusOf(origin, '/', 'GET', pub), 200, 'the page, by its public name');
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin: 'https://evm-demo.example' }, '{}'), 200);
+    assert.equal(seenHttp.length, n + 1, 'the indexer request reached the upstream');
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin: 'http://evm-demo.example' }, '{}'), 403, 'not over http');
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin: 'https://evil.example' }, '{}'), 403);
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin }, '{}'), 403, 'the loopback origin with the public Host');
+    assert.equal(await statusOf(origin, '/', 'GET', { host: 'evil.example' }), 421);
+    assert.equal(await statusOf(origin, '/', 'GET', { host: 'evm-demo.example:8443' }), 421, 'another port is another host');
+    // The loopback name still works, with its own origin.
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, origin }, '{}'), 200);
+    assert.equal(seenHttp.length, n + 2, 'only the accepted requests reached the upstream');
+  });
+});
+
+test('PAGE_HOST_PUBLIC_ORIGIN: an https origin alone (http only on loopback)', () => {
+  const load = (v: string) => loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PUBLIC_ORIGIN: v }).publicOrigin?.origin;
+  assert.equal(load('https://evm-demo.umbradb.com'), 'https://evm-demo.umbradb.com');
+  assert.equal(load('https://evm-demo.umbradb.com/'), 'https://evm-demo.umbradb.com');
+  assert.equal(load('http://localhost:18480'), 'http://localhost:18480');
+  assert.equal(loadConfig({ PASSPORT_DIR: passport }).publicOrigin, undefined);
+  for (const [bad, message] of [
+    ['evm-demo.umbradb.com', /is not a URL/],
+    ['http://evm-demo.umbradb.com', /must be an https origin/],
+    ['https://evm-demo.umbradb.com/app', /an origin alone/],
+    ['https://user:pw@evm-demo.umbradb.com', /an origin alone/],
+    ['https://evm-demo.umbradb.com/?x=1', /an origin alone/],
+  ] as const) {
+    assert.throws(() => load(bad), (e: Error) => e instanceof ConfigError && message.test(e.message), bad);
+  }
+});
+
 const PAGE_SETTINGS = {
   PAGE_HOST_PROOF_SERVER: 'http://127.0.0.1:21001',
   PAGE_HOST_RELAY: 'http://127.0.0.1:21002/',
