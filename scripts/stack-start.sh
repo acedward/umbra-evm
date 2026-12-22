@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Starts everything the page needs, on 127.0.0.1 only:
-#   - your proof server and the relay's proof server (Docker, restart policy "no"),
-#   - the relay and the page's host (Node, in the background).
-# Then it waits until each answers and the relay's wallet is synced. The page's host gives the page the stack's proof
-# server, relay and network as the site's settings, so the page needs nothing entered.
+# Starts what the page needs on this computer, on 127.0.0.1 only:
+#   - your proof server (Docker, restart policy "no"),
+#   - the page's host (Node, in the background).
+# The relay is not started here: RELAY_URL names a running midnight-relay. Before starting anything, this script checks
+# that the relay answers without a token, is on NETWORK_ID and allows the page's origin; at the end it waits until the
+# relay reports its wallet synced. The page's host gives the page the stack's proof server, RELAY_URL and network as
+# the site's settings, so the page needs nothing entered.
 #
 #   scripts/stack-start.sh <config file>
 #
 # The config file is a copy of scripts/stack.conf.example. Everything this script starts is listed in
 # <STACK_DIR>/started; scripts/stack-stop.sh removes exactly that. If a step fails, this script removes what it has
-# started. It never reads the secrets file and never prints a secret: the relay and the page's host read the secrets
-# file themselves. The relay takes no token: on a test network its DUST regenerates, so it pays for anyone who reaches it.
+# started. It never reads the secrets file and never prints a secret: the page's host reads it itself.
 set -euo pipefail
 
 . "$(cd "$(dirname "$0")" && pwd)/stack-lib.sh"
@@ -25,31 +26,65 @@ node_major=$(node -p 'process.versions.node.split(".")[0]')
 [ "$node_major" -ge 24 ] || die "Node 24 or later is needed; this is Node $(node -v)"
 docker info >/dev/null 2>&1 || die "Docker does not answer (is it running? set DOCKER_CONTEXT in the config if you use several contexts)"
 
+[ -n "$RELAY_URL" ] || die "$CONF does not set RELAY_URL, the running relay that pays the fees"
 [ -f "$SECRETS_FILE" ] || die "SECRETS_FILE: no file at $SECRETS_FILE"
 node -e 'process.exit(require("fs").statSync(process.argv[1]).mode & 0o077 ? 1 : 0)' "$SECRETS_FILE" ||
   die "SECRETS_FILE can be read by other users; run: chmod 600 $SECRETS_FILE"
 [ -f "$PAGE_DIST/index.html" ] || die "PAGE_DIST: no built page at $PAGE_DIST (build it: see docs/runbook.md)"
 [ -d "$PASSPORT_DIR/contract/contracts/managed/account" ] || die "PASSPORT_DIR: no compiled account contract under $PASSPORT_DIR"
 [ -d "$CFT_DIR/contract/managed" ] || die "CFT_DIR: no compiled UmbraCft under $CFT_DIR"
-for pkg in relay page; do
-  [ -d "$REPO/$pkg/node_modules" ] || die "$pkg has no node_modules: run npm ci in $REPO/$pkg"
-done
+[ -d "$REPO/page/node_modules" ] || die "page has no node_modules: run npm ci in $REPO/page"
 
 mkdir -p "$STACK_DIR"
 chmod 700 "$STACK_DIR"
 if [ -s "$STARTED" ]; then
   die "$STARTED lists a stack that is still recorded as running; run scripts/stack-stop.sh $CONF first"
 fi
-for key in PAGE_PORT RELAY_PORT USER_PROOF_PORT RELAY_PROOF_PORT; do
+for key in PAGE_PORT USER_PROOF_PORT; do
   eval "p=\${$key}"
   port_free "$p" || die "$key: port $p on 127.0.0.1 is in use; choose another in $CONF"
 done
-for c in user-proof relay-proof; do
-  [ -z "$(container_id "$NAME-$c")" ] || die "a container named $NAME-$c exists already; remove it or change NAME in $CONF"
-done
-if [ ! -f "$RELAY_STATE_DIR/wallet-state.json" ]; then
-  say "note: no saved wallet state in $RELAY_STATE_DIR: the relay syncs from the network's start, which can take hours"
-fi
+[ -z "$(container_id "$NAME-user-proof")" ] ||
+  die "a container named $NAME-user-proof exists already; remove it or change NAME in $CONF"
+
+# ── The relay ──────────────────────────────────────────────────────────────
+
+# relay_status reads the relay's /status into RELAY_STATUS (it returns 1 when the relay does not answer); relay_field
+# prints a JavaScript expression's value over that answer j, or ? when there is none.
+RELAY_STATUS=''
+relay_status() {
+  local answer code
+  RELAY_STATUS=''
+  answer=$(curl -s -w '\n%{http_code}' --max-time 10 "$RELAY_URL/status" || true)
+  code=${answer##*$'\n'}
+  case $code in
+    200) RELAY_STATUS=${answer%$'\n'*} ;;
+    401) die "the relay at $RELAY_URL requires a bearer token, and the page sends none: use a relay without RELAY_TOKEN" ;;
+    '' | 000) return 1 ;;
+    *) die "the relay at $RELAY_URL answers GET /status with HTTP $code" ;;
+  esac
+}
+relay_field() { # <JavaScript expression over the /status answer j>
+  printf '%s' "$RELAY_STATUS" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try { const j = JSON.parse(s); process.stdout.write(String(eval(process.argv[1]))); } catch { process.stdout.write("?"); }
+    })' "$1"
+}
+# Exits 0 when the relay answers a browser's preflight from origin $1 with that origin allowed.
+relay_allows() {
+  curl -s -o /dev/null -D - --max-time 10 -X OPTIONS -H "Origin: $1" -H 'Access-Control-Request-Method: POST' \
+    -H 'Access-Control-Request-Headers: content-type' "$RELAY_URL/balance" 2>/dev/null |
+    tr -d '\r' | grep -qix "access-control-allow-origin: $1"
+}
+
+relay_status || die "the relay does not answer at $RELAY_URL"
+relay_network=$(relay_field 'j.networkId')
+[ "$relay_network" = "$NETWORK_ID" ] || die "the relay at $RELAY_URL is on $relay_network, not NETWORK_ID $NETWORK_ID"
+PAGE_ORIGIN="http://127.0.0.1:$PAGE_PORT"
+relay_allows "$PAGE_ORIGIN" ||
+  die "the relay at $RELAY_URL does not allow the page's origin $PAGE_ORIGIN: add it to the relay's RELAY_CORS_ORIGINS"
+relay_allows "http://localhost:$PAGE_PORT" ||
+  say "note: the relay does not allow http://localhost:$PAGE_PORT; open the page at $PAGE_ORIGIN"
+say "the relay at $RELAY_URL answers, on $NETWORK_ID, and allows $PAGE_ORIGIN"
 
 : > "$STARTED"
 chmod 600 "$STARTED"
@@ -64,7 +99,7 @@ trap failed EXIT INT TERM
 
 umask 077
 
-# ── The two proof servers ──────────────────────────────────────────────────
+# ── Your proof server ──────────────────────────────────────────────────────
 
 start_proof_server() { # <role> <port>
   local cname="$NAME-$1" id
@@ -88,11 +123,9 @@ wait_proof_server() { # <role> <port>
 }
 
 start_proof_server user-proof "$USER_PROOF_PORT"
-start_proof_server relay-proof "$RELAY_PROOF_PORT"
 wait_proof_server user-proof "$USER_PROOF_PORT"
-wait_proof_server relay-proof "$RELAY_PROOF_PORT"
 
-# ── The Node services ──────────────────────────────────────────────────────
+# ── The page's host ────────────────────────────────────────────────────────
 
 # Starts `node <flags> <script>` in the background with only the given environment (and PATH, HOME, TMPDIR), output
 # appended to <STACK_DIR>/<name>.log, and records its process id; LAST_PID is that id.
@@ -115,21 +148,11 @@ alive() { # <name> <pid>
   return 1
 }
 
-ORIGINS="http://127.0.0.1:$PAGE_PORT,http://localhost:$PAGE_PORT"
-
-start_node relay "$REPO/relay" "$REPO/relay/src/main.ts" '--dns-result-order=ipv4first --disable-warning=ExperimentalWarning' -- \
-  RELAY_SECRETS_ENV_FILE="$SECRETS_FILE" RELAY_MNEMONIC_VAR="$RELAY_MNEMONIC_VAR" \
-  RELAY_INDEXER_HTTP="$INDEXER_HTTP" RELAY_INDEXER_WS="$INDEXER_WS" RELAY_NODE="$NODE_WS" \
-  RELAY_PROOF_SERVER="http://127.0.0.1:$RELAY_PROOF_PORT" RELAY_NETWORK_ID="$NETWORK_ID" \
-  RELAY_STATE_DIR="$RELAY_STATE_DIR" RELAY_HOST=127.0.0.1 RELAY_PORT="$RELAY_PORT" \
-  RELAY_CORS_ORIGINS="$ORIGINS"
-RELAY_PID=$LAST_PID
-
 start_node page-host "$REPO/page" "$REPO/page/host/src/main.ts" '--disable-warning=ExperimentalWarning' -- \
   PASSPORT_DIR="$PASSPORT_DIR" CFT_DIR="$CFT_DIR" PAGE_HOST_DIST="$PAGE_DIST" PAGE_HOST_ADDRESS=127.0.0.1 \
   PAGE_HOST_PORT="$PAGE_PORT" PAGE_HOST_INDEXER_HTTP="$INDEXER_HTTP" PAGE_HOST_INDEXER_WS="$INDEXER_WS" \
   PAGE_HOST_SECRETS_ENV_FILE="$SECRETS_FILE" \
-  PAGE_HOST_PROOF_SERVER="http://127.0.0.1:$USER_PROOF_PORT" PAGE_HOST_RELAY="http://127.0.0.1:$RELAY_PORT" \
+  PAGE_HOST_PROOF_SERVER="http://127.0.0.1:$USER_PROOF_PORT" PAGE_HOST_RELAY="$RELAY_URL" \
   PAGE_HOST_NETWORK="$NETWORK_ID" \
   PAGE_HOST_UMBRADB_URL="${UMBRADB_URL:-}" \
   PAGE_HOST_TEE_ATTESTATION_URL="${UMBRADB_TEE_ATTESTATION_URL:-}" PAGE_HOST_TEE_WARDEN_URL="${UMBRADB_TEE_WARDEN_URL:-}" \
@@ -151,24 +174,17 @@ wait_http() { # <name> <pid> <url>
 }
 
 wait_http page-host "$HOST_PID" "http://127.0.0.1:$PAGE_PORT/host/status"
-wait_http relay "$RELAY_PID" "http://127.0.0.1:$RELAY_PORT/status"
 
 # ── The relay's wallet ─────────────────────────────────────────────────────
 
-relay_field() { # <JavaScript expression over the /status answer j>
-  curl -s --max-time 5 "http://127.0.0.1:$RELAY_PORT/status" |
-    node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-      try { const j = JSON.parse(s); process.stdout.write(String(eval(process.argv[1]))); } catch { process.stdout.write("?"); }
-    })' "$1"
-}
-
-say "waiting for the relay's wallet to sync (at most $SYNC_WAIT s; progress in $STACK_DIR/relay.log)"
-waited=0
 synced=$(relay_field 'j.synced === true')
+[ "$synced" = "true" ] || say "waiting for the relay to report its wallet synced (at most $SYNC_WAIT s)"
+waited=0
 while [ "$synced" != "true" ] && [ "$waited" -lt "$SYNC_WAIT" ]; do
-  alive relay "$RELAY_PID" || exit 1
+  alive page-host "$HOST_PID" || exit 1
   sleep 5
   waited=$((waited + 5))
+  relay_status || true
   synced=$(relay_field 'j.synced === true')
 done
 
@@ -178,18 +194,17 @@ say ""
 if [ "$synced" = "true" ]; then
   say "The relay's wallet is synced: $(relay_field 'j.balances.dust') DUST, shielded address $(relay_field 'j.addresses.shielded')"
 else
-  say "The relay's wallet is still syncing; it keeps running. The page's operations wait until it is synced."
-  say "Watch $STACK_DIR/relay.log for \"wallet synced\"."
+  say "The relay's wallet is still syncing. The page's operations wait until it is synced: watch $RELAY_URL/status."
 fi
 say ""
-say "Open the page:  http://127.0.0.1:$PAGE_PORT"
+say "Open the page:  $PAGE_ORIGIN"
 say ""
-say "The page uses this stack's proof server, relay and network: there is nothing to enter."
+say "The page uses this stack's proof server, the relay at $RELAY_URL and $NETWORK_ID: there is nothing to enter."
 [ -z "${UMBRADB_URL:-}" ] || say "UmbraDB: $UMBRADB_URL, through the page's host (not attested)."
 [ -z "${UMBRADB_TEE_ATTESTATION_URL:-}" ] || say "UmbraDB: the attested one at $UMBRADB_TEE_ATTESTATION_URL; the page verifies its TEE before sending it a key."
 [ -n "${UMBRADB_URL:-}${UMBRADB_TEE_ATTESTATION_URL:-}" ] || say "No UmbraDB is set: the page shows no EVM wallet card."
 say ""
-say "From another computer, forward the three ports the browser uses (layout b):"
-say "  ssh -N -L 127.0.0.1:$PAGE_PORT:127.0.0.1:$PAGE_PORT -L 127.0.0.1:$RELAY_PORT:127.0.0.1:$RELAY_PORT -L 127.0.0.1:$USER_PROOF_PORT:127.0.0.1:$USER_PROOF_PORT <user>@<this computer>"
+say "From another computer, forward the two ports the browser uses (layout b); the browser reaches the relay itself:"
+say "  ssh -N -L 127.0.0.1:$PAGE_PORT:127.0.0.1:$PAGE_PORT -L 127.0.0.1:$USER_PROOF_PORT:127.0.0.1:$USER_PROOF_PORT <user>@<this computer>"
 say ""
 say "Stop everything:  scripts/stack-stop.sh $CONF"

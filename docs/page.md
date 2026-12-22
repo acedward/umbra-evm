@@ -9,7 +9,7 @@ to Blockfrost's Midnight indexer with the host's own project id. The project id 
 - Node 24 or later. The host's TypeScript runs directly.
 - A Passport build compiled with its proving keys: see `passport-port/README.md`. Its folder is `PASSPORT_DIR` below.
 - An UmbraCft build compiled with its proving keys (below). Its folder is `CFT_DIR` below.
-- A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see `relay/README.md`.
+- A relay the browser can reach, with the page's origin in `RELAY_CORS_ORIGINS`: see midnight-relay's `README.md`.
 - The user's proof server: see `docs/proof-server.md`.
 - For the EVM wallet card, an UmbraDB: an attested one in a Veritee TEE (`PAGE_HOST_TEE_*`), or one the page's host
   forwards to (`PAGE_HOST_UMBRADB_URL`), which nothing attests. Without either, the page shows no EVM wallet card.

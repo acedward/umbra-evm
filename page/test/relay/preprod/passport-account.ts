@@ -8,8 +8,8 @@
 //   4. a read of the account with the same key, from a fresh process, finds that device and sends nothing.
 // Writes `<TEST_WORK_DIR>/results.json` and prints one line per check. Exit 0 only when all four pass.
 //
-// Not part of `npm test`: it spends Preprod DUST. Run it from relay/ with Node 24:
-//   node --disable-warning=ExperimentalWarning test/preprod/passport-account.ts
+// Not part of any npm script: it spends Preprod DUST. Run it from page/ with Node 24:
+//   node --disable-warning=ExperimentalWarning test/relay/preprod/passport-account.ts
 // Settings (environment):
 //   TEST_RELAY_URL, TEST_RELAY_TOKEN_FILE   the running relay (synced) and its bearer token
 //   TEST_INDEXER_HTTP, TEST_INDEXER_WS      the indexer's URLs, without a key
@@ -29,7 +29,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import * as ledger from '@midnightntwrk/ledger-v9';
 
-import { parseEnvFile } from '../../src/config.ts';
+import { parseEnvFile } from '../helpers/env.ts';
 import { passportBundle, runDriver } from '../helpers/driver.ts';
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 

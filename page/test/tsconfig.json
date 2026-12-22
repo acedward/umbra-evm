@@ -17,6 +17,9 @@
     "evm-stub.ts",
     "unit",
     "e2e",
+    "relay/*.ts",
+    "relay/helpers",
+    "relay/preprod",
     "../src",
     "../vendor/passport/src"
   ]

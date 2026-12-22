@@ -1,6 +1,7 @@
-// A Passport account (PR 188 built with passport-port/, Compact 0.36.1) deployed through the relay with a
+// A Passport account (PR 188 built with passport-port/, Compact 0.36.1) deployed through a running relay with a
 // SoftwareEvmWallet: 14 deploy transactions and the activation, every one balanced and submitted by the relay, the
-// activation's circuit proved by the user's proof server (9.0.2). Needs the localnet and the Passport build.
+// activation's circuit proved by the user's proof server. Needs TEST_RELAY_URL and the rest of helpers/env.ts, and the
+// Passport build in TEST_PASSPORT_DIR (README.md in this folder).
 
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -8,13 +9,13 @@ import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { passportBundle, runDriver } from './helpers/driver.ts';
-import { GENESIS_SEED, localnet } from './helpers/env.ts';
+import { relayTarget, workDir } from './helpers/env.ts';
 import { dust, waitForTx } from './helpers/indexer.ts';
-import { startRelay, workDir, type RelayProcess } from './helpers/relay-process.ts';
 
-const env = localnet();
-const passportBuilt = env !== undefined && existsSync(path.join(env.passportDir, 'contract', 'contracts', 'managed', 'account'));
-const skip = env === undefined ? 'no localnet' : passportBuilt ? false : `no Passport build at ${env.passportDir}`;
+const env = relayTarget();
+const passportDir = env?.passportDir ?? '';
+const passportBuilt = passportDir !== '' && existsSync(path.join(passportDir, 'contract', 'contracts', 'managed', 'account'));
+const skip = env === undefined ? 'no TEST_RELAY_URL' : passportBuilt ? false : `no Passport build in TEST_PASSPORT_DIR (${passportDir || 'unset'})`;
 
 interface DriverTx {
   index: number;
@@ -46,28 +47,17 @@ interface DriverResult {
   };
 }
 
-const TOKEN = `passport-test-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
-
 describe('a Passport account deployed through the relay', { skip }, () => {
-  let relay: RelayProcess;
   let run: string;
   let driver: string;
   const results: Record<string, unknown> = { startedAt: new Date().toISOString() };
 
   before(async () => {
     run = workDir(env!.workDir, `passport-${new Date().toISOString().replace(/[:.]/g, '')}`);
-    driver = passportBundle(env!.passportDir, 'passport/deploy-account.ts', path.join(run, 'bundle'));
-    relay = await startRelay({
-      env: env!,
-      stateDir: path.join(env!.workDir, 'passport-relay-state'),
-      seed: GENESIS_SEED,
-      extraEnv: { RELAY_TOKEN: TOKEN },
-      logFile: path.join(run, 'relay.log'),
-    });
+    driver = passportBundle(passportDir, 'passport/deploy-account.ts', path.join(run, 'bundle'));
   });
 
-  after(async () => {
-    if (relay) await relay.stop();
+  after(() => {
     if (run) writeFileSync(path.join(run, 'results.json'), JSON.stringify(results, null, 2));
   });
 
@@ -75,12 +65,13 @@ describe('a Passport account deployed through the relay', { skip }, () => {
     const r = await runDriver<DriverResult>(
       driver,
       {
-        relayUrl: relay.url,
-        token: TOKEN,
+        relayUrl: env!.relayUrl,
+        token: env!.token,
         indexerHttp: env!.indexerHttp,
         indexerWs: env!.indexerWs,
         userProofServer,
-        passportDir: env!.passportDir,
+        passportDir,
+        networkId: env!.networkId,
       },
       path.join(run, `driver-${label}.log`),
     );
@@ -114,7 +105,7 @@ describe('a Passport account deployed through the relay', { skip }, () => {
     };
   }
 
-  it("with proof server 9.0.2 as the user's", async () => {
+  it("with the user's proof server", async () => {
     await deployAccount('account', env!.userProofServer);
   });
 });

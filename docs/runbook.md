@@ -1,6 +1,7 @@
 # Runbook: the page with MetaMask on Midnight Preprod
 
-This runbook starts the page and the services it needs, then walks through four stories with MetaMask:
+This runbook starts the page and the services it needs next to a running relay, then walks through four stories with
+MetaMask:
 
 1. Create a Passport account.
 2. Deposit a shielded token into it, then send part of it.
@@ -29,7 +30,10 @@ MetaMask never sends a transaction, and your address needs no ETH: the relay pay
 - **Layout a: one computer.** The services and the browser run on the same computer. It needs Docker, Node 24 and
   about 20 GB of memory for Docker: Passport's largest proofs use about 17 GiB.
 - **Layout b: two computers.** The services run on a server, and the browser runs on your own computer. Your browser
-  reaches the services through `ssh -L` port forwards, so every service still listens on 127.0.0.1 only.
+  reaches the page's host and the proof server through `ssh -L` port forwards, so both still listen on 127.0.0.1 only.
+
+In both layouts the relay is not started here: it is a running midnight-relay, deployed on its own, that the browser
+calls at `RELAY_URL`.
 
 ## What you need
 
@@ -39,11 +43,13 @@ On the computer that runs the services:
 - A Passport build with its proving keys (`passport-port/README.md`; the compile takes more than an hour) and a
   UmbraCft build with its proving keys ("The UmbraCft build" in `docs/page.md`). You can also copy both folders from
   a computer that has them.
-- A Midnight Preprod node's WebSocket URL. The relay submits every transaction through it.
-- The relay's wallet: a Preprod wallet with DUST for the fees, and with at least 5 units of a shielded token for the
-  deposit in story 2.
-- Two Blockfrost project ids for Midnight Preprod, one for the relay and one for the page's host. They may be the same
-  id.
+- A running midnight-relay on Preprod, at an https (or http) URL the browser reaches: synced, with DUST for the fees,
+  without `RELAY_TOKEN`, and with `http://127.0.0.1:<PAGE_PORT>` in its `RELAY_CORS_ORIGINS`. It pays every fee.
+  `stack-start.sh` checks all of this before it starts anything.
+- The deposit wallet, for story 2: a Preprod wallet with DUST for its own fee and at least 5 units of a shielded token.
+  It is not the relay's wallet.
+- A Midnight Preprod node's WebSocket URL. The deposit submits through it.
+- A Blockfrost project id for Midnight Preprod, for the page's host. The deposit uses it too.
 - For story 4, an UmbraDB synced on Preprod: an attested one in a Veritee TEE (the preprod deployment in the
   `UMBRADB_TEE_*` comment of `scripts/stack.conf.example`), or the base URL of one you run. Without one, the page shows
   no EVM wallet card and story 4 is skipped.
@@ -57,12 +63,12 @@ On the computer that runs the browser:
 
 | Setting | Where | What it is |
 |---|---|---|
-| The secrets file | `SECRETS_FILE` in the config file | A file of `KEY=value` lines, mode 600. The scripts never read it; the relay, the page's host and the deposit read it themselves |
-| The relay's mnemonic | In the secrets file, under the name in `RELAY_MNEMONIC_VAR` | The relay's wallet. It pays every fee and makes the deposit in story 2 |
-| `RELAY_BLOCKFROST_PROJECT_ID` | In the secrets file | The relay's Blockfrost project id. The deposit uses it too |
-| `PAGE_HOST_BLOCKFROST_PROJECT_ID` | In the secrets file | The page host's Blockfrost project id. It never reaches the browser |
+| The secrets file | `SECRETS_FILE` in the config file | A file of `KEY=value` lines, mode 600. The scripts never read it; the page's host and the deposit read it themselves |
+| `PAGE_HOST_BLOCKFROST_PROJECT_ID` | In the secrets file | The page host's Blockfrost project id. It never reaches the browser. The deposit uses it too |
+| The deposit wallet's mnemonic | In the secrets file, under the name in `DEPOSIT_MNEMONIC_VAR` | The wallet that makes the deposit in story 2 and pays its own fee |
+| The relay | `RELAY_URL` in the config file | The running midnight-relay that pays every fee of the page's transactions |
 | The UmbraDB | `UMBRADB_TEE_ATTESTATION_URL`, `UMBRADB_TEE_WARDEN_URL`, `UMBRADB_TEE_APPLICATION_ID`, `UMBRADB_TEE_REGISTRATION_ID`, or `UMBRADB_URL`, in the config file | Optional. The UmbraDB for story 4: one in a TEE, whose attestation the page verifies, or one the page's host forwards to, which nothing attests. With neither, the page has no EVM wallet card |
-| The ports | `PAGE_PORT`, `RELAY_PORT`, `USER_PROOF_PORT`, `RELAY_PROOF_PORT` in the config file | Ports on 127.0.0.1. The browser uses the first three |
+| The ports | `PAGE_PORT`, `USER_PROOF_PORT` in the config file | Ports on 127.0.0.1. The browser uses both |
 
 In this runbook, `<CONFIG>` is the path of your config file, and `<STACK_DIR>` and the ports are the values in it.
 
@@ -82,10 +88,10 @@ Run these steps on the computer that runs the services.
 2. Install the packages:
 
    ```sh
-   (cd relay && npm ci) && (cd page && npm ci)
+   (cd page && npm ci)
    ```
 
-   Each `npm ci` ends with a line such as `added 512 packages`.
+   It ends with a line such as `added 512 packages`.
 
 3. Build the page against your two builds:
 
@@ -105,12 +111,13 @@ Run these steps on the computer that runs the services.
    (umask 077 && touch <SECRETS_FILE>)
    ```
 
-   Open it in an editor and write three lines: `<the RELAY_MNEMONIC_VAR name>=<mnemonic>`,
-   `RELAY_BLOCKFROST_PROJECT_ID=<id>` and `PAGE_HOST_BLOCKFROST_PROJECT_ID=<id>`. Check it: `ls -l <SECRETS_FILE>`
-   shows `-rw-------`.
+   Open it in an editor and write two lines: `PAGE_HOST_BLOCKFROST_PROJECT_ID=<id>` and
+   `<the DEPOSIT_MNEMONIC_VAR name>=<the deposit wallet's mnemonic>`. Check it: `ls -l <SECRETS_FILE>` shows
+   `-rw-------`.
 
-5. Give the relay a synced wallet state. Copy a synced `wallet-state.json` of the same wallet into `RELAY_STATE_DIR`.
-   Without one, the first start syncs from the network's start, which takes hours.
+5. Optional: give the deposit wallet a synced state. Set `DEPOSIT_START_STATE` in the config to a synced
+   `wallet-state.json` of the deposit wallet (midnight-relay's format). Without one, the first deposit command syncs
+   from the network's start, which takes hours.
 
 6. Write the config file outside the repository:
 
@@ -130,22 +137,25 @@ Run these steps on the computer that runs the services.
    scripts/stack-start.sh <CONFIG>
    ```
 
-   You see one line per service as it starts, then `The relay's wallet is synced:` with its DUST and shielded
-   address. Then the page's URL, "The page uses this stack's proof server, relay and network: there is nothing to
-   enter.", a line that names the UmbraDB (or says "No UmbraDB is set: the page shows no EVM wallet card."), and the
-   `ssh` line for layout b. It takes one to three minutes. If a port is in use, the script says which one and starts
-   nothing: change it in `<CONFIG>`.
+   First it checks the relay: "the relay at <RELAY_URL> answers, on preprod, and allows http://127.0.0.1:<PAGE_PORT>".
+   Then you see one line per service as it starts, then `The relay's wallet is synced:` with its DUST and shielded
+   address. Then the page's URL, "The page uses this stack's proof server, the relay at <RELAY_URL> and preprod: there
+   is nothing to enter.", a line that names the UmbraDB (or says "No UmbraDB is set: the page shows no EVM wallet
+   card."), and the `ssh` line for layout b. It takes about a minute. If a port is in use, or the relay does not
+   answer, is on another network, requires a token or does not allow the page's origin, the script says so and starts
+   nothing: change `<CONFIG>`, or the relay's settings.
 
-8. Layout b only: on your own computer, forward the three ports (the start script prints this line with your ports):
+8. Layout b only: on your own computer, forward the two ports (the start script prints this line with your ports).
+   The browser reaches the relay itself:
 
    ```sh
-   ssh -N -L 127.0.0.1:<PAGE_PORT>:127.0.0.1:<PAGE_PORT> -L 127.0.0.1:<RELAY_PORT>:127.0.0.1:<RELAY_PORT> -L 127.0.0.1:<USER_PROOF_PORT>:127.0.0.1:<USER_PROOF_PORT> <user>@<server>
+   ssh -N -L 127.0.0.1:<PAGE_PORT>:127.0.0.1:<PAGE_PORT> -L 127.0.0.1:<USER_PROOF_PORT>:127.0.0.1:<USER_PROOF_PORT> <user>@<server>
    ```
 
    With the example config's ports, this is:
 
    ```sh
-   ssh -N -L 127.0.0.1:18480:127.0.0.1:18480 -L 127.0.0.1:18481:127.0.0.1:18481 -L 127.0.0.1:18483:127.0.0.1:18483 <user>@<server>
+   ssh -N -L 127.0.0.1:18480:127.0.0.1:18480 -L 127.0.0.1:18483:127.0.0.1:18483 <user>@<server>
    ```
 
    It prints nothing and keeps running. In a second terminal on your computer, `curl http://127.0.0.1:<USER_PROOF_PORT>/version`
@@ -163,23 +173,27 @@ Run these steps on the computer that runs the services.
     | Field | Value |
     |---|---|
     | Your proof server | `http://127.0.0.1:<USER_PROOF_PORT>` |
-    | Relay | `http://127.0.0.1:<RELAY_PORT>` |
+    | Relay | `<RELAY_URL>` |
     | Midnight network | `preprod` |
 
-    The same values serve layout b, because the `ssh` line forwards the same port numbers. There is nothing to enter
+    The same values serve layout b, because the `ssh` line forwards the same port numbers and the browser reaches the
+    relay itself. There is nothing to enter
     or save. A value you change and Save is kept in this browser, and the line then reads `preprod · your own
     settings`; Use this site's settings forgets it. The card closes again on every reload.
 
 ## Record the starting values
 
-11. Read the relay's wallet:
+11. Read the relay's wallet and the deposit wallet:
 
     ```sh
-    curl -s http://127.0.0.1:<RELAY_PORT>/status
+    curl -s <RELAY_URL>/status
+    scripts/stack-deposit.sh <CONFIG> balance
     ```
 
-    It prints JSON. Note `balances.dust`, `addresses.shielded`, and one token type under `balances.shielded` with at
-    least 5: story 2 deposits it. Write them in the results table.
+    The first prints the relay's JSON: note `balances.dust`. If other pages use the same relay, its DUST also changes
+    with their transactions. The second bundles the deposit script on its first run, then prints a `RESULT {…}` line
+    with the deposit wallet's shielded address and balances: note the address, and one token type with at least 5.
+    Story 2 deposits it. Write them in the results table.
 
 12. Read each MetaMask address's ETH balance and nonce on Ethereum Mainnet. `<ETH_RPC_URL>` is any Ethereum Mainnet
     JSON-RPC URL, for example the one in MetaMask's network settings:
@@ -201,14 +215,11 @@ Run these steps on the computer that runs the services.
     about 7 minutes and ends with "Account … deployed: 15 transactions accepted." The Your account card shows the
     account's address.
 
-15. List the transaction ids the relay submitted:
-
-    ```sh
-    grep '"msg":"submitted"' <STACK_DIR>/relay.log
-    ```
-
-    Each line has a time `t` and a `txId`. The 15 lines since step 14 are story 1's. Read the relay's wallet again
-    (step 11's command) and note `balances.dust`: the difference from step 11 is what the account's creation cost.
+15. List the transaction ids, before anything reloads the page: the Activity log starts empty on every load. In the
+    page's Activity log, each `relay` row `POST <relay host>/submit` is one transaction; open it, and its last line,
+    after `→`, holds its `txId`. The 15 since step 14 are story 1's. Read the relay's wallet again (step 11's `curl`)
+    and note `balances.dust`: the difference from step 11 is what the account's creation cost, when no other page used
+    the relay meanwhile.
 
 16. Reload the page. It connects by itself and shows the same account, with no signature and no transaction. If
     MetaMask does not answer the connect, or shares no address (it is locked), the start card stays, titled "Reconnect
@@ -219,7 +230,7 @@ Run these steps on the computer that runs the services.
 
 17. Press Receive. Copy the "Passport account address" and the "Account encryption key". Press Close.
 
-18. Deposit 5 units of the token type from step 11. The relay's wallet makes the deposit and pays its own fee:
+18. Deposit 5 units of the token type from step 11. The deposit wallet makes the deposit and pays its own fee:
 
     ```sh
     scripts/stack-deposit.sh <CONFIG> deposit <account address> <account encryption key> <token type> 5
@@ -231,13 +242,14 @@ Run these steps on the computer that runs the services.
 
 19. In the page, press Refresh. The balances table shows the token with Balance 5.
 
-20. In that row, press Send. Enter amount 2, and in "to a Midnight shielded address" the relay's `addresses.shielded`
-    from step 11. Press Send. MetaMask shows a "Midnight Passport" request with the recipient, the amount, the coin and
+20. In that row, press Send. Enter amount 2, and in "to a Midnight shielded address" the deposit wallet's shielded
+    address from step 11. Press Send. MetaMask shows a "Midnight Passport" request with the recipient, the amount, the coin and
     the change: sign it. After the proof, MetaMask asks again to keep the change: sign it. The page ends with
     "Payment accepted." and Balance 3. It takes about 5 minutes.
 
-21. Read the relay's wallet again (step 11's command). The token type's shielded balance is 3 lower than in step 11.
-    The two new `submitted` lines in `relay.log` are the send and the change.
+21. Read the deposit wallet again (`scripts/stack-deposit.sh <CONFIG> balance`). The token type's shielded balance is
+    3 lower than in step 11. The two new `POST <relay host>/submit` rows in the Activity log are the send and the
+    change: note their `txId`s.
 
 ## Story 3: a confidential token
 
@@ -246,7 +258,8 @@ this story uses UmbraCFT-A. The page shows and takes amounts in UmbraCFT-A, with
 100,000 base units. The other standard token, UmbraCFT-C, has no decimals: with it, type 100000 and 2500 where this
 story types 0.1 and 0.0025, and the amounts read as whole numbers. The balances table has one row per token the
 account is registered for; Claim and Send on the row of a token not in use switch to that token first, with no
-signature.
+signature. A switch of MetaMask account (steps 26, 27 and 29) reloads the page and empties its Activity log: before
+each, note the `txId`s of the steps before it, as in step 15.
 
 22. Open the Confidential token card: it is closed when the page loads. Find UmbraCFT-A's row: 6 decimals, the
     contract address `4537472bb5a76245a672aa7753bc8deab56903b380a4d9e7f7413e5af4636b5b` (shown as 453747...636b5b,
@@ -323,8 +336,8 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
 
 ## Record the end values
 
-36. Read the relay's wallet again (step 11). Write `balances.dust` in the results table: the difference from step 11
-    is the DUST all the stories cost.
+36. Read the relay's wallet again (step 11's `curl`). Write `balances.dust` in the results table: the difference from
+    step 11 is the DUST all the stories cost, when no other page used the relay meanwhile.
 
 37. Read A's and B's ETH balance and nonce on Ethereum Mainnet again (step 12). With an UmbraDB (story 4), read them
     on UmbraDB's network too, with the RPC URL copied in step 32:
@@ -336,8 +349,8 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
 
     The RPC URL names your session; do not paste it anywhere else.
 
-38. List every transaction id: `grep '"msg":"submitted"' <STACK_DIR>/relay.log`, plus the deposit's `txId` from
-    step 18. Fill in the results table.
+38. Collect every transaction id: the ones you noted from the Activity log in each story, plus the deposit's `txId`
+    from step 18. Fill in the results table.
 
 ## Stop
 
@@ -347,8 +360,8 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
     scripts/stack-stop.sh <CONFIG>
     ```
 
-    You see one line per service and container, then `stopped; logs are in <STACK_DIR>`. The relay saves its wallet
-    state as it stops. In layout b, stop the `ssh` command with Ctrl-C.
+    You see one line per service and container, then `stopped; logs are in <STACK_DIR>`. The relay is not the
+    stack's: it keeps running. In layout b, stop the `ssh` command with Ctrl-C.
 
 40. Check: `docker ps -a --filter name=<NAME>-` lists no container. If you set `DOCKER_CONTEXT` in `<CONFIG>`, add
     `--context <DOCKER_CONTEXT>` after `docker`.
@@ -358,7 +371,7 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
 | Criterion | What to check | Transaction ids and values | Result |
 |---|---|---|---|
 | SC-001: one Passport account is created on Preprod from MetaMask, every transaction accepted, every fee paid by the relay | Step 14 ends with 15 transactions accepted; step 15 lists them | 15 tx ids; time of step 14; relay DUST in steps 11 and 15 | |
-| SC-002: one shielded deposit and one MetaMask-approved withdrawal are accepted, and the relay wallet's balance changes by the amounts sent | Step 18's `walletAfter` is 5 lower; after step 20 the relay holds 3 fewer than in step 11 | deposit tx id; send and change tx ids; token type; relay balance in steps 11, 18 and 21 | |
+| SC-002: one shielded deposit and one MetaMask-approved withdrawal are accepted, and the depositing wallet's balance changes by the amounts sent | Step 18's `walletAfter` is 5 lower; after step 20 the deposit wallet holds 3 fewer than in step 11 | deposit tx id; send and change tx ids; token type; deposit wallet balance in steps 11, 18 and 21 | |
 | SC-003: on a standard token, one register, mint, sweep (Claim) and transfer (Send) accepted on Preprod, with keys from the same MetaMask address; the page deploys no contract other than the Passport account | Steps 22 to 29: A reads 0.0975 UmbraCFT-A (97,500 base units), B 0.0025 incoming (2,500); step 35 finds the same account id | A's register, mint, claim and send tx ids; B's register tx id; UmbraCFT-A's contract address | |
 | SC-004: MetaMask on UmbraDB's network shows the same amounts as the page | Steps 30 and 33: the card's step 1 shows what UmbraDB runs before any key is sent; MetaMask and Compare UmbraDB with this page agree with the page | MetaMask's two amounts; the page's two amounts; the registration id and app disk from step 30 (with a TEE) | |
 | SC-005: the MetaMask addresses hold no ETH and send no Ethereum transaction | The ETH table below: balance and nonce unchanged on every network | the ETH table | |
@@ -374,8 +387,11 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
 
 - **The page shows a `docker run` line and stops.** It cannot reach your proof server. Check that Settings holds
   `http://127.0.0.1:<USER_PROOF_PORT>`, and in layout b that the `ssh` command still runs.
-- **An operation waits with "not synced".** The relay's wallet is still syncing. `<STACK_DIR>/relay.log` shows
-  `sync progress` lines once a minute and `wallet synced` at the end.
+- **An operation waits with "not synced".** The relay's wallet is still syncing: `curl -s <RELAY_URL>/status` shows
+  `"synced":false`. Its operator's log shows the progress.
+- **The relay's calls fail in the Activity log with a network or CORS error.** The browser cannot reach `<RELAY_URL>`,
+  or the relay does not list the page's origin in `RELAY_CORS_ORIGINS`. Open the page at
+  `http://127.0.0.1:<PAGE_PORT>`, the origin `stack-start.sh` checked.
 - **The Settings line says "no relay", or Settings holds `http://localhost:6300`.** The page's host was not started
   by `stack-start.sh`, or it runs without `PAGE_HOST_RELAY` and `PAGE_HOST_PROOF_SERVER`, so it gives the page no
   site settings. Start the stack with the script, or enter step 10's three values and Save.

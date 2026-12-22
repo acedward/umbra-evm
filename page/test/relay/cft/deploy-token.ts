@@ -27,7 +27,7 @@ import * as ledger from '@midnightntwrk/ledger-v9';
 import { Contract } from '@cft/contract/managed/contract/index.js';
 import { accountIdOf, Plaintexts, scalarOf, witnesses } from '@cft/src/token.ts';
 
-import { relayClient } from '../../../page/src/relay-provider.ts';
+import { relayClient } from '../../../src/relay-provider.ts';
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 
 const args = JSON.parse(process.argv[2]!) as {

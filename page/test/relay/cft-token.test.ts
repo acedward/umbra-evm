@@ -1,6 +1,8 @@
 // A CftToken deploy and register from cft-client (midnight-js 5.0.1, ledger-v9 1.0.2, Compact 0.36.1, the user's proof
-// server 9.0.2), balanced and submitted by the relay: both are accepted, and each DUST spend declares the default
-// policy's fee, max(20 DUST, 1.8 × estimate). Needs the localnet and cft-client's build.
+// server), balanced and submitted by a running relay: both are accepted, each included transaction is the one the
+// relay balanced, and the fee paid is at most what its DUST spends declare. The relay's fee policy itself is
+// midnight-relay's to test. Needs TEST_RELAY_URL and the rest of helpers/env.ts, and cft-client's build in
+// TEST_CFT_CLIENT_DIR (README.md in this folder).
 
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -8,14 +10,14 @@ import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { bundleDriver, runDriver } from './helpers/driver.ts';
-import { GENESIS_SEED, localnet } from './helpers/env.ts';
-import { checkDeclared, DEFAULT_FLOOR_SPECKS, declaredIn } from './helpers/fees.ts';
+import { relayTarget, workDir } from './helpers/env.ts';
+import { declaredIn } from './helpers/fees.ts';
 import { dust, includedTx } from './helpers/indexer.ts';
-import { startRelay, workDir, type RelayProcess } from './helpers/relay-process.ts';
 
-const env = localnet();
-const built = env !== undefined && existsSync(path.join(env.cftClientDir, 'contract', 'managed', 'keys', 'register.prover'));
-const skip = env === undefined ? 'no localnet' : !built ? `no cft-client build at ${env.cftClientDir}` : false;
+const env = relayTarget();
+const cftClientDir = env?.cftClientDir ?? '';
+const built = cftClientDir !== '' && existsSync(path.join(cftClientDir, 'contract', 'managed', 'keys', 'register.prover'));
+const skip = env === undefined ? 'no TEST_RELAY_URL' : !built ? `no cft-client build in TEST_CFT_CLIENT_DIR (${cftClientDir || 'unset'})` : false;
 
 interface DriverResult {
   address: string;
@@ -35,10 +37,7 @@ interface DriverResult {
   }[];
 }
 
-const TOKEN = `cft-test-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
-
 describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the relay', { skip }, () => {
-  let relay: RelayProcess;
   let run: string;
   let driver: string;
   const results: Record<string, unknown> = { startedAt: new Date().toISOString() };
@@ -48,20 +47,12 @@ describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the
     driver = bundleDriver({
       entry: 'cft/deploy-token.ts',
       outDir: path.join(run, 'bundle'),
-      nodeModules: path.join(env!.cftClientDir, 'node_modules'),
-      alias: { '@cft': env!.cftClientDir },
-    });
-    relay = await startRelay({
-      env: env!,
-      stateDir: path.join(env!.workDir, 'cft-relay-state'),
-      seed: GENESIS_SEED,
-      extraEnv: { RELAY_TOKEN: TOKEN },
-      logFile: path.join(run, 'relay.log'),
+      nodeModules: path.join(cftClientDir, 'node_modules'),
+      alias: { '@cft': cftClientDir },
     });
   });
 
-  after(async () => {
-    if (relay) await relay.stop();
+  after(() => {
     if (run) writeFileSync(path.join(run, 'results.json'), JSON.stringify(results, null, 2));
   });
 
@@ -69,13 +60,14 @@ describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the
     const r = await runDriver<DriverResult>(
       driver,
       {
-        relayUrl: relay.url,
-        token: TOKEN,
+        relayUrl: env!.relayUrl,
+        token: env!.token,
         indexerHttp: env!.indexerHttp,
         indexerWs: env!.indexerWs,
         userProofServer: env!.userProofServer,
-        cftClientDir: env!.cftClientDir,
+        cftClientDir,
         workDir: run,
+        networkId: env!.networkId,
       },
       path.join(run, 'driver.log'),
     );
@@ -89,27 +81,10 @@ describe('a cft-client (midnight-js 5.0.1, ledger-v9 1.0.2) contract through the
       const x = await includedTx(env!.indexerHttp, t.txId);
       assert.equal(x.status, 'SUCCESS');
       assert.equal(x.hash, t.txHash, 'the transaction balanced is the one included');
-      const balanced = relay.lines.filter((l) => l.msg === 'balanced' && l.txHash === t.txHash);
-      assert.equal(balanced.length, 1, `one balance of ${t.txHash}`);
-      const b = balanced[0]!;
-      assert.equal(b.feeMultiplier, 1.8);
-      const estimate = BigInt(String(b.estimatedFeeSpecks));
-      const declared = BigInt(String(b.declaredFeeSpecks));
-      const excess = checkDeclared(declared, DEFAULT_FLOOR_SPECKS, 1_800, estimate);
-      assert.equal(declaredIn(x.raw), declared, 'the DUST spend on chain declares what the relay logged');
+      const declared = declaredIn(x.raw);
+      assert.ok(declared > 0n, 'the relay added a DUST spend');
       assert.ok(x.feeSpecks <= declared, 'the fee paid is at most the fee declared');
-      const submitted = relay.lines.filter((l) => l.msg === 'submitted' && l.txHash === t.txHash);
-      assert.equal(submitted.length, 1);
-      assert.equal(submitted[0]!.feeRetries, 0);
-      indexed.push({
-        ...t,
-        feeDust: dust(x.feeSpecks),
-        estimatedFeeDust: dust(estimate),
-        declaredFeeDust: dust(declared),
-        floorApplies: declared - excess === DEFAULT_FLOOR_SPECKS,
-        excessSpecks: excess.toString(),
-        height: x.height,
-      });
+      indexed.push({ ...t, feeDust: dust(x.feeSpecks), declaredFeeDust: dust(declared), height: x.height });
     }
     results.indexed = indexed;
   });

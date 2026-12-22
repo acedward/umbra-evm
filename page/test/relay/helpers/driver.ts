@@ -8,11 +8,11 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TEST_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-/** The relay's own esbuild (tsx's): only the binary is used, never its packages. */
-const ESBUILD = path.resolve(TEST_DIR, '..', 'node_modules', '.bin', 'esbuild');
+/** The page's own esbuild (vite's): only the binary is used, never its packages. */
+const ESBUILD = path.resolve(TEST_DIR, '..', '..', 'node_modules', '.bin', 'esbuild');
 
 export interface BundleOptions {
-  /** The driver, relative to relay/test. */
+  /** The driver, relative to page/test/relay. */
   entry: string;
   outDir: string;
   /** The node_modules the bundle runs against. */
