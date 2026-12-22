@@ -31,7 +31,7 @@ import { generateEncKeyPair } from '@passport/src/wallet/inbox.ts';
 import { EvmK256Device, SoftwareEvmWallet } from '@passport/src/wallet/signer-evm-k256.ts';
 import { makeWitnesses } from '@passport/src/wallet/witnesses.ts';
 
-import { relayClient } from '../../../page/src/relay-provider.ts';
+import { relayClient } from '../../../src/relay-provider.ts';
 import { keyedIndexer } from '../helpers/keyed-indexer.ts';
 import { memoryPrivateStateProvider } from '../helpers/memory-private-state.ts';
 import { contractState, gateProofsOnLoad, passportProviders, stack } from './stack.ts';

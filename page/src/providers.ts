@@ -26,7 +26,7 @@ import { logCall, logged } from './log.ts';
 import { KeyStore, type StoredSummary } from './key-store.ts';
 import { hostZkConfigProvider, type OneCircuitZkConfigProvider } from './prover-keys.ts';
 import { relayClient } from './relay-provider.ts';
-import { relayToken, type Settings } from './settings.ts';
+import type { Settings } from './settings.ts';
 
 /** The two contracts whose circuit files the page's host serves. */
 export type ZkKind = 'account' | 'cft';
@@ -106,7 +106,7 @@ export function pageProviders(settings: Settings, privateStateProvider: PrivateS
   const seed = new Uint8Array(32);
   globalThis.crypto.getRandomValues(seed);
   const keys = ledger.ZswapSecretKeys.fromSeed(seed);
-  const relay = relayClient({ url: settings.relayUrl, token: relayToken, fetch: (u, i) => globalThis.fetch(u, i) });
+  const relay = relayClient({ url: settings.relayUrl, fetch: (u, i) => globalThis.fetch(u, i) });
   const relayHost = settings.relayUrl ? new URL(settings.relayUrl).host : '(no relay set)';
 
   const proofs = httpClientProofProvider({ url: settings.proofServer, zkConfigProvider: zk });
@@ -166,8 +166,8 @@ export async function proofServerAnswers(url: string): Promise<boolean> {
 
 /** The relay's status (its wallet's addresses and balances, never its keys). */
 export async function relayStatus(settings: Settings): Promise<Record<string, unknown>> {
-  if (!settings.relayUrl) throw new Error('Set the relay in Config first.');
-  const relay = relayClient({ url: settings.relayUrl, token: relayToken, fetch: (u, i) => globalThis.fetch(u, i) });
+  if (!settings.relayUrl) throw new Error('Set the relay in Settings first.');
+  const relay = relayClient({ url: settings.relayUrl, fetch: (u, i) => globalThis.fetch(u, i) });
   return logged('relay', `GET ${new URL(settings.relayUrl).host}/status`, undefined, () => relay.status(), (s) => [
     s.synced === true ? 'synced' : 'not synced',
     { synced: s.synced, dust: (s.balances as { dust?: unknown } | undefined)?.dust },

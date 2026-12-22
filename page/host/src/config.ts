@@ -1,7 +1,8 @@
 // The page host's settings, from the environment. The Blockfrost project id is the host's own
 // (PAGE_HOST_BLOCKFROST_PROJECT_ID), read from the environment or from an env file; it is added to upstream indexer
-// requests only and never appears in a log, an answer or an error. The test values are the addresses and the network
-// of a running test stack, offered to the page's Config card; they never hold a token or anything from the env file.
+// requests only and never appears in a log, an answer or an error. The page's settings (PAGE_HOST_PROOF_SERVER,
+// PAGE_HOST_RELAY, PAGE_HOST_NETWORK) are the site's values for the page, which it uses unless the user changes them;
+// they never hold a token or anything from the env file.
 // PAGE_HOST_UMBRADB_URL is the UmbraDB whose holdings routes the host forwards to (optional). PAGE_HOST_TEE_* name an
 // UmbraDB in a Veritee TEE instead: the page verifies its attestation and reaches it over the attested channel, and the
 // host only relays (those hosts answer no browser origin). The two are exclusive, so the page never falls back from the
@@ -18,6 +19,11 @@ export class ConfigError extends Error {
 export interface HostConfig {
   /** A loopback address: 127.0.0.0/8 or ::1. */
   address: string;
+  /**
+   * The public origin a TLS reverse proxy serves the page at (`https://<name>`), whose `Host` and `Origin` the host
+   * accepts besides its own loopback ones; unset when the page is reached on loopback only.
+   */
+  publicOrigin: URL | undefined;
   /** 0 picks a free port. */
   port: number;
   /** The built page (Vite's `dist/`). */
@@ -36,8 +42,8 @@ export interface HostConfig {
   umbradbUrl: URL | undefined;
   /** An UmbraDB in a Veritee TEE, reached over its attested channel; unset when none is set. */
   tee: TeeConfig | undefined;
-  /** The values `GET /host/test-config` offers the page's Config card; undefined when none is set. */
-  testValues: TestValues | undefined;
+  /** The site's values for the page's settings, as `GET /host/config` gives them: only those set. */
+  pageSettings: PageSettings;
 }
 
 /**
@@ -55,11 +61,10 @@ export interface TeeConfig {
   registrationId: string;
 }
 
-/** A test stack's values for the page's Config card: only those set. */
-export interface TestValues {
+/** The site's values for the page's settings: only those set. */
+export interface PageSettings {
   proofServer?: string;
   relayUrl?: string;
-  umbraUrl?: string;
   networkId?: string;
 }
 
@@ -103,7 +108,7 @@ function upstreamUrl(name: string, value: string, protocols: string[]): URL {
 }
 
 /** An http or https URL with no credentials, query or fragment, without trailing slashes (as the page saves it). */
-function testUrl(name: string, value: string): string {
+function pageUrl(name: string, value: string): string {
   const v = value.replace(/\/+$/, '');
   let u: URL;
   try {
@@ -116,20 +121,33 @@ function testUrl(name: string, value: string): string {
   return v;
 }
 
-/** PAGE_HOST_TEST_*: each optional; a bad value stops the host with the setting's name. */
-function loadTestValues(env: Env): TestValues | undefined {
-  const values: TestValues = {};
-  const urls = [['PAGE_HOST_TEST_PROOF_SERVER', 'proofServer'], ['PAGE_HOST_TEST_RELAY', 'relayUrl'], ['PAGE_HOST_TEST_UMBRA', 'umbraUrl']] as const;
+/** The names these settings had when they were a test stack's values for a Config button. */
+const RENAMED = [
+  ['PAGE_HOST_TEST_PROOF_SERVER', 'PAGE_HOST_PROOF_SERVER'],
+  ['PAGE_HOST_TEST_RELAY', 'PAGE_HOST_RELAY'],
+  ['PAGE_HOST_TEST_NETWORK', 'PAGE_HOST_NETWORK'],
+  ['PAGE_HOST_TEST_UMBRA', undefined],
+] as const;
+
+/** PAGE_HOST_PROOF_SERVER, PAGE_HOST_RELAY, PAGE_HOST_NETWORK: each optional; a bad value stops the host with its name. */
+function loadPageSettings(env: Env): PageSettings {
+  for (const [old, now] of RENAMED) {
+    if (env[old]?.trim()) {
+      throw new ConfigError(now ? `${old} is now ${now}` : `${old} is no longer used: the page has no mock UmbraDB`);
+    }
+  }
+  const values: PageSettings = {};
+  const urls = [['PAGE_HOST_PROOF_SERVER', 'proofServer'], ['PAGE_HOST_RELAY', 'relayUrl']] as const;
   for (const [name, key] of urls) {
     const value = env[name]?.trim();
-    if (value) values[key] = testUrl(name, value);
+    if (value) values[key] = pageUrl(name, value);
   }
-  const network = env.PAGE_HOST_TEST_NETWORK?.trim();
+  const network = env.PAGE_HOST_NETWORK?.trim();
   if (network) {
-    if (!/^[a-z0-9-]{1,32}$/.test(network)) throw new ConfigError('PAGE_HOST_TEST_NETWORK must be 1 to 32 lower-case letters, digits or "-"');
+    if (!/^[a-z0-9-]{1,32}$/.test(network)) throw new ConfigError('PAGE_HOST_NETWORK must be 1 to 32 lower-case letters, digits or "-"');
     values.networkId = network;
   }
-  return Object.keys(values).length > 0 ? values : undefined;
+  return values;
 }
 
 const TEE_URLS = [
@@ -164,9 +182,30 @@ function loadTee(env: Env): TeeConfig | undefined {
   return tee as unknown as TeeConfig;
 }
 
+/** PAGE_HOST_PUBLIC_ORIGIN: an https origin (http only on loopback, for a local test), with no path, query or credentials. */
+function loadPublicOrigin(env: Env): URL | undefined {
+  const text = env.PAGE_HOST_PUBLIC_ORIGIN?.trim().replace(/\/+$/, '');
+  if (!text) return undefined;
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    throw new ConfigError('PAGE_HOST_PUBLIC_ORIGIN is not a URL');
+  }
+  const local = isLoopback(u.hostname) || u.hostname === 'localhost';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) {
+    throw new ConfigError('PAGE_HOST_PUBLIC_ORIGIN must be an https origin (http only on loopback, for a local test)');
+  }
+  if (u.pathname !== '/' || u.search || u.hash || u.username || u.password) {
+    throw new ConfigError('PAGE_HOST_PUBLIC_ORIGIN must be an origin alone, as https://<name>, with no path, query or credentials');
+  }
+  return u;
+}
+
 export function loadConfig(env: Env = process.env): HostConfig {
   const address = env.PAGE_HOST_ADDRESS?.trim() || '127.0.0.1';
   if (!isLoopback(address)) throw new ConfigError('PAGE_HOST_ADDRESS must be a loopback address (127.x.x.x or ::1)');
+  const publicOrigin = loadPublicOrigin(env);
 
   const portText = env.PAGE_HOST_PORT?.trim() || '8080';
   if (!/^\d+$/.test(portText) || Number(portText) > 65535) throw new ConfigError('PAGE_HOST_PORT must be a port number');
@@ -209,6 +248,7 @@ export function loadConfig(env: Env = process.env): HostConfig {
 
   return {
     address,
+    publicOrigin,
     port: Number(portText),
     distDir: resolve(env.PAGE_HOST_DIST?.trim() || join(PAGE_DIR, 'dist')),
     circuitDir,
@@ -218,6 +258,6 @@ export function loadConfig(env: Env = process.env): HostConfig {
     projectId,
     umbradbUrl,
     tee,
-    testValues: loadTestValues(env),
+    pageSettings: loadPageSettings(env),
   };
 }

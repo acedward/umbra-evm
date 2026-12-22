@@ -12,23 +12,18 @@
 //                  transaction) and opens X's Send card with X's spendable amount; wallet 1 sends 2,500 to wallet 2
 //   scenario 4     wallet 2 reads X (2,500 incoming), switches to Y (Mint tokens on Y's row, then Cancel), and presses
 //                  Claim on X's row: the page switches to X and claims. The independent test: wallet 1's X row reads
-//                  97,500 and wallet 2's 2,500 spendable, on the token's row in the card too, and UmbraDB (the mock, in
-//                  this process) holds the same amounts
+//                  97,500 and wallet 2's 2,500 spendable, on the token's row in the card too
 //
 // Eight transactions. Runs only with E2E_PROVING=1 and the settings of cft.test.ts (E2E_RELAY_URL,
-// E2E_RELAY_TOKEN_FILE, E2E_PROOF_SERVER, E2E_NETWORK, CFT_DIR, PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP,
-// PAGE_HOST_INDEXER_WS, PAGE_HOST_SECRETS_ENV_FILE, E2E_EVIDENCE_FILE, E2E_OPERATION_TIMEOUT_S, E2E_RELAY_FROM_NODE).
+// E2E_PROOF_SERVER, E2E_NETWORK, CFT_DIR, PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS,
+// PAGE_HOST_SECRETS_ENV_FILE, E2E_EVIDENCE_FILE, E2E_OPERATION_TIMEOUT_S, E2E_RELAY_FROM_NODE).
 
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 
-import { startMock, type RunningMock } from '../../../mock-umbradb/src/http.ts';
-import { rpcUrlFor } from '../../../mock-umbradb/src/metamask.ts';
-import { LIST_TOKENS_METHOD } from '../../../mock-umbradb/src/network.ts';
 import { formatAmount } from '../../src/cft/amounts.ts';
 import { standardTokens, type StandardToken } from '../../src/cft/standard-tokens.ts';
-import { CFT_KIND } from '../../src/umbradb.ts';
 import { StubWallet } from '../evm-stub.ts';
 import { dumpStorage, fullValue, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, type OpenPage, type RunningHost } from './harness.ts';
 import { startRelayForwarder, type RelayForwarder } from './relay-forwarder.ts';
@@ -48,7 +43,6 @@ let Y: StandardToken;
 const shown = (t: StandardToken, base: bigint): string => formatAmount(base, t.decimals);
 
 let host: RunningHost;
-let umbra: RunningMock;
 let forwarder: RelayForwarder | undefined;
 const evidence: Record<string, unknown> = { operations: [] };
 const operations = evidence.operations as Record<string, unknown>[];
@@ -71,18 +65,11 @@ const settings = () => ({
   relayUrl: required('E2E_RELAY_URL'),
   proofServer: process.env.E2E_PROOF_SERVER?.trim() || 'http://localhost:6300',
   networkId: process.env.E2E_NETWORK?.trim() || 'undeployed',
-  umbraUrl: umbra.url,
 });
 const pageRelayUrl = () => forwarder?.url ?? settings().relayUrl;
 
-const relayToken = (): string | undefined => {
-  const file = process.env.E2E_RELAY_TOKEN_FILE?.trim();
-  return file ? readFileSync(file, 'utf8').trim() : undefined;
-};
-
 async function relayDust(): Promise<{ dust: string; dustSpecks: string }> {
-  const token = relayToken();
-  const res = await fetch(`${settings().relayUrl}/status`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${settings().relayUrl}/status`);
   const s = (await res.json()) as { balances: { dust: string; dustSpecks: string } };
   return { dust: s.balances.dust, dustSpecks: s.balances.dustSpecks };
 }
@@ -98,7 +85,6 @@ before(async () => {
     if (process.env[k]?.trim()) pass[k] = process.env[k]!.trim();
   }
   host = await startHost(pass);
-  umbra = await startMock({ host: '127.0.0.1', port: 0, corsOrigin: '*', log: () => {}, now: Date.now });
   if (process.env.E2E_RELAY_FROM_NODE === '1') forwarder = await startRelayForwarder(settings().relayUrl, new URL(host.url).origin);
   evidence.tokens = { X, Y };
   evidence.relayDustBefore = await relayDust();
@@ -110,7 +96,6 @@ after(async () => {
   evidence.finishedAt = new Date().toISOString();
   evidence.relayDustAfter = await relayDust().catch((e) => ({ error: String(e) }));
   await host.close();
-  await umbra.close();
   await forwarder?.close();
   evidence.relayAnswers = relayAnswers;
   evidence.indexerRequests = {
@@ -122,7 +107,7 @@ after(async () => {
   if (process.env.E2E_EVIDENCE_FILE) writeFileSync(process.env.E2E_EVIDENCE_FILE, `${JSON.stringify(evidence, null, 2)}\n`);
 });
 
-/** A fresh browser profile for `stub`, connected, with the relay token in the tab's session, as Config keeps it. */
+/** A fresh browser profile for `stub`, connected, with the token card shown. */
 async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
   const o = await openPage(host.url, stub, { ...settings(), relayUrl: pageRelayUrl() });
   opened.push(o);
@@ -139,12 +124,6 @@ async function open(stub: StubWallet, profile: string): Promise<OpenPage> {
       () => relayAnswers.push({ profile, path }),
     );
   });
-  const token = relayToken();
-  if (token) {
-    await o.page.evaluate((t) => sessionStorage.setItem('umbra-evm:relay-token', t), token);
-    await o.page.reload();
-    await o.page.waitForSelector('body[data-ready="true"]');
-  }
   await o.page.click('#connect');
   await o.page.waitForSelector('#cftCard', { state: 'visible' });
   return o;
@@ -230,20 +209,6 @@ async function cardState(o: OpenPage, t: StandardToken, want: string): Promise<s
 /** The token in use, from the page's records. */
 const inUse = async (o: OpenPage, stub: StubWallet): Promise<string> => ((await records(o.page, stub.address))['cft-token'] as { address: string }).address;
 
-/** UmbraDB's balance of `t` for the wallet, through the JSON-RPC MetaMask reads. */
-async function umbraBalance(o: OpenPage, evm: string, t: StandardToken): Promise<bigint> {
-  const { apiKey } = (await records(o.page, evm)).umbradb as { apiKey: string };
-  const rpc = async (method: string, params: unknown[]) => {
-    const res = await fetch(rpcUrlFor(umbra.url, apiKey), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-    return ((await res.json()) as { result: unknown }).result;
-  };
-  const listed = (await rpc(LIST_TOKENS_METHOD, [evm])) as { kind: string; contractAddress: string; address: string; symbol: string; decimals: number }[];
-  const entry = listed.find((e) => e.kind === CFT_KIND && e.contractAddress === t.address);
-  assert.ok(entry, `UmbraDB lists ${t.symbol} for ${evm}`);
-  assert.deepEqual([entry.symbol, entry.decimals], [t.symbol, t.decimals]);
-  return BigInt((await rpc('eth_call', [{ to: entry.address, data: `0x70a08231${'0'.repeat(24)}${evm.slice(2)}` }, 'latest'])) as string);
-}
-
 const registerFor = (o: OpenPage, profile: string, t: StandardToken) =>
   operation(o, profile, `Register for use: ${t.name}`, async () => (await cardRow(o, t)).locator(':scope > button.act').click());
 
@@ -293,7 +258,7 @@ test('scenario 3: wallet 1, with Y in use, presses Send on X\'s row: the page sw
   assert.ok(W1 && W2, 'scenario 2 ran first');
   const { o, stub } = W1;
   const sw = await operation(o, 'W1', `Switch to ${X.name}`, () => tableRow(o, X).getByRole('button', { name: 'Send' }).click());
-  assert.deepEqual(sw.steps, ['Read the token: found', 'Sign the token-key request: signed before', 'Read balances: read', 'Send the amounts to UmbraDB: sent']);
+  assert.deepEqual(sw.steps, ['Read the token: found', 'Sign the token-key request: signed before', 'Read balances: read']);
   assert.deepEqual([sw.balances, sw.submits, sw.proofRequests], [0, 0, 0], 'the switch proves and submits nothing');
   assert.equal(stub.count('personal_sign'), 1, 'and asks for no signature');
   assert.equal(await inUse(o, stub), X.address, 'X in use');
@@ -314,7 +279,7 @@ test('scenario 3: wallet 1, with Y in use, presses Send on X\'s row: the page sw
   evidence.wallet1TableAfterSend = rows;
 });
 
-test('scenario 4 and the independent test: wallet 2, with Y in use, presses Claim on X\'s row; X reads 97,500 for wallet 1 and 2,500 for wallet 2, in the page and in UmbraDB', { skip }, async () => {
+test('scenario 4 and the independent test: wallet 2, with Y in use, presses Claim on X\'s row; X reads 97,500 for wallet 1 and 2,500 for wallet 2, in the balances table and the card', { skip }, async () => {
   assert.ok(W1 && W2, 'scenario 3 ran first');
   const { o, stub } = W2;
   await operation(o, 'W2', 'Read balances', () => o.page.click('#bRefresh'));
@@ -336,7 +301,7 @@ test('scenario 4 and the independent test: wallet 2, with Y in use, presses Clai
   const cl = await operation(o, 'W2', `Claim ${shown(X, 2_500n)} ${X.symbol}`, () => tableRow(o, X).getByRole('button', { name: 'Claim' }).click());
   assert.deepEqual(cl.steps, [
     'Read the token: found', 'Sign the token-key request: signed before', 'Read the amounts: read',
-    'Claim the incoming amount: accepted', 'Read balances: read', 'Send the amounts to UmbraDB: sent',
+    'Claim the incoming amount: accepted', 'Read balances: read',
   ]);
   assert.deepEqual([cl.balances, cl.submits], [1, 1], 'one transaction: sweep');
   assert.equal(stub.count('personal_sign'), 1, 'no further signature');
@@ -350,17 +315,13 @@ test('scenario 4 and the independent test: wallet 2, with Y in use, presses Clai
   const card2 = `spendable ${shown(X, 2_500n)} · incoming ${shown(X, 0n)}`;
   assert.equal(await cardState(W1.o, X, card1), card1, 'wallet 1 in the card');
   assert.equal(await cardState(o, X, card2), card2, 'wallet 2 in the card');
-  const umbra1 = await umbraBalance(W1.o, W1.stub.address, X);
-  const umbra2 = await umbraBalance(o, stub.address, X);
-  assert.equal(umbra1, 97_500n);
-  assert.equal(umbra2, 2_500n);
   const needles = secretNeedles();
   for (const p of [W1.o, o]) assert.equal(hits(needles, await dumpStorage(p.page)), 0, 'no mnemonic or key in the browser storage');
   evidence.wallet2TableBeforeClaim = before;
   evidence.wallet2TableAfterClaim = rows2;
   evidence.independentTest = {
     unit: `base units; the page shows them with ${X.decimals} decimals`,
-    wallet1: { table: shown(X, 97_500n), card: card1, umbradb: umbra1.toString() },
-    wallet2: { table: shown(X, 2_500n), card: card2, umbradb: umbra2.toString() },
+    wallet1: { table: shown(X, 97_500n), card: card1 },
+    wallet2: { table: shown(X, 2_500n), card: card2 },
   };
 });

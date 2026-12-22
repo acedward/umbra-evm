@@ -8,7 +8,6 @@ import '@fontsource/instrument-sans/500.css';
 import '@fontsource/instrument-sans/600.css';
 import './styles.css';
 
-import { CHAIN_ID, CHAIN_ID_HEX, CHAIN_NAME, NATIVE_CURRENCY } from '../../mock-umbradb/src/network.ts';
 import { bytesToHex } from '../vendor/passport/src/wallet/hex.js';
 import { CftSession, type KnownRecord } from './cft.ts';
 import { formatAmount, parseAmount } from './cft/amounts.ts';
@@ -21,39 +20,43 @@ import { shortAddress } from './short.ts';
 import { tokenName, tokenSymbol } from './token-names.ts';
 import {
   configSummary,
-  hostTestValues,
+  hostSettings,
   loadSettings,
+  myOverrides,
   proofServerCommand,
-  relayToken,
+  resetSettings,
   saveSettings,
   sessionSettingsDiffer,
-  setRelayToken,
-  TEST_VALUE_FIELDS,
   type Settings,
+  type SiteSettings,
 } from './settings.ts';
 import { $, actionButton, block, copyButton, copyValue, drawBalances, drawReceive, setBusy, shortValue, showShort, startOp, type ReceiveItem, type RunningOp, type Step, type TokenRow } from './ui.ts';
-import { CFT_KIND, PASSPORT_KIND, tokenFieldsProblem, UmbraDb } from './umbradb.ts';
 import { compare, hex0x, readCredential, UmbraError, useUmbraTransport, type CheckRow, type Credential, type CredentialRead, type PageAmounts } from './umbradb-check.ts';
-import { AttestedUmbra, phaseText, reportText } from './umbradb-tee.ts';
+import { AttestedUmbra, attestedIdentity, phaseText, reportText } from './umbradb-tee.ts';
 import { addUmbraNetwork, hostUmbradb, maskedRpcUrl, switchToUmbra, UmbraWallet, watchUmbraTokens, type HostUmbra } from './umbradb-wallet.ts';
 
-let settings: Settings = loadSettings();
+/** The site's values for the settings, from the page's host; the user's own values go over them. */
+let site: SiteSettings = {};
+let settings: Settings = loadSettings(site);
+const settingsRead = hostSettings().then((values) => {
+  site = values;
+  settings = loadSettings(values);
+  showSettings();
+});
 let session: Session | undefined;
 /** The confidential token of the connected address, opened with the session. */
 let cft: CftSession | undefined;
 let busy = false;
+/** Whether this page load watched the session's tokens in the wallet, and added its network. */
 let watched = false;
 let networkAdded = false;
-/**
- * The UmbraDB the page's host forwards to (PAGE_HOST_UMBRADB_URL) or relays for (PAGE_HOST_TEE_*), read once at load:
- * with one, the wallet buttons show its session's network and tokens; without one (null), the mock's. Undefined until
- * the host answers.
- */
-let umbraUpstream: HostUmbra | null | undefined;
 /** The UmbraDB in a TEE, when the host relays for one: every UmbraDB call goes over its attested channel. */
 let attested: AttestedUmbra | undefined;
-const umbraUpstreamRead = hostUmbradb().then((u) => {
-  umbraUpstream = u;
+/**
+ * The UmbraDB the page's host forwards to (PAGE_HOST_UMBRADB_URL) or relays for (PAGE_HOST_TEE_*), read once at load:
+ * with one, the EVM wallet card shows; without one (null), it stays hidden.
+ */
+const umbraUpstreamRead: Promise<HostUmbra | null> = hostUmbradb().then((u) => {
   if (u?.tee) {
     attested = new AttestedUmbra(u.tee);
     useUmbraTransport(attested.transport, 'attested');
@@ -85,52 +88,41 @@ const input = (id: string) => $<HTMLInputElement>(id);
 function showSettings(): void {
   input('cfgProof').value = settings.proofServer;
   input('cfgRelay').value = settings.relayUrl;
-  input('cfgUmbra').value = settings.umbraUrl;
   input('cfgNetwork').value = settings.networkId;
-  input('cfgIndexer').value = settings.umbraIndexerUrl;
-  input('cfgToken').value = relayToken() ?? '';
-  $('cfgSummary').textContent = configSummary(settings);
+  const mine = Object.keys(myOverrides()).length > 0;
+  $('cfgSummary').textContent = configSummary(settings, mine);
+  $('cfgReset').hidden = !mine;
   $('dockerLine').textContent = proofServerCommand(settings.proofServer);
 }
 
-// "Use test values": shown when the page's host offers a test stack's values; fills their fields, saves nothing.
-void hostTestValues().then((values) => {
-  const button = $('cfgTest');
-  button.dataset.state = values ? 'offered' : 'none';
-  if (!values) return;
-  button.hidden = false;
-  button.onclick = () => {
-    for (const [key, id] of Object.entries(TEST_VALUE_FIELDS)) {
-      const value = values[key as keyof typeof values];
-      if (value !== undefined) input(id).value = value;
-    }
-    $('cfgMsg').textContent = 'Test values filled in. Paste the relay token, then Save.';
-  };
-});
+/** Uses `next` from now on: a change to a setting the open session uses reloads the page. */
+function applySettings(next: Settings, message: string): void {
+  const reconnect = session !== undefined && sessionSettingsDiffer(next, settings);
+  settings = next;
+  showSettings();
+  $('cfgMsg').textContent = reconnect ? `${message} Reloading to use them…` : message;
+  if (reconnect) setTimeout(() => location.reload(), 600);
+}
 
 $('fConfig').addEventListener('submit', (e) => {
   e.preventDefault();
   try {
-    const next = saveSettings({
+    applySettings(saveSettings({
       proofServer: input('cfgProof').value,
       relayUrl: input('cfgRelay').value,
-      umbraUrl: input('cfgUmbra').value,
       networkId: input('cfgNetwork').value,
-      umbraIndexerUrl: input('cfgIndexer').value,
-    });
-    setRelayToken(input('cfgToken').value);
-    const reconnect = session !== undefined && sessionSettingsDiffer(next, settings);
-    settings = next;
-    showSettings();
-    $('cfgMsg').textContent = reconnect ? 'Saved. Reloading to use the new settings…' : 'Saved.';
-    if (reconnect) setTimeout(() => location.reload(), 600);
+    }, site), 'Saved.');
   } catch (err) {
     $('cfgMsg').textContent = err instanceof Error ? err.message : String(err);
   }
 });
+$('cfgReset').onclick = () => {
+  resetSettings();
+  applySettings(loadSettings(site), 'This site\'s settings are in use again.');
+};
 $('dockerCopy').replaceWith(Object.assign(copyButton(() => $('dockerLine').textContent ?? ''), { id: 'dockerCopy' }));
 
-/** The Config card's line on the proving keys kept in the browser's storage. */
+/** The Settings card's line on the proving keys kept in the browser's storage. */
 async function drawStoredKeys(): Promise<void> {
   const mib = (bytes: number) => Math.round(bytes / 2 ** 20).toLocaleString('en-US');
   try {
@@ -166,7 +158,7 @@ function lock(on: boolean): void {
 /** Runs one operation; its error goes on the operation card (or `fallback` when there is none). */
 async function run(work: (op: { current?: RunningOp }) => Promise<void>, fallback = 'startErr'): Promise<void> {
   if (busy) return;
-  for (const id of ['startErr', 'actErr', 'cftErr']) $(id).hidden = true;
+  for (const id of ['startErr', 'actErr', 'cftErr', 'evmErr']) $(id).hidden = true;
   lock(true);
   const ctx: { current?: RunningOp } = {};
   try {
@@ -211,6 +203,7 @@ function labelStart(reconnect: boolean): void {
  * network.
  */
 async function labelStartFromWallet(provider: Eip1193): Promise<string | undefined> {
+  await settingsRead;
   const accounts = await provider.request({ method: 'eth_accounts' }).catch(() => []);
   const evm = Array.isArray(accounts) && typeof accounts[0] === 'string' ? accounts[0] : undefined;
   const reconnect = await (evm !== undefined ? holdsAccount(evm, settings.networkId) : holdsAnyAccount(settings.networkId)).catch(() => false);
@@ -220,6 +213,7 @@ async function labelStartFromWallet(provider: Eip1193): Promise<string | undefin
 
 async function connect(): Promise<Session> {
   if (session) return session;
+  await settingsRead;
   const provider = wallet();
   session = await Session.open(provider, settings);
   labelStart(session.account !== undefined);
@@ -253,12 +247,11 @@ async function showAccount(changed: string[] = []): Promise<void> {
   const s = session!;
   $('start').hidden = s.record !== undefined;
   $('balances').hidden = false;
-  $('evmCard').hidden = false;
   showShort('acct', s.record?.address, 'none yet');
   showShort('evm', s.evm);
-  await drawNetworkFields();
-  if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
   await drawTable(changed);
+  $('evmCard').hidden = !(await umbraUpstreamRead);
+  if ($<HTMLDetailsElement>('netManual').open) void drawManual();
   await drawCft();
   const pending = s.record ? await s.pendingChange() : undefined;
   $('changeNotice').hidden = !pending;
@@ -279,60 +272,40 @@ async function drawTable(changed: string[] = []): Promise<void> {
   const tokens = cft ? await tokenRows(cft, changed) : [];
   if (draw !== tableDraws || !session) return;
   drawBalances(session.record ? session.holdings : undefined, { inboxReadable: session.record?.inboxReadable ?? true, onSend: openSend, changed, tokens });
-  $('netStatus').textContent = !networkAdded
-    ? 'Add the UmbraDB network to your wallet, then watch your private tokens there.'
-    : watched ? 'Your wallet has the network and shows these tokens.' : 'The network is in your wallet. Watch the tokens to see their balances there.';
+  await drawEvm();
 }
 
-/** The UmbraDB RPC URL as the page shows it: the API key cut to its first 4 characters. */
+/** The session's RPC URL as the page shows it: the session token cut to its first 4 characters. */
 let rpcShown = '';
 
-/** Add Network Manually: the fields of MetaMask's "Add a custom network" form, with this page's values. */
+/** "Add them by hand instead": MetaMask's "Add a custom network" fields, then each token's "Custom token" fields. */
+async function drawManual(): Promise<void> {
+  await drawNetworkFields();
+  await drawWatchList();
+}
+
+/** MetaMask's "Add a custom network" fields, with the kept session's values. */
 async function drawNetworkFields(): Promise<void> {
   const uw = await umbraWallet();
-  if (uw) {
-    // UmbraDB's network names the session in its RPC URL: shown once a session is open.
-    const kept = await uw.kept();
-    if (!kept) {
-      $('netFields').replaceChildren(Object.assign(document.createElement('dd'), {
-        className: 'hint',
-        textContent: 'Press Add Network Automatically once: it opens your UmbraDB session, whose RPC URL this form needs. Its fields then show here.',
-      }));
-      return;
-    }
-    rpcShown = maskedRpcUrl(kept.network, kept.token);
-    const chainId = copyValue(String(BigInt(kept.network.chainId)));
-    chainId.append(` (hex ${kept.network.chainId})`);
-    fillNetworkFields([
-      ['Network name', copyValue(kept.network.chainName)],
-      ['Default RPC URL', copyValue(rpcShown, kept.network.rpcUrl)],
-      ['Chain ID', chainId],
-      ['Currency symbol', copyValue(kept.network.nativeCurrency.symbol)],
-      ['Block explorer URL', 'leave empty'],
-    ]);
+  // UmbraDB's network names the session in its RPC URL: shown once a session is open.
+  const kept = await uw?.kept();
+  if (!kept) {
+    $('netFields').replaceChildren(Object.assign(document.createElement('dd'), {
+      className: 'hint',
+      textContent: 'Share your viewing keys first (step 2): the session it opens has the RPC URL this form needs.',
+    }));
     return;
   }
-  const umbra = umbraDb();
-  let rpc: HTMLElement | string = 'set UmbraDB in Config';
-  rpcShown = '';
-  if (umbra) {
-    const key = await umbra.apiKey();
-    const full = umbra.rpcUrl(key);
-    const masked = new URL(full);
-    masked.searchParams.set('api-key', `${key.slice(0, 4)}...`);
-    rpcShown = masked.toString();
-    rpc = copyValue(rpcShown, full);
-  }
-  const chainId = copyValue(String(CHAIN_ID));
-  chainId.append(` (hex ${CHAIN_ID_HEX})`);
-  const fields: [string, HTMLElement | string][] = [
-    ['Network name', copyValue(CHAIN_NAME)],
-    ['Default RPC URL', rpc],
+  rpcShown = maskedRpcUrl(kept.network, kept.token);
+  const chainId = copyValue(String(BigInt(kept.network.chainId)));
+  chainId.append(` (hex ${kept.network.chainId})`);
+  fillNetworkFields([
+    ['Network name', copyValue(kept.network.chainName)],
+    ['Default RPC URL', copyValue(rpcShown, kept.network.rpcUrl)],
     ['Chain ID', chainId],
-    ['Currency symbol', copyValue(NATIVE_CURRENCY.symbol)],
+    ['Currency symbol', copyValue(kept.network.nativeCurrency.symbol)],
     ['Block explorer URL', 'leave empty'],
-  ];
-  fillNetworkFields(fields);
+  ]);
 }
 
 function fillNetworkFields(fields: [string, HTMLElement | string][]): void {
@@ -345,27 +318,17 @@ function fillNetworkFields(fields: [string, HTMLElement | string][]): void {
   }));
 }
 
-/** Watch Tokens Manually: each token UmbraDB lists for this wallet, with MetaMask's "Custom token" fields. */
+/** Each token UmbraDB lists for the kept session, with MetaMask's "Custom token" fields. */
 async function drawWatchList(): Promise<void> {
   const list = $('watchList');
   const uw = await umbraWallet();
-  const umbra = umbraDb();
-  if (!uw && (!umbra || !session)) {
-    list.textContent = 'Set UmbraDB in Config first.';
+  const kept = await uw?.kept();
+  if (!uw || !kept) {
+    list.textContent = '';
     return;
   }
   try {
-    let tokens: { address: string; symbol: string; decimals: number }[];
-    if (uw) {
-      const kept = await uw.kept();
-      if (!kept) {
-        list.textContent = 'Press Add Network Automatically or Watch Tokens Automatically once: they open your UmbraDB session, whose tokens show here.';
-        return;
-      }
-      tokens = await uw.tokens(kept.token);
-    } else {
-      tokens = await umbra!.listTokens(session!.evm);
-    }
+    const tokens = await uw.tokens(kept.token);
     if (tokens.length === 0) {
       list.innerHTML = '<p class="hint">No tokens yet.</p>';
       return;
@@ -387,16 +350,12 @@ async function drawWatchList(): Promise<void> {
     }));
   } catch (e) {
     list.textContent = e instanceof UmbraError && e.code === 'unknown-session'
-      ? 'UmbraDB no longer knows your session. Press Watch Tokens Automatically: it opens a new one.'
+      ? 'UmbraDB no longer knows your session. Share your viewing keys again (step 2): it opens a new one.'
       : `UmbraDB did not list the tokens: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
-function umbraDb(): UmbraDb | undefined {
-  return settings.umbraUrl && session ? new UmbraDb(settings.umbraUrl, session.store) : undefined;
-}
-
-/** The real UmbraDB's wallet flow, when the page's host forwards to one; undefined for the mock's. */
+/** UmbraDB's wallet flow for this wallet, when the site has an UmbraDB; undefined when it has none. */
 async function umbraWallet(): Promise<UmbraWallet | undefined> {
   const upstream = await umbraUpstreamRead;
   return upstream && session ? new UmbraWallet(session.store, upstream.upstream, session.evm) : undefined;
@@ -464,10 +423,7 @@ async function tokenRows(c: CftSession, changed: string[]): Promise<TokenRow[]> 
   });
 }
 
-/**
- * Reads the balances from the chain (the Passport account's, the confidential token account's) and, with UmbraDB set,
- * posts them there: step `i`, and `i + 1` for UmbraDB.
- */
+/** Reads the balances from the chain (the Passport account's, the confidential token account's): step `i`. */
 async function readBalances(op: RunningOp, i: number, changed: string[] = []): Promise<void> {
   const s = session!;
   const c = cft!;
@@ -484,38 +440,6 @@ async function readBalances(op: RunningOp, i: number, changed: string[] = []): P
   }
   op.note(i, read.join(' · ') || 'nothing to read yet');
   op.done(i, 'read');
-  const umbra = umbraDb();
-  const sent: string[] = [];
-  const unsent: string[] = [];
-  if (umbra) {
-    op.state(i + 1, 'reading', 'sending');
-    if (s.record?.inboxReadable) {
-      await umbra.register(PASSPORT_KIND, s.record.address, bytesToHex(s.enc!.secretKey), s.evm);
-      await umbra.postAmounts(PASSPORT_KIND, s.record.address, bytesToHex(s.enc!.secretKey), holdings.map((h: Holding) => ({
-        tokenType: h.colorHex, amount: h.balance.toString(), name: tokenName(h.colorHex), symbol: tokenSymbol(h.colorHex), decimals: 0,
-      })));
-      sent.push('Passport account');
-    } else if (s.record) unsent.push('inbox not readable');
-    const t = c.token;
-    if (t && c.registered) {
-      const problem = tokenFieldsProblem(t);
-      if (c.spendable === null || c.pending === null) unsent.push(`${t.symbol} amount unreadable`);
-      else if (problem) unsent.push(`${t.symbol}: ${problem}`);
-      else {
-        await umbra.register(CFT_KIND, t.address, c.viewingKey(), s.evm);
-        await umbra.postAmounts(CFT_KIND, t.address, c.viewingKey(), [{
-          tokenType: null, amount: (c.spendable + c.pending).toString(), name: t.name, symbol: t.symbol, decimals: t.decimals,
-        }]);
-        sent.push(t.symbol);
-      }
-    }
-  }
-  if (!umbra) op.skip(i + 1, umbraUpstream ? 'UmbraDB reads the chain itself' : 'no UmbraDB set');
-  else if (sent.length === 0) op.skip(i + 1, unsent.join(' · ') || 'nothing to send yet');
-  else {
-    op.note(i + 1, [...sent, ...unsent].join(' · '));
-    op.done(i + 1, 'sent');
-  }
   await showAccount(changed);
 }
 
@@ -532,12 +456,10 @@ const createOp = () => startOp('Creating your Midnight account', [
   { title: 'Add verifier keys, then retire the maintenance authority', note: `transactions 2 to ${CREATION_TXS - 1}` },
   { title: 'Activate your wallet as the first device', note: 'activate_initial_device_with_evm_k256' },
   { title: 'Read balances' },
-  { title: 'Register your account and tokens with UmbraDB' },
 ]);
 const reconnectOp = () => startOp('Reconnecting to your Midnight account', [
   { title: 'Connect the EVM wallet', note: 'the account is in this browser: no signature, no transaction' },
   { title: 'Read balances' },
-  { title: 'Register your account and tokens with UmbraDB' },
 ]);
 
 $('create').onclick = () => run(async (ctx) => {
@@ -574,8 +496,7 @@ $('fRestore').addEventListener('submit', (e) => {
       { title: 'Read the account', note: 'its circuits are compared with this page\'s' },
       { title: 'Sign the privacy-key request, twice', note: 'the account must hold this wallet\'s entry' },
       { title: 'Read balances' },
-      { title: 'Register your account and tokens with UmbraDB' },
-    ]);
+        ]);
     ctx.current = op;
     op.state(0, 'signing', 'asking');
     const s = await connect();
@@ -615,17 +536,17 @@ function drawCheck(rows: CheckRow[], text: string): void {
 
 $('bUmbraCheck').onclick = () => run(async (ctx) => {
   await umbraUpstreamRead;
-  const op = startOp('Check UmbraDB', [
+  if (!umbraChecked()) throw new PageError(VERIFY_FIRST);
+  const op = startOp('Compare UmbraDB with this page', [
     { title: 'Read the account\'s inbox and coins' },
-    { title: 'Send the amounts to UmbraDB' },
     { title: 'Read the same accounts\' holdings from UmbraDB', note: `${umbraRoute()}, one session per account` },
   ]);
   ctx.current = op;
   await readBalances(op, 0);
   const s = session!;
   const c = cft!;
-  const verified = await verifyUmbra(op, 2);
-  op.state(2, 'reading', 'reading');
+  const verified = await verifyUmbra(op, 1);
+  op.state(1, 'reading', 'reading');
   const page: PageAmounts = { tokens: [] };
   let passport: CredentialRead | undefined;
   if (s.record && s.record.inboxReadable && s.enc) {
@@ -654,14 +575,14 @@ $('bUmbraCheck').onclick = () => run(async (ctx) => {
   const differ = rows.filter((r) => r.result === 'differs').length;
   const matched = rows.filter((r) => r.result === 'match').length;
   const summary = `${matched} match, ${differ} differ, ${rows.length - matched - differ} not compared`;
-  op.note(2, `${summary}${heights.length ? ` · UmbraDB at block ${heights.join(', ')}` : ''}${verified ? ` · ${verified}` : ''}`);
-  op.done(2, 'read');
+  op.note(1, `${summary}${heights.length ? ` · UmbraDB at block ${heights.join(', ')}` : ''}${verified ? ` · ${verified}` : ''}`);
+  op.done(1, 'read');
   drawCheck(rows, `Amounts in base units. This page read the chain just now; UmbraDB answered${heights.length ? ` at block ${heights.join(', ')}` : ''}. A transaction in the last few blocks can show as a difference until UmbraDB follows it.`);
-  op.finish(`UmbraDB check: ${summary}. Show the steps`);
-}, 'actErr');
+  op.finish(`UmbraDB compared: ${summary}. Show the steps`);
+}, 'evmErr');
 
 $('bRefresh').onclick = () => run(async (ctx) => {
-  const op = startOp('Read balances', [{ title: 'Read the account\'s inbox and coins' }, { title: 'Send the amounts to UmbraDB' }]);
+  const op = startOp('Read balances', [{ title: 'Read the account\'s inbox and coins' }]);
   ctx.current = op;
   await readBalances(op, 0);
   op.finish('Balances read. Show the steps');
@@ -726,7 +647,6 @@ $('fSend').addEventListener('submit', (e) => {
       { title: 'Wallet approves keeping the change' },
       { title: 'Record the change coin', note: 'append_inbox_with_evm_k256' },
       { title: 'Read balances' },
-      { title: 'Send the amounts to UmbraDB' },
     ]);
     ctx.current = op;
     await session!.withdraw(h.colorHex, amount, to, op);
@@ -745,7 +665,6 @@ function sendToken(text: string, to: string, fail: (m: string) => void): void {
     const op = tokenOp(t.address, `Send ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
       { title: 'Send from your token account', note: 'transfer' },
       { title: 'Read balances' },
-      { title: 'Send the amounts to UmbraDB' },
     ]);
     ctx.current = op;
     await cft!.transfer(to, amount, op);
@@ -766,7 +685,6 @@ function claim(t: CardToken, incoming: bigint): Promise<void> {
       ...(switching ? [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read the amounts', note: 'the incoming amount to claim, from the chain' }] : []),
       { title: 'Claim the incoming amount', note: 'sweep' },
       { title: 'Read balances' },
-      { title: 'Send the amounts to UmbraDB' },
     ];
     const op = tokenOp(t.address, `Claim ${formatAmount(incoming, t.decimals)} ${t.symbol}`, steps);
     ctx.current = op;
@@ -817,7 +735,6 @@ $('bChange').onclick = () => run(async (ctx) => {
     { title: 'Wallet approves keeping the change' },
     { title: 'Record the change coin', note: 'append_inbox_with_evm_k256' },
     { title: 'Read balances' },
-    { title: 'Send the amounts to UmbraDB' },
   ]);
   ctx.current = op;
   await session!.recordChange(op, 0);
@@ -1019,7 +936,6 @@ function registerForUse(address: string, label: string, key = address): void {
       SIGN_TOKEN_KEY,
       { title: 'Register your token account', note: 'register: your account id and encryption key' },
       { title: 'Read balances' },
-      { title: 'Send the amounts to UmbraDB' },
     ]);
     ctx.current = op;
     await connect();
@@ -1040,7 +956,7 @@ function registerForUse(address: string, label: string, key = address): void {
  * skipped when this browser holds the token key, and the balances are read.
  */
 async function switchTo(t: CardToken, ctx: { current?: RunningOp }): Promise<RunningOp> {
-  const op = tokenOp(t.address, `Switch to ${tokenLabel(t)}`, [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read balances' }, { title: 'Send the amounts to UmbraDB' }]);
+  const op = tokenOp(t.address, `Switch to ${tokenLabel(t)}`, [READ_TOKEN, SIGN_TOKEN_KEY, { title: 'Read balances' }]);
   ctx.current = op;
   await cft!.use(t.address, op);
   await readBalances(op, 2, [t.address]);
@@ -1085,7 +1001,6 @@ function mintForm(t: CardToken): HTMLFormElement {
       const op = tokenOp(t.address, `Mint ${formatAmount(amount, t.decimals)} ${t.symbol}`, [
         { title: 'Mint', note: 'mint: it arrives as the recipient\'s incoming amount' },
         { title: 'Read balances' },
-        { title: 'Send the amounts to UmbraDB' },
       ]);
       ctx.current = op;
       await cft!.mint(amount, to, op);
@@ -1112,6 +1027,80 @@ $('fOther').addEventListener('submit', (e) => {
   registerForUse(typed, shortAddress(typed) || 'a token', 'other');
 });
 
+// ── EVM wallet ─────────────────────────────────────────────────────────────
+//
+// Three steps, each its own press, so that the user sees what UmbraDB runs before any key of theirs is sent:
+//   1. Verify UmbraDB: its TEE attestation, and what it established (nothing of the user's is sent);
+//   2. Share viewing keys: opens the UmbraDB session with the accounts' read-only keys, over the attested channel;
+//   3. Add to MetaMask: adds the session's network, switches to it and watches each token (no key is sent).
+
+const VERIFY_FIRST = 'Verify UmbraDB first (step 1): the page sends it no key before you have seen what it runs.';
+const SHARE_FIRST = 'Share your viewing keys first (step 2): UmbraDB has no session for your accounts as they are now.';
+
+/** With an UmbraDB that is not attested: the user pressed Verify and was shown that nothing proves what it runs. */
+let umbraSeen = false;
+
+/** Whether step 1 is done: the attested UmbraDB verified (a verified session is held), or the user saw it is not attested. */
+const umbraChecked = (): boolean => (attested ? attested.report !== undefined : umbraSeen);
+
+/** Step 1's fields: what the verification established, each value with what it means. */
+function drawIdentity(): void {
+  const fields = $('verifyFields');
+  const report = attested?.report;
+  fields.hidden = !report;
+  if (!attested || !report) return;
+  fields.replaceChildren(...attestedIdentity(report, attested.settings).flatMap((line) => {
+    const dt = document.createElement('dt');
+    dt.textContent = line.label;
+    const dd = document.createElement('dd');
+    dd.append(line.full ? copyValue(line.value, line.full) : line.value);
+    if (!report.wardenVerdict.verified && line.label === 'Software') dd.classList.add('warn');
+    dd.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: line.hint }));
+    return [dt, dd];
+  }));
+}
+
+/** The EVM wallet card: each step's text, whether it is done, and which buttons can be pressed. */
+async function drawEvm(): Promise<void> {
+  const upstream = await umbraUpstreamRead;
+  if (!upstream || !session) return;
+  const checked = umbraChecked();
+  const report = attested?.report;
+  $('evmVerify').dataset.done = String(checked);
+  $('verifyText').textContent = attested
+    ? report
+      ? `Verified at ${new Date(report.establishedAt).toLocaleTimeString()}. Compare the registration and the app disk with the public registry and the build they name.`
+      : 'Before it sends anything, the page checks UmbraDB\'s TEE attestation: genuine AMD SEV-SNP hardware, running the software registered for this deployment. Nothing of yours is sent.'
+    : checked
+      ? `This UmbraDB is not attested: this site's server forwards to ${upstream.upstream.replace(/\/$/, '')}, and nothing proves what software runs there. Share your keys only if you trust its operator.`
+      : 'This site reaches UmbraDB through its own server. Check what that means before you share anything.';
+  $('verifyText').classList.toggle('warn', !attested && checked);
+  drawIdentity();
+
+  const uw = await umbraWallet();
+  const { credentials, what } = await umbraCredentials();
+  const shared = !!uw && (await uw.keptFor(credentials));
+  $('evmShare').dataset.done = String(shared);
+  $('shareText').textContent = credentials.length === 0
+    ? 'Nothing to share yet: create your account, or register a confidential token.'
+    : shared
+      ? `Shared: UmbraDB reads ${what.join(', ')} for this wallet. Share again after you register another token.`
+      : `Sends the viewing keys of ${what.join(', ')} ${attested ? 'over the attested channel, to the UmbraDB verified in step 1' : 'to this UmbraDB'}. They let it read your balances, never spend them.`;
+  block($<HTMLButtonElement>('bShare'), !checked || credentials.length === 0, !checked ? VERIFY_FIRST : 'There is nothing to share yet.');
+
+  $('evmWallet').dataset.done = String(shared && watched);
+  $('netStatus').textContent = !shared
+    ? 'Adds UmbraDB\'s network to MetaMask, then your private tokens, so MetaMask shows their balances.'
+    : watched
+      ? 'MetaMask has the network and shows your tokens. If it still shows 0, switch to another network and back.'
+      : networkAdded ? 'The network is in MetaMask. Add to MetaMask again to watch the tokens.' : 'Adds UmbraDB\'s network to MetaMask, then your private tokens, so MetaMask shows their balances.';
+  block($<HTMLButtonElement>('bMetaMask'), !shared, SHARE_FIRST);
+
+  block($<HTMLButtonElement>('bUmbraCheck'), !checked, VERIFY_FIRST);
+  const kept = await uw?.kept();
+  block($<HTMLButtonElement>('bEndSession'), !kept, 'There is no UmbraDB session to end.');
+}
+
 /** Opens or reuses the UmbraDB session for this wallet's accounts: step `i`. */
 async function openUmbraSession(op: RunningOp, i: number, uw: UmbraWallet) {
   const verified = await verifyUmbra(op, i);
@@ -1120,114 +1109,106 @@ async function openUmbraSession(op: RunningOp, i: number, uw: UmbraWallet) {
   if (credentials.length === 0) throw new PageError('UmbraDB has no account of yours to read yet: open a Passport account, or register a confidential token and sign its key.');
   const s = await uw.session(credentials);
   rpcShown = maskedRpcUrl(s.network, s.token);
-  op.note(i, `${what.join(', ')} · ${s.fresh ? 'a new session' : 'the session kept in this browser'} · ${s.network.chainName}${verified ? ` · ${verified}` : ''}`);
-  op.done(i, s.fresh ? 'opened' : 'reused');
+  op.note(i, `${what.join(', ')} · ${s.opened ? 'a new session' : 'the session kept in this browser'} · ${s.network.chainName}${verified ? ` · ${verified}` : ''}`);
+  op.done(i, s.opened ? 'opened' : 'reused');
   return s;
 }
 
-$('bNetwork').onclick = () => run(async (ctx) => {
-  const uw = await umbraWallet();
-  if (uw) {
-    const op = startOp('Add the UmbraDB network to the wallet', [
-      { title: 'Open or reuse your UmbraDB session', note: umbraRoute() },
-      { title: 'Wallet adds the custom network' },
-    ]);
+$('bVerify').onclick = () => run(async (ctx) => {
+  const upstream = await umbraUpstreamRead;
+  if (!upstream) throw new PageError('This site has no UmbraDB.');
+  if (!attested) {
+    const op = startOp('Check what UmbraDB is running', [{ title: 'Look for a TEE attestation', note: `this site's server forwards to ${upstream.upstream.replace(/\/$/, '')}` }]);
     ctx.current = op;
-    const s = await openUmbraSession(op, 0, uw);
-    op.note(1, rpcShown);
-    op.state(1, 'signing', 'asking');
+    op.skip(0, 'none: this UmbraDB is not in a TEE');
+    umbraSeen = true;
+    await drawEvm();
+    op.finish('This UmbraDB is not attested. Show the steps');
+    return;
+  }
+  const op = startOp('Verify UmbraDB', [{ title: 'Verify UmbraDB\'s TEE attestation', note: 'nothing of yours is sent' }]);
+  ctx.current = op;
+  // A fresh verification each time, so its checks run in front of whoever is watching.
+  await attested.close();
+  await drawEvm();
+  const verified = await verifyUmbra(op, 0);
+  op.note(0, verified ?? '');
+  op.done(0, 'verified');
+  await drawEvm();
+  op.finish('UmbraDB verified: see what it runs in step 1. Show the steps');
+}, 'evmErr');
+
+$('bShare').onclick = () => run(async (ctx) => {
+  const uw = await umbraWallet();
+  if (!uw) throw new PageError('This site has no UmbraDB.');
+  if (!umbraChecked()) throw new PageError(VERIFY_FIRST);
+  const op = startOp('Share your viewing keys with UmbraDB', [{ title: 'Open or reuse your UmbraDB session', note: umbraRoute() }]);
+  ctx.current = op;
+  await openUmbraSession(op, 0, uw);
+  await drawEvm();
+  if ($<HTMLDetailsElement>('netManual').open) void drawManual();
+  op.finish('Viewing keys shared. Next: Add to MetaMask. Show the steps');
+}, 'evmErr');
+
+$('bMetaMask').onclick = () => run(async (ctx) => {
+  const uw = await umbraWallet();
+  if (!uw) throw new PageError('This site has no UmbraDB.');
+  const op = startOp('Show your private balances in MetaMask', [
+    { title: 'Reuse your UmbraDB session', note: `${umbraRoute()}; no key is sent` },
+    { title: 'Wallet adds and switches to the UmbraDB network' },
+    { title: 'Watch each token' },
+  ]);
+  ctx.current = op;
+  const verified = await verifyUmbra(op, 0);
+  op.state(0, 'reading', 'binding');
+  const { credentials } = await umbraCredentials();
+  const s = await uw.current(credentials);
+  if (!s) throw new PageError(SHARE_FIRST);
+  rpcShown = maskedRpcUrl(s.network, s.token);
+  op.note(0, `${s.network.chainName} · ${rpcShown}${verified ? ` · ${verified}` : ''}`);
+  op.done(0, 'reused');
+  op.state(1, 'signing', 'asking');
+  // A session whose RPC URL the wallet was not given yet is added; a wallet without the network gets it on switching.
+  let added = false;
+  if (s.fresh) {
     await addUmbraNetwork(wallet(), s);
-    networkAdded = true;
-    op.done(1, 'added');
-    await drawTable();
-    if ($<HTMLDetailsElement>('netManual').open) void drawNetworkFields();
-    op.finish('Network added. Show the steps');
-    return;
+    added = true;
   }
-  const umbra = umbraDb();
-  if (!umbra) throw new PageError('Set UmbraDB in Config first.');
-  const op = startOp('Add the UmbraDB network to the wallet', [{ title: 'Wallet adds the custom network', note: rpcShown }]);
-  ctx.current = op;
-  op.state(0, 'signing', 'asking');
-  await umbra.addNetwork(wallet());
+  added = (await switchToUmbra(wallet(), s)) || added;
+  await uw.addedToWallet(s.network.rpcUrl);
   networkAdded = true;
-  op.done(0, 'added');
-  await drawTable();
-  op.finish('Network added. Show the steps');
-}, 'actErr');
-
-$('bWatch').onclick = () => run(async (ctx) => {
-  const uw = await umbraWallet();
-  if (uw) {
-    const op = startOp('Watch the private tokens in the wallet', [
-      { title: 'Open or reuse your UmbraDB session', note: umbraRoute() },
-      { title: 'Switch the wallet to the UmbraDB network' },
-      { title: 'Watch each token' },
-    ]);
-    ctx.current = op;
-    const s = await openUmbraSession(op, 0, uw);
-    op.state(1, 'signing', 'asking');
-    // A new session has a new RPC URL: the wallet's network must point at it. A wallet without the network gets it.
-    let added = false;
-    if (s.fresh) {
-      await addUmbraNetwork(wallet(), s);
-      added = true;
-    }
-    added = (await switchToUmbra(wallet(), s)) || added;
-    networkAdded = true;
-    op.done(1, added ? 'added and switched' : 'switched');
-    op.state(2, 'reading', 'listing');
-    const tokens = await uw.tokens(s.token);
-    const skipped: string[] = [];
-    let n = 0;
-    await watchUmbraTokens(wallet(), tokens, (t, problem) => {
-      if (problem) skipped.push(`${t.symbol}: ${problem}`);
-      else {
-        n += 1;
-        op.note(2, `${t.name} (${t.symbol}) · ${t.address}`);
-        op.state(2, 'signing', `${n} watched`);
-      }
-    });
-    if (tokens.length === 0) op.note(2, 'UmbraDB holds no token of yours yet');
-    else if (skipped.length) op.note(2, `skipped ${skipped.join(' · ')}`);
-    op.done(2, `${n} watched`);
-    watched = n > 0;
-    await drawTable();
-    if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
-    op.finish('Tokens watched. Show the steps');
-    return;
-  }
-  const umbra = umbraDb();
-  if (!umbra) throw new PageError('Set UmbraDB in Config first.');
-  const op = startOp('Watch the private tokens in the wallet', [{ title: 'Switch the wallet to the UmbraDB network' }, { title: 'Watch each token' }]);
-  ctx.current = op;
-  op.state(0, 'signing', 'asking');
+  op.note(1, `${s.network.chainName} · ${rpcShown}`);
+  op.done(1, added ? 'added and switched' : 'switched');
+  op.state(2, 'reading', 'listing');
+  const tokens = await uw.tokens(s.token);
+  const skipped: string[] = [];
   let n = 0;
-  const tokens = await umbra.watchTokens(wallet(), session!.evm, (t) => {
-    if (n === 0) op.done(0, 'switched');
-    n += 1;
-    op.note(1, `${t.symbol} · ${t.address}`);
-    op.state(1, 'signing', `${n} watched`);
+  await watchUmbraTokens(wallet(), tokens, (t, problem) => {
+    if (problem) skipped.push(`${t.symbol}: ${problem}`);
+    else {
+      n += 1;
+      op.note(2, `${t.name} (${t.symbol}) · ${t.address}`);
+      op.state(2, 'signing', `${n} watched`);
+    }
   });
-  if (n === 0) op.done(0, 'switched');
-  op.done(1, `${tokens.length} watched`);
-  watched = tokens.length > 0;
-  await drawTable();
-  if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
-  op.finish('Tokens watched. Show the steps');
-}, 'actErr');
+  if (tokens.length === 0) op.note(2, 'UmbraDB holds no token of yours yet');
+  else if (skipped.length) op.note(2, `skipped ${skipped.join(' · ')}`);
+  op.done(2, `${n} watched`);
+  watched = n > 0;
+  await drawEvm();
+  if ($<HTMLDetailsElement>('netManual').open) void drawManual();
+  op.finish('Your private balances are in MetaMask. Show the steps');
+}, 'evmErr');
 
-$('watchManual').addEventListener('toggle', () => {
-  if ($<HTMLDetailsElement>('watchManual').open) void drawWatchList();
+$('netManual').addEventListener('toggle', () => {
+  if ($<HTMLDetailsElement>('netManual').open) void drawManual();
 });
 
-// With a real UmbraDB the wallet's network names a session: this ends it. Wallets let a page add a network, not remove
-// one, so removing it is left to the user.
-void umbraUpstreamRead.then((u) => ($('endSessionRow').hidden = !u));
-
+// The wallet's network names a session: this ends it. Wallets let a page add a network, not remove one, so removing
+// it is left to the user.
 $('bEndSession').onclick = () => run(async (ctx) => {
   const uw = await umbraWallet();
-  if (!uw) throw new PageError('There is no UmbraDB session to end: this page uses the stand-in UmbraDB.');
+  if (!uw) throw new PageError('This site has no UmbraDB.');
   const op = startOp('End your UmbraDB session', [
     { title: 'UmbraDB closes the session', note: umbraRoute() },
     { title: 'Remove the network in your wallet', note: 'a page cannot do this: the wallet asks the user' },
@@ -1250,10 +1231,10 @@ $('bEndSession').onclick = () => run(async (ctx) => {
   networkAdded = false;
   watched = false;
   rpcShown = '';
-  await drawTable();
-  if ($<HTMLDetailsElement>('netManual').open) void drawNetworkFields();
+  await drawEvm();
+  if ($<HTMLDetailsElement>('netManual').open) void drawManual();
   op.finish(`Session ended. Remove "${network.chainName}" in your wallet. Show the steps`);
-}, 'actErr');
+}, 'evmErr');
 
 // ── Start ──────────────────────────────────────────────────────────────────
 

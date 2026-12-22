@@ -83,7 +83,7 @@ test('the card is closed after connect and after a reload; opened on preprod it 
     assert.equal(await o.page.isVisible('#balances'), false, 'no account and no token: no balances card');
     await openCard(o);
     assert.equal((await o.page.textContent('#cftBox > p.hint'))!.trim(),
-      'Register for use, then Mint tokens. Claim and Send are in Balances. Amounts are encrypted on chain; only your keys read yours.');
+      'Get test tokens to try: press Register for use on a token, then Mint tokens. Claim and Send are in your account\'s table. Amounts are encrypted on chain; only your keys read yours.');
     const rows = await listed(o);
     assert.deepEqual(rows.map((r) => r.address), [TOKEN_A!.address, TOKEN_C!.address], 'exactly the two standard tokens');
     assert.deepEqual([TOKEN_A!.decimals, TOKEN_C!.decimals], [6, 0]);
@@ -451,7 +451,7 @@ test('on the row of a token not in use, Claim and Send switch to that token firs
     await rowA.getByRole('button', { name: 'Send' }).click();
     const sent = await opOutcome(o.page);
     assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Switch to UmbraCFT-A');
-    assert.deepEqual(await stepTitles(o), ['Read the token', 'Sign the token-key request', 'Read balances', 'Send the amounts to UmbraDB']);
+    assert.deepEqual(await stepTitles(o), ['Read the token', 'Sign the token-key request', 'Read balances']);
     assert.equal(sent.state, 'stopped');
     assert.match(sent.error, /There is no contract at that address on preprod\. Nothing was signed\./);
     assert.equal(await o.page.isVisible('#sendCard'), false);
@@ -463,7 +463,7 @@ test('on the row of a token not in use, Claim and Send switch to that token firs
     await rowA.getByRole('button', { name: 'Claim' }).click();
     const claimed = await opOutcome(o.page);
     assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Claim 5 UmbraCFT-A');
-    assert.deepEqual(await stepTitles(o), ['Read the token', 'Sign the token-key request', 'Read the amounts', 'Claim the incoming amount', 'Read balances', 'Send the amounts to UmbraDB']);
+    assert.deepEqual(await stepTitles(o), ['Read the token', 'Sign the token-key request', 'Read the amounts', 'Claim the incoming amount', 'Read balances']);
     assert.equal(claimed.state, 'stopped');
     assert.match(claimed.error, /There is no contract at that address on preprod\. Nothing was signed\./);
     // Both rows stay, as last read.

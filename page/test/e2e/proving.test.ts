@@ -12,8 +12,7 @@
 //                         and Create account deploys a new account
 //
 // Runs only with E2E_PROVING=1 and:
-//   E2E_RELAY_URL          the relay; E2E_RELAY_TOKEN_FILE a file holding its bearer token when it needs one (the page
-//                          keeps it in the tab's session)
+//   E2E_RELAY_URL          the relay
 //   E2E_PROOF_SERVER       the user's proof server (default http://localhost:6300)
 //   E2E_NETWORK            the network id (default undeployed)
 //   PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS, PAGE_HOST_SECRETS_ENV_FILE  passed to the page's
@@ -26,7 +25,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -74,17 +73,10 @@ const settings = () => ({
   networkId: process.env.E2E_NETWORK?.trim() || 'undeployed',
 });
 
-/** The page with the relay token in the tab's session, as Config keeps it. */
+/** The page with this run's settings. */
 async function open(stub: StubWallet): Promise<OpenPage> {
   const o = await openPage(host.url, stub, settings());
   opened.push(o);
-  const tokenFile = process.env.E2E_RELAY_TOKEN_FILE?.trim();
-  const token = tokenFile ? readFileSync(tokenFile, 'utf8').trim() : undefined;
-  if (token) {
-    await o.page.evaluate((t) => sessionStorage.setItem('umbra-evm:relay-token', t), token);
-    await o.page.reload();
-    await o.page.waitForSelector('body[data-ready="true"]');
-  }
   return o;
 }
 

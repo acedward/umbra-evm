@@ -2,9 +2,11 @@
 // one row per confidential token, each with its own buttons. A token cell shows the token's name over its id
 // as first 4 "..." last 4; the Coins column shows a shielded token's unspent coins and "—" for a confidential token;
 // every other address shows as first 6 "..." last 6, with the full value in its tooltip and a copy button that
-// copies the full value. The wallet card has four items: the two network ways, with MetaMask's field names for a custom
-// network, and the two token ways, with the tokens UmbraDB lists for this wallet. The indexer is a stand-in that
-// knows no contract, the mock UmbraDB runs in this process, and MetaMask is the EIP-1193 stub. The shielded row and
+// copies the full value. The EVM wallet card shows only when the site has an UmbraDB, as three steps, each its own
+// press: Verify UmbraDB (nothing of the user's is sent), Share viewing keys (the only request that carries a key),
+// Add to MetaMask (the session's token only); by hand, MetaMask's fields for a custom network and each token. The
+// indexer and UmbraDB are stand-ins (UmbraDB behind the page's host, not attested), and MetaMask is the EIP-1193
+// stub. The shielded row and
 // the Receive addresses are drawn by the page's own ui.ts (bundled here) on the served page, because a Passport
 // account needs the chain.
 
@@ -15,13 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
 
-import { startMock, type RunningMock } from '../../../mock-umbradb/src/http.ts';
-import { rpcUrlFor } from '../../../mock-umbradb/src/metamask.ts';
-import { CHAIN_NAME } from '../../../mock-umbradb/src/network.ts';
-import type { PageStore } from '../../src/storage.ts';
-import { CFT_KIND, UmbraDb } from '../../src/umbradb.ts';
 import { StubWallet } from '../evm-stub.ts';
-import { openPage, records, standIn, startHost, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
+import { openPage, opOutcome, standIn, startHost, type OpenPage, type RunningHost, type Seen, type StandIn } from './harness.ts';
 
 /** The shape of the owner's row: a shielded token type holding one coin. */
 const COLOR = '5ff328a07b4c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5e6f708192ae652';
@@ -30,20 +27,43 @@ const VIEWING_KEY = 'cd'.repeat(32);
 const six = (v: string) => `${v.slice(0, 6)}...${v.slice(-6)}`;
 const sixHex = (v: string) => `0x${v.slice(2, 8)}...${v.slice(-6)}`;
 
+const UMBRA_TOKEN = `0x${'1a'.repeat(20)}`;
+const SESSION = 'standinSession0123456789abcdefghijklmnop';
+
 let indexer: StandIn;
 let host: RunningHost;
-let mock: RunningMock;
+let umbra: StandIn;
+let umbraHost: RunningHost;
 before(async () => {
   if (!process.env.CFT_DIR) throw new Error('set CFT_DIR to the UmbraCft build');
   indexer = await standIn((_req, res) => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}'));
   host = await startHost({ PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'standinBlockfrostKeyForCftTests01' });
-  mock = await startMock({ host: '127.0.0.1', port: 0, corsOrigin: '*', log: () => {}, now: Date.now });
+  umbra = await standIn(fakeUmbra);
+  umbraHost = await startHost({
+    PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'standinBlockfrostKeyForCftTests01', PAGE_HOST_UMBRADB_URL: umbra.url,
+  });
 });
 after(async () => {
-  await mock.close();
+  await umbraHost.close();
+  await umbra.close();
   await host.close();
   await indexer.close();
 });
+
+/** A stand-in UmbraDB: one session, opened by any credentials, bound to any address, holding one token. */
+function fakeUmbra(req: Seen, res: import('node:http').ServerResponse): void {
+  const json = (body: unknown) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  switch (req.path) {
+    case '/holdings/sessions/open': return json({ token: SESSION });
+    case '/holdings/sessions/close': return json({ closed: true });
+    case '/evm-rpc/bind': return json({
+      rpcUrl: `http://127.0.0.1:${umbra.port}/evm-rpc/rpc/${SESSION}`, chainId: '0x554d4256', chainName: 'Midnight Preview (UmbraDB)',
+      nativeCurrency: { name: 'Dust', symbol: 'DUST', decimals: 18 },
+    });
+    case '/evm-rpc/tokens': return json({ tokens: [{ address: UMBRA_TOKEN, asset: `oz-cft:0x${TOKEN}`, name: 'Test Dollar', symbol: 'TUSD', decimals: 2 }] });
+    default: return void res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}');
+  }
+}
 
 /** The page's ui.ts as one script that sets `window.pageUi`. */
 async function uiScript(): Promise<string> {
@@ -55,8 +75,8 @@ async function uiScript(): Promise<string> {
 }
 
 /** Chromium on the page with the clipboard allowed. */
-const openWithClipboard = (stub: StubWallet, umbraUrl = '') =>
-  openPage(host.url, stub, { umbraUrl }, (context) => context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.url }));
+const openWithClipboard = (stub: StubWallet, url = host.url) =>
+  openPage(url, stub, {}, (context) => context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url }));
 
 /** Clicks the copy button inside `selector` and returns what the clipboard then holds. */
 async function copied(o: OpenPage, selector: string): Promise<string> {
@@ -232,78 +252,114 @@ test('a confidential token row: its name over its contract address 4...4, Coins 
   }
 });
 
-test('the EVM wallet card: four items in order; Add Network Manually lists MetaMask\'s fields; Watch Tokens Manually lists UmbraDB\'s tokens', async () => {
+test('without an UmbraDB on the site, the EVM wallet card stays hidden', async () => {
   const stub = StubWallet.random();
-  const o = await openWithClipboard(stub, mock.url);
+  const o = await openWithClipboard(stub);
   try {
     await withToken(o, stub);
-    const items = await o.page.$$eval('#evmCard ol.evm-ways > li', (lis) => lis.map((li) => (li.querySelector(':scope > button, :scope > details > summary')!.firstChild!.textContent ?? '').trim()));
-    assert.deepEqual(items, ['Add Network Automatically', 'Add Network Manually', 'Watch Tokens Automatically', 'Watch Tokens Manually']);
-
-    // Add Network Manually: MetaMask's "Add a custom network" fields with this page's values.
-    await o.page.click('#netManual > summary');
-    const apiKey = ((await records(o.page, stub.address)).umbradb as { apiKey: string }).apiKey;
-    assert.match(apiKey, /^.{8,}$/);
-    const fields = await o.page.$$eval('#netFields dt', (dts) => dts.map((dt) => [dt.textContent, (dt.nextElementSibling!.querySelector('code')?.textContent ?? dt.nextElementSibling!.textContent ?? '').trim(), dt.nextElementSibling!.textContent]));
-    assert.deepEqual(fields.map((f) => f[0]), ['Network name', 'Default RPC URL', 'Chain ID', 'Currency symbol', 'Block explorer URL']);
-    assert.equal(fields[0]![1], CHAIN_NAME);
-    assert.equal(fields[0]![1], 'Mock UmbraDB (Midnight Preprod)');
-    const full = rpcUrlFor(mock.url, apiKey);
-    const masked = new URL(full);
-    masked.searchParams.set('api-key', `${apiKey.slice(0, 4)}...`);
-    assert.equal(fields[1]![1], masked.toString(), 'the RPC URL with the key masked');
-    assert.ok(!fields[1]![2]!.includes(apiKey), 'the full key is not shown');
-    assert.equal(fields[2]![1], '1431126610');
-    assert.match(fields[2]![2]!, /\(hex 0x554d4252\)/);
-    assert.equal(fields[3]![1], 'UMBRA');
-    assert.equal(fields[4]![1], 'leave empty');
-    assert.equal(await copied(o, '#netFields dd:nth-of-type(2)'), full, 'the copy button copies the URL with the full key');
-
-    // Watch Tokens Manually: the steps, then each token UmbraDB lists for this wallet.
-    await o.page.click('#watchManual > summary');
-    assert.ok((await o.page.$$eval('#watchManual ol.how li', (lis) => lis.length)) >= 3, 'numbered steps');
-    // The stand-in indexer knows no contract, so the page has read no amount and sent UmbraDB none.
-    await o.page.waitForFunction(() => document.getElementById('watchList')!.textContent!.trim() === 'No tokens yet.');
-    assert.deepEqual(await umbraList(apiKey, stub.address), []);
-    // UmbraDB learns of the token account through this page's API key; the list is read each time it opens.
-    const umbra = new UmbraDb(mock.url, memoryStore({ umbradb: { url: mock.url, apiKey, registered: [] } }));
-    await umbra.register(CFT_KIND, TOKEN, VIEWING_KEY, stub.address);
-    await umbra.postAmounts(CFT_KIND, TOKEN, VIEWING_KEY, [{ tokenType: null, amount: '12345', name: 'Test Dollar', symbol: 'TUSD', decimals: 2 }]);
-    await o.page.click('#watchManual > summary');
-    await o.page.click('#watchManual > summary');
-    await o.page.waitForSelector('#watchList .watch-token');
-    const listed = await umbraList(apiKey, stub.address);
-    assert.equal(listed.length, 1);
-    const token = await o.page.$eval('#watchList .watch-token', (box) =>
-      [...box.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.querySelector('code')!.textContent, (dt.nextElementSibling!.querySelector('.short') as HTMLElement | null)?.dataset.full ?? null]));
-    assert.deepEqual(token, [
-      ['Token contract address', sixHex(listed[0]!.address), listed[0]!.address],
-      ['Token symbol', 'TUSD', null],
-      ['Token decimal', '2', null],
-    ]);
-    assert.equal(await copied(o, '#watchList .watch-token dd:nth-of-type(1)'), listed[0]!.address);
-    assert.equal(await copied(o, '#watchList .watch-token dd:nth-of-type(2)'), 'TUSD');
-    assert.equal(await copied(o, '#watchList .watch-token dd:nth-of-type(3)'), '2');
-    assert.deepEqual(o.consoleErrors, []);
+    assert.equal(await o.page.isVisible('#balances'), true);
+    assert.equal(await o.page.isVisible('#evmCard'), false);
   } finally {
     await o.close();
   }
 });
 
-/** The records part of the page's store, in memory, with `initial` in it. */
-function memoryStore(initial: Record<string, unknown>): PageStore {
-  const records = new Map<string, unknown>(Object.entries(initial));
-  return {
-    record: async (k: string) => records.get(k),
-    setRecord: async (k: string, v: unknown) => void records.set(k, structuredClone(v)),
-  } as unknown as PageStore;
+/** Each EVM wallet step: done or not, and its button's state and tooltip. */
+const evmSteps = (o: OpenPage) => o.page.evaluate(() =>
+  ['evmVerify', 'evmShare', 'evmWallet'].map((id) => {
+    const li = document.getElementById(id)!;
+    const b = li.querySelector('button')!;
+    return { title: li.querySelector('b')!.textContent, done: li.dataset.done === 'true', button: b.textContent, disabled: b.disabled, why: b.title };
+  }));
+
+/** Presses `id` and waits for its operation to end; returns how it ended. */
+async function press(o: OpenPage, id: string) {
+  await o.page.click(id);
+  return opOutcome(o.page, 30_000);
 }
 
-/** `umbradb_listPrivateTokens` for `evm`, as MetaMask would call it. */
-async function umbraList(apiKey: string, evm: string): Promise<{ address: string; symbol: string; decimals: number }[]> {
-  const res = await fetch(rpcUrlFor(mock.url, apiKey), {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'umbradb_listPrivateTokens', params: [evm] }),
-  });
-  return ((await res.json()) as { result: { address: string; symbol: string; decimals: number }[] }).result;
-}
+test('the EVM wallet card: Verify, then Share viewing keys (the only request with a key), then Add to MetaMask; the manual fields', async () => {
+  const stub = StubWallet.random();
+  umbra.seen.length = 0;
+  const o = await openWithClipboard(stub, umbraHost.url);
+  try {
+    await withToken(o, stub);
+    await o.page.waitForSelector('#evmCard', { state: 'visible' });
+    const VERIFY_FIRST = 'Verify UmbraDB first (step 1): the page sends it no key before you have seen what it runs.';
+    assert.deepEqual(await evmSteps(o), [
+      { title: 'Check what UmbraDB is running', done: false, button: 'Verify UmbraDB', disabled: false, why: '' },
+      { title: 'Let UmbraDB read your balances', done: false, button: 'Share viewing keys', disabled: true, why: VERIFY_FIRST },
+      { title: 'Show them in MetaMask', done: false, button: 'Add to MetaMask', disabled: true, why: 'Share your viewing keys first (step 2): UmbraDB has no session for your accounts as they are now.' },
+    ]);
+    assert.equal(await o.page.getAttribute('#bUmbraCheck', 'title'), VERIFY_FIRST);
+    assert.equal(await o.page.isDisabled('#bEndSession'), true);
+    assert.match((await o.page.textContent('#shareText'))!, /^Sends the viewing keys of TUSD to this UmbraDB\. They let it read your balances, never spend them\.$/);
+    assert.deepEqual(umbra.calls(), [], 'UmbraDB has been sent nothing');
+
+    // 1. This UmbraDB is not attested: the page says so, and sends nothing.
+    assert.equal((await press(o, '#bVerify')).state, 'done');
+    assert.match((await o.page.textContent('#verifyText'))!, /^This UmbraDB is not attested: this site's server forwards to http:\/\/127\.0\.0\.1:\d+, and nothing proves what software runs there\./);
+    assert.deepEqual(umbra.calls(), [], 'verifying sends nothing');
+    assert.deepEqual((await evmSteps(o)).map((s) => [s.done, s.disabled]), [[true, false], [false, false], [false, true]]);
+
+    // 2. Share viewing keys: one session, opened with the token's viewing key.
+    assert.equal((await press(o, '#bShare')).state, 'done');
+    assert.deepEqual(umbra.calls(), ['POST /holdings/sessions/open', 'POST /evm-rpc/bind']);
+    const opened = JSON.parse(umbra.seen.find((r) => r.path === '/holdings/sessions/open')!.body) as { credentials: { source: string; credential: { contract: string; key: string } }[] };
+    assert.deepEqual(opened.credentials.map((c) => [c.source, c.credential.contract]), [['oz-cft', `0x${TOKEN}`]]);
+    const key = opened.credentials[0]!.credential.key;
+    assert.equal(await o.page.textContent('#shareText'), 'Shared: UmbraDB reads TUSD for this wallet. Share again after you register another token.');
+    assert.deepEqual((await evmSteps(o)).map((s) => [s.done, s.disabled]), [[true, false], [true, false], [false, false]]);
+
+    // 3. Add to MetaMask: the network, then the token; UmbraDB gets the session's token, never a key.
+    const sentBefore = umbra.seen.length;
+    assert.equal((await press(o, '#bMetaMask')).state, 'done');
+    assert.deepEqual(umbra.calls().slice(2), ['POST /evm-rpc/bind', 'POST /evm-rpc/tokens']);
+    assert.ok(umbra.seen.slice(sentBefore).every((r) => !r.body.includes(key.slice(2))), 'no request after Share carries the key');
+    assert.deepEqual(stub.calls.map((c) => c.method).filter((m) => m.startsWith('wallet_')), ['wallet_addEthereumChain', 'wallet_switchEthereumChain', 'wallet_watchAsset']);
+    assert.equal(stub.count('personal_sign'), 0);
+    assert.equal((await evmSteps(o))[2]!.done, true);
+    assert.match((await o.page.textContent('#netStatus'))!, /^MetaMask has the network and shows your tokens\./);
+    // Again: the wallet has this RPC URL, so the network is not added a second time.
+    assert.equal((await press(o, '#bMetaMask')).state, 'done');
+    assert.deepEqual(stub.calls.map((c) => c.method).filter((m) => m.startsWith('wallet_')).slice(3), ['wallet_switchEthereumChain', 'wallet_watchAsset']);
+
+    // By hand: MetaMask's custom-network fields, with the session's token cut, then the token's fields.
+    await o.page.click('#netManual > summary');
+    await o.page.waitForSelector('#watchList .watch-token');
+    const fields = await o.page.$$eval('#netFields dt', (dts) => dts.map((dt) => [dt.textContent, (dt.nextElementSibling!.querySelector('code')?.textContent ?? dt.nextElementSibling!.textContent ?? '').trim(), dt.nextElementSibling!.textContent]));
+    assert.deepEqual(fields.map((f) => f[0]), ['Network name', 'Default RPC URL', 'Chain ID', 'Currency symbol', 'Block explorer URL']);
+    assert.equal(fields[0]![1], 'Midnight Preview (UmbraDB)');
+    const full = `http://127.0.0.1:${umbra.port}/evm-rpc/rpc/${SESSION}`;
+    assert.equal(fields[1]![1], `http://127.0.0.1:${umbra.port}/evm-rpc/rpc/${SESSION.slice(0, 4)}…`, 'the RPC URL with the session cut');
+    assert.ok(!fields[1]![2]!.includes(SESSION), 'the full session token is not shown');
+    assert.equal(fields[2]![1], String(0x554d4256));
+    assert.match(fields[2]![2]!, /\(hex 0x554d4256\)/);
+    assert.equal(fields[3]![1], 'DUST');
+    assert.equal(fields[4]![1], 'leave empty');
+    assert.equal(await copied(o, '#netFields dd:nth-of-type(2)'), full, 'the copy button copies the full URL');
+    assert.ok((await o.page.$$eval('#netManual ol.how li', (lis) => lis.length)) >= 3, 'numbered steps');
+    const token = await o.page.$eval('#watchList .watch-token', (box) =>
+      [...box.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.querySelector('code')!.textContent, (dt.nextElementSibling!.querySelector('.short') as HTMLElement | null)?.dataset.full ?? null]));
+    assert.deepEqual(token, [
+      ['Token contract address', sixHex(UMBRA_TOKEN), UMBRA_TOKEN],
+      ['Token symbol', 'TUSD', null],
+      ['Token decimal', '2', null],
+    ]);
+    assert.equal(await copied(o, '#watchList .watch-token dd:nth-of-type(1)'), UMBRA_TOKEN);
+
+    // After a reload, sharing needs Verify again; the kept session still reaches MetaMask without a key.
+    await o.page.reload();
+    await o.page.waitForSelector('#evmCard', { state: 'visible' });
+    await o.page.waitForFunction(() => (document.getElementById('bShare') as HTMLButtonElement).disabled);
+    assert.deepEqual((await evmSteps(o)).map((s) => [s.done, s.disabled]), [[false, false], [true, true], [false, false]]);
+
+    // End the session: UmbraDB closes it, and Add to MetaMask needs a new one.
+    assert.equal((await press(o, '#bEndSession')).state, 'done');
+    assert.equal(umbra.calls().at(-1), 'POST /holdings/sessions/close');
+    assert.deepEqual((await evmSteps(o)).map((s) => [s.done, s.disabled]), [[false, false], [false, true], [false, true]]);
+    assert.deepEqual(o.consoleErrors, []);
+  } finally {
+    await o.close();
+  }
+});

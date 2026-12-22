@@ -39,7 +39,7 @@ interface Entry {
   lastUse: number;
 }
 
-/** The stored files as the Config card shows them. */
+/** The stored files as the Settings card shows them. */
 export interface StoredSummary {
   stored: boolean;
   files: number;

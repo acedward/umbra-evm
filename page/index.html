@@ -80,7 +80,6 @@
           <h3>Your account</h3>
           <div style="display:flex;gap:8px">
             <button class="ghost" id="bRefresh" type="button">Refresh</button>
-            <button class="ghost" id="bUmbraCheck" type="button" title="Read the balances, then ask UmbraDB for the same accounts' holdings and compare">Check UmbraDB</button>
             <button class="act" id="bReceive" type="button">Receive</button>
           </div>
         </div>
@@ -99,17 +98,7 @@
             <tbody id="rows"></tbody>
           </table>
         </div>
-        <div id="umbraCheck" hidden style="margin-top:16px">
-          <h4 style="margin:0 0 6px">UmbraDB check</h4>
-          <p class="hint" id="umbraCheckText"></p>
-          <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Token</th><th>Held in</th><th class="amt">This page</th><th class="amt">UmbraDB</th><th>Result</th></tr></thead>
-              <tbody id="umbraCheckRows"></tbody>
-            </table>
-          </div>
-        </div>
-        <p class="hint" id="balHint" style="margin-top:12px">Balances come from the chain, read with your keys in this page: your Passport account's inbox and coins, and your confidential token account's encrypted amounts. With UmbraDB set, they are also sent to it, so your EVM wallet can show them.</p>
+        <p class="hint" id="balHint" style="margin-top:12px">Balances come from the chain, read with your keys in this page: your Passport account's inbox and coins, and your confidential token account's encrypted amounts.</p>
       </section>
 
       <!-- Send -->
@@ -135,7 +124,7 @@
       <section class="card" id="cftCard" hidden>
         <details class="cfg" id="cftBox">
         <summary id="cftHead"><h3>Confidential token</h3><span class="hint" id="cftSummary"></span></summary>
-        <p class="hint" style="margin-top:12px">Register for use, then Mint tokens. Claim and Send are in Balances. Amounts are encrypted on chain; only your keys read yours.</p>
+        <p class="hint" style="margin-top:12px">Get test tokens to try: press Register for use on a token, then Mint tokens. Claim and Send are in your account's table. Amounts are encrypted on chain; only your keys read yours.</p>
         <ul class="tok-rows" id="cftRows"></ul>
         <p class="hint" id="cftNoStandard" hidden></p>
         <button class="link" id="cftOther" type="button" aria-expanded="false" aria-controls="fOther">Use another token by its address</button>
@@ -148,61 +137,71 @@
         </details>
       </section>
 
-      <!-- EVM wallet -->
+      <!-- EVM wallet: shown when the site has an UmbraDB -->
       <section class="card" id="evmCard" hidden>
-        <h3>See your balances in a EVM wallet.</h3>
-        <p id="netStatus">Add the UmbraDB network to your wallet, then watch your private tokens there.</p>
-        <ol class="evm-ways">
-          <li><button class="act" id="bNetwork" type="button">Add Network Automatically</button></li>
-          <li>
+        <h3>See your private balances in MetaMask</h3>
+        <p class="hint">UmbraDB reads your balances from Midnight with read-only keys, and serves them to MetaMask as an EVM network. The keys cannot spend anything, and the page sends them only to the UmbraDB you check in step 1.</p>
+        <ol class="evm-steps">
+          <li id="evmVerify">
+            <div class="step-head"><b>Check what UmbraDB is running</b><button class="act" id="bVerify" type="button">Verify UmbraDB</button></div>
+            <p class="hint" id="verifyText"></p>
+            <dl class="kv" id="verifyFields" hidden></dl>
+          </li>
+          <li id="evmShare">
+            <div class="step-head"><b>Let UmbraDB read your balances</b><button class="act" id="bShare" type="button">Share viewing keys</button></div>
+            <p class="hint" id="shareText"></p>
+          </li>
+          <li id="evmWallet">
+            <div class="step-head"><b>Show them in MetaMask</b><button class="act" id="bMetaMask" type="button">Add to MetaMask</button></div>
+            <p class="hint" id="netStatus"></p>
             <details class="manual" id="netManual">
-              <summary>Add Network Manually</summary>
+              <summary>Add them by hand instead</summary>
               <p class="hint">In MetaMask: the network menu, Add a custom network. Fill in:</p>
               <dl class="kv" id="netFields"></dl>
-            </details>
-          </li>
-          <li><button class="act" id="bWatch" type="button">Watch Tokens Automatically</button></li>
-          <li>
-            <details class="manual" id="watchManual">
-              <summary>Watch Tokens Manually</summary>
               <ol class="how">
                 <li>In MetaMask, select the network added above.</li>
                 <li>Open Tokens, then Import tokens, then Custom token.</li>
-                <li>For each token below, fill in its three fields.</li>
-                <li>Press Next, then Import.</li>
+                <li>For each token below, fill in its three fields, press Next, then Import.</li>
               </ol>
               <div id="watchList"></div>
             </details>
           </li>
         </ol>
-        <p class="end-session" id="endSessionRow" hidden>
+        <p class="err" id="evmErr" hidden style="margin-top:12px"></p>
+        <div class="evm-more">
+          <button class="ghost" id="bUmbraCheck" type="button">Compare UmbraDB with this page</button>
           <button class="ghost" id="bEndSession" type="button">End UmbraDB session</button>
-          <span class="hint">Closes the session, so the network's RPC URL stops answering. A page cannot remove a network from the wallet: remove it there yourself.</span>
-        </p>
+        </div>
+        <div id="umbraCheck" hidden style="margin-top:16px">
+          <h4 style="margin:0 0 6px">UmbraDB compared with this page</h4>
+          <p class="hint" id="umbraCheckText"></p>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Token</th><th>Held in</th><th class="amt">This page</th><th class="amt">UmbraDB</th><th>Result</th></tr></thead>
+              <tbody id="umbraCheckRows"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
-      <!-- Config: always shown, last; closed on every load -->
+      <!-- Settings: always shown, last; closed on every load -->
       <section class="card" id="configCard">
         <details class="cfg" id="cfgBox">
-        <summary id="cfgHead"><h3>Config</h3><span class="hint" id="cfgSummary"></span></summary>
+        <summary id="cfgHead"><h3>Settings</h3><span class="hint" id="cfgSummary"></span></summary>
+        <p class="hint" style="margin-top:12px">This site sets these for you. Change them only to use your own proof server, or another relay or network.</p>
         <form id="fConfig">
           <div class="services" style="margin-top:14px">
             <label class="svc" for="cfgProof"><b><i style="background:var(--sun)"></i>Your proof server</b><input id="cfgProof" spellcheck="false" autocomplete="off"></label>
             <label class="svc" for="cfgRelay"><b><i style="background:var(--coral)"></i>Relay</b><input id="cfgRelay" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:port"></label>
-            <label class="svc" for="cfgUmbra"><b><i style="background:var(--lime)"></i>UmbraDB JSON-RPC</b><input id="cfgUmbra" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:port"></label>
-          </div>
-          <div class="services" style="margin-top:10px">
-            <label class="svc" for="cfgToken"><b>Relay token <small>(this tab only)</small></b><input id="cfgToken" type="password" autocomplete="off" placeholder="none"></label>
             <label class="svc" for="cfgNetwork"><b>Midnight network</b><input id="cfgNetwork" spellcheck="false" autocomplete="off"></label>
-            <label class="svc" for="cfgIndexer"><b><i style="background:var(--lime)"></i>UmbraDB indexer <small>(saved only)</small></b><input id="cfgIndexer" spellcheck="false" autocomplete="off" placeholder="none"></label>
           </div>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
             <button class="act" id="cfgSave" type="submit">Save</button>
-            <button class="ghost" id="cfgTest" type="button" hidden>Use test values</button>
+            <button class="ghost" id="cfgReset" type="button" hidden>Use this site's settings</button>
             <span class="hint" id="cfgMsg"></span>
           </div>
         </form>
-        <p class="hint" style="margin-top:12px">Every transaction is proved by your own proof server. To start one with Docker:</p>
+        <p class="hint" style="margin-top:12px">Every transaction is proved by the proof server above, which sees your private inputs: run your own to keep them on your computer. With Docker:</p>
         <div class="docker"><code id="dockerLine"></code><button class="ghost" id="dockerCopy" type="button">Copy</button></div>
         <div class="stored-keys">
           <span class="hint" id="cfgKeys">Stored proving keys: reading…</span>

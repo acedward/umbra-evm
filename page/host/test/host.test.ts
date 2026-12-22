@@ -1,6 +1,6 @@
 // The page host against stand-in upstreams: static files, circuit files, the indexer forward (HTTP and WebSocket)
-// with the key added upstream only, the UmbraDB holdings forward, the refusals, and the test values for the page's
-// Config card.
+// with the key added upstream only, the UmbraDB holdings forward, the refusals, and the site's values for the page's
+// settings.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -388,42 +388,92 @@ async function withHost(env: Record<string, string>, work: (origin: string) => P
   }
 }
 
-const TEST_VALUES = {
-  PAGE_HOST_TEST_PROOF_SERVER: 'http://127.0.0.1:21001',
-  PAGE_HOST_TEST_RELAY: 'http://127.0.0.1:21002/',
-  PAGE_HOST_TEST_UMBRA: 'https://umbra.example:21003',
-  PAGE_HOST_TEST_NETWORK: 'preprod',
+/** One request to `origin` with any headers (fetch cannot set Host): its status. */
+function statusOf(origin: string, path: string, method: string, headers: Record<string, string>, body = ''): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(`${origin}${path}`, { method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('behind a proxy: the public origin\'s Host and Origin are the host\'s own; another name or origin is still refused', async () => {
+  const env = { PAGE_HOST_INDEXER_HTTP: `http://127.0.0.1:${upstreamPort}/api/v0`, PAGE_HOST_PUBLIC_ORIGIN: 'https://evm-demo.example/' };
+  await withHost(env, async (origin) => {
+    const json = { 'content-type': 'application/json' };
+    const pub = { host: 'evm-demo.example' };
+    const n = seenHttp.length;
+    assert.equal(await statusOf(origin, '/', 'GET', pub), 200, 'the page, by its public name');
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin: 'https://evm-demo.example' }, '{}'), 200);
+    assert.equal(seenHttp.length, n + 1, 'the indexer request reached the upstream');
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin: 'http://evm-demo.example' }, '{}'), 403, 'not over http');
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin: 'https://evil.example' }, '{}'), 403);
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, ...pub, origin }, '{}'), 403, 'the loopback origin with the public Host');
+    assert.equal(await statusOf(origin, '/', 'GET', { host: 'evil.example' }), 421);
+    assert.equal(await statusOf(origin, '/', 'GET', { host: 'evm-demo.example:8443' }), 421, 'another port is another host');
+    // The loopback name still works, with its own origin.
+    assert.equal(await statusOf(origin, '/indexer', 'POST', { ...json, origin }, '{}'), 200);
+    assert.equal(seenHttp.length, n + 2, 'only the accepted requests reached the upstream');
+  });
+});
+
+test('PAGE_HOST_PUBLIC_ORIGIN: an https origin alone (http only on loopback)', () => {
+  const load = (v: string) => loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PUBLIC_ORIGIN: v }).publicOrigin?.origin;
+  assert.equal(load('https://evm-demo.umbradb.com'), 'https://evm-demo.umbradb.com');
+  assert.equal(load('https://evm-demo.umbradb.com/'), 'https://evm-demo.umbradb.com');
+  assert.equal(load('http://localhost:18480'), 'http://localhost:18480');
+  assert.equal(loadConfig({ PASSPORT_DIR: passport }).publicOrigin, undefined);
+  for (const [bad, message] of [
+    ['evm-demo.umbradb.com', /is not a URL/],
+    ['http://evm-demo.umbradb.com', /must be an https origin/],
+    ['https://evm-demo.umbradb.com/app', /an origin alone/],
+    ['https://user:pw@evm-demo.umbradb.com', /an origin alone/],
+    ['https://evm-demo.umbradb.com/?x=1', /an origin alone/],
+  ] as const) {
+    assert.throws(() => load(bad), (e: Error) => e instanceof ConfigError && message.test(e.message), bad);
+  }
+});
+
+const PAGE_SETTINGS = {
+  PAGE_HOST_PROOF_SERVER: 'http://127.0.0.1:21001',
+  PAGE_HOST_RELAY: 'http://127.0.0.1:21002/',
+  PAGE_HOST_NETWORK: 'preprod',
 };
 
-test('test values: 204 when none is set; all four, or only those given, as JSON', async () => {
-  const none = await fetch(`${host.origin()}/host/test-config`);
-  assert.equal(none.status, 204);
-  assert.equal(await none.text(), '');
-  await withHost(TEST_VALUES, async (origin) => {
-    const res = await fetch(`${origin}/host/test-config`);
+test('page settings: {} when none is set; all three, or only those given, as JSON', async () => {
+  const none = await fetch(`${host.origin()}/host/config`);
+  assert.equal(none.status, 200);
+  assert.deepEqual(await none.json(), {});
+  await withHost(PAGE_SETTINGS, async (origin) => {
+    const res = await fetch(`${origin}/host/config`);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'application/json');
     assert.equal(res.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await res.json(), {
       proofServer: 'http://127.0.0.1:21001',
       relayUrl: 'http://127.0.0.1:21002',
-      umbraUrl: 'https://umbra.example:21003',
       networkId: 'preprod',
     });
-    assert.equal((await fetch(`${origin}/host/test-config`, { method: 'POST' })).status, 405);
+    assert.equal((await fetch(`${origin}/host/config`, { method: 'POST' })).status, 405);
+    assert.equal((await fetch(`${origin}/host/test-config`)).status, 404, 'the old route is gone');
   });
-  await withHost({ PAGE_HOST_TEST_RELAY: 'http://127.0.0.1:20001', PAGE_HOST_TEST_NETWORK: 'undeployed', PAGE_HOST_TEST_UMBRA: ' ' }, async (origin) => {
-    assert.deepEqual(await (await fetch(`${origin}/host/test-config`)).json(), { relayUrl: 'http://127.0.0.1:20001', networkId: 'undeployed' });
+  await withHost({ PAGE_HOST_RELAY: 'http://127.0.0.1:20001', PAGE_HOST_NETWORK: 'undeployed', PAGE_HOST_PROOF_SERVER: ' ' }, async (origin) => {
+    assert.deepEqual(await (await fetch(`${origin}/host/config`)).json(), { relayUrl: 'http://127.0.0.1:20001', networkId: 'undeployed' });
   });
 });
 
-test('test values: a bad value stops the host at start, naming the setting', () => {
+test('page settings: a bad value, or a setting under its old name, stops the host at start, naming the setting', () => {
   const bad: [Record<string, string>, RegExp][] = [
-    [{ PAGE_HOST_TEST_RELAY: '127.0.0.1:21002' }, /^page host: PAGE_HOST_TEST_RELAY is not a URL$/m],
-    [{ PAGE_HOST_TEST_NETWORK: 'Preprod!' }, /^page host: PAGE_HOST_TEST_NETWORK must be 1 to 32 lower-case letters/m],
-    [{ PAGE_HOST_TEST_PROOF_SERVER: 'ftp://127.0.0.1:6300' }, /^page host: PAGE_HOST_TEST_PROOF_SERVER must be an http or https URL$/m],
-    [{ PAGE_HOST_TEST_UMBRA: 'http://user:pw@127.0.0.1:1' }, /^page host: PAGE_HOST_TEST_UMBRA must not carry credentials/m],
-    [{ PAGE_HOST_TEST_UMBRA: 'http://127.0.0.1:1/?api-key=x' }, /^page host: PAGE_HOST_TEST_UMBRA must not carry credentials, a query/m],
+    [{ PAGE_HOST_RELAY: '127.0.0.1:21002' }, /^page host: PAGE_HOST_RELAY is not a URL$/m],
+    [{ PAGE_HOST_NETWORK: 'Preprod!' }, /^page host: PAGE_HOST_NETWORK must be 1 to 32 lower-case letters/m],
+    [{ PAGE_HOST_PROOF_SERVER: 'ftp://127.0.0.1:6300' }, /^page host: PAGE_HOST_PROOF_SERVER must be an http or https URL$/m],
+    [{ PAGE_HOST_RELAY: 'http://user:pw@127.0.0.1:1' }, /^page host: PAGE_HOST_RELAY must not carry credentials/m],
+    [{ PAGE_HOST_RELAY: 'http://127.0.0.1:1/?token=x' }, /^page host: PAGE_HOST_RELAY must not carry credentials, a query/m],
+    [{ PAGE_HOST_TEST_RELAY: 'http://127.0.0.1:21002' }, /^page host: PAGE_HOST_TEST_RELAY is now PAGE_HOST_RELAY$/m],
+    [{ PAGE_HOST_TEST_UMBRA: 'http://127.0.0.1:21003' }, /^page host: PAGE_HOST_TEST_UMBRA is no longer used/m],
   ];
   const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
   for (const [env, message] of bad) {
@@ -439,15 +489,15 @@ test('test values: a bad value stops the host at start, naming the setting', () 
   }
 });
 
-test('test values never carry the project id or anything from the env file', async () => {
-  const envFile = join(root, 'secrets-with-test-values.env');
-  writeFileSync(envFile, `PAGE_HOST_BLOCKFROST_PROJECT_ID=${KEY}\nPAGE_HOST_TEST_RELAY=http://127.0.0.1:20002\nRELAY_TOKEN=tokenFromTheFile\n`);
+test('page settings never carry the project id or anything from the env file', async () => {
+  const envFile = join(root, 'secrets-with-page-settings.env');
+  writeFileSync(envFile, `PAGE_HOST_BLOCKFROST_PROJECT_ID=${KEY}\nPAGE_HOST_RELAY=http://127.0.0.1:20002\nRELAY_TOKEN=tokenFromTheFile\n`);
   await withHost({ PAGE_HOST_SECRETS_ENV_FILE: envFile }, async (origin) => {
-    assert.equal((await fetch(`${origin}/host/test-config`)).status, 204, 'nothing is read from the env file');
+    assert.deepEqual(await (await fetch(`${origin}/host/config`)).json(), {}, 'nothing is read from the env file');
   });
-  await withHost({ PAGE_HOST_SECRETS_ENV_FILE: envFile, ...TEST_VALUES }, async (origin) => {
-    const body = await (await fetch(`${origin}/host/test-config`)).text();
-    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['networkId', 'proofServer', 'relayUrl', 'umbraUrl']);
+  await withHost({ PAGE_HOST_SECRETS_ENV_FILE: envFile, ...PAGE_SETTINGS }, async (origin) => {
+    const body = await (await fetch(`${origin}/host/config`)).text();
+    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['networkId', 'proofServer', 'relayUrl']);
     for (const needle of [KEY, 'tokenFromTheFile', '20002']) assert.ok(!body.includes(needle), 'no value from the env file');
   });
 });

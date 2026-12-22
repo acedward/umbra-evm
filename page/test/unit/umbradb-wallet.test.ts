@@ -1,6 +1,6 @@
 // The real UmbraDB in the wallet: the session the page keeps (opened, reused, replaced when UmbraDB forgot it or the
-// credentials changed), the network bind answers, and the wallet requests: add, switch (adding on 4902) and watch,
-// with the token's name.
+// credentials changed), the kept session reused without sending a credential, the network bind answers, and the
+// wallet requests: add, switch (adding on 4902) and watch, with the token's name.
 
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -110,6 +110,7 @@ test('opens one session with every credential, as 0x hex, bound to the wallet\'s
   const store = memoryStore();
   const s = await new UmbraWallet(store, UPSTREAM, EVM).session([PASSPORT, TOKEN]);
   assert.equal(s.fresh, true);
+  assert.equal(s.opened, true);
   assert.equal(s.network.rpcUrl, `${UPSTREAM}/evm-rpc/rpc/${s.token}`);
   assert.equal(s.network.chainName, 'Midnight Preview (UmbraDB)');
   assert.deepEqual(umbra.calls[0]!.body, { credentials: [
@@ -125,8 +126,31 @@ test('reuses the kept session while UmbraDB knows it and the credentials are the
   const store = memoryStore();
   const first = await new UmbraWallet(store, UPSTREAM, EVM).session([PASSPORT, TOKEN]);
   const again = await new UmbraWallet(store, UPSTREAM, EVM).session([TOKEN, PASSPORT]);
-  assert.deepEqual(again, { ...first, fresh: false });
+  assert.deepEqual(again, { ...first, opened: false });
   assert.equal(umbra.opened(), 1);
+});
+
+test('current reuses the kept session without sending a credential, and is fresh until the wallet is given its RPC URL', async () => {
+  const store = memoryStore();
+  const uw = new UmbraWallet(store, UPSTREAM, EVM);
+  assert.equal(await uw.current([PASSPORT]), undefined, 'no session kept');
+  assert.equal(await uw.keptFor([PASSPORT]), false);
+  const opened = await uw.session([PASSPORT, TOKEN]);
+  assert.equal(await uw.keptFor([TOKEN, PASSPORT]), true);
+  assert.equal(await uw.keptFor([PASSPORT]), false, 'kept for other credentials');
+  umbra.calls.length = 0;
+  const s = (await uw.current([TOKEN, PASSPORT]))!;
+  assert.equal(s.token, opened.token);
+  assert.equal(s.opened, false);
+  assert.equal(s.fresh, true, 'the wallet was not given this RPC URL yet');
+  assert.deepEqual(umbra.calls.map((c) => c.route), ['/evm-rpc/bind'], 'only the session token is sent');
+  await uw.addedToWallet(s.network.rpcUrl);
+  assert.equal((await uw.current([PASSPORT, TOKEN]))!.fresh, false);
+  assert.equal((await uw.session([PASSPORT, TOKEN])).fresh, false, 'session() agrees');
+  assert.equal(await uw.current([PASSPORT]), undefined, 'other credentials: no session, and none opened');
+  assert.equal(umbra.opened(), 0, 'no session opened since');
+  umbra.sessions.clear();
+  assert.equal(await uw.current([PASSPORT, TOKEN]), undefined, 'UmbraDB forgot it');
 });
 
 test('opens a new session when UmbraDB forgot the kept one', async () => {

@@ -200,6 +200,60 @@ export function reportText(r: VerificationReport): string {
   ].join(' · ');
 }
 
+/** One line of what a verification established, as the page shows it before any key is sent. */
+export interface IdentityLine {
+  label: string;
+  value: string;
+  /** The full value, when `value` shortens it. */
+  full?: string;
+  hint: string;
+}
+
+const short = (hex: string): string => (hex.length > 20 ? `${hex.slice(0, 8)}…${hex.slice(-8)}` : hex);
+
+/**
+ * What the page shows of a verified UmbraDB: the hardware it checked itself, the software the Warden matched with the
+ * registration, the measured app disk, and the channel the keys will go over. Each value is one the audience can
+ * compare with the public registry or the build it names.
+ */
+export function attestedIdentity(r: VerificationReport, s: TeeSettings): IdentityLine[] {
+  const checks = r.localVerification.checks;
+  const passed = checks.filter((c) => c.status === 'passed').length;
+  const disk = r.evidence.attestationJson.applicationDiskRoothash;
+  const lines: IdentityLine[] = [
+    {
+      label: 'Hardware',
+      value: `AMD SEV-SNP · ${passed} of ${checks.length} checks passed in this page`,
+      hint: 'The report is signed by a key that chains to AMD\'s root certificates, and it binds the enclave\'s key.',
+    },
+    {
+      label: 'Registration',
+      value: short(r.expected.record.registrationId),
+      full: r.expected.record.registrationId,
+      hint: `The deployment's entry in the public registry, under application ${short(s.applicationId)}.`,
+    },
+    {
+      label: 'Software',
+      value: r.wardenVerdict.verified ? 'matches the registration' : 'does not match the registration',
+      hint: `The Warden (${new URL(s.wardenUrl).host}) compared the measurements with the registration.${r.wardenVerdict.recordingJobId ? ` Its record: job ${r.wardenVerdict.recordingJobId}.` : ''}`,
+    },
+  ];
+  if (disk) {
+    lines.push({
+      label: 'App disk',
+      value: short(disk),
+      full: disk,
+      hint: 'The dm-verity root hash of the software image running in the enclave, as measured at boot.',
+    });
+  }
+  lines.push({
+    label: 'Channel',
+    value: r.evidence.enclaveKey ? `encrypted to the enclave's key (epoch ${r.evidence.enclaveKey.epoch})` : 'no enclave key',
+    hint: 'Only the attested enclave can read what the page sends; the page\'s host relays ciphertext.',
+  });
+  return lines;
+}
+
 /**
  * The attested UmbraDB: one verified session, established on first use (or by `verify`) and kept; the library
  * verifies again when its channel drops or its time is up. A failed verification is not kept, so the next call
@@ -207,9 +261,16 @@ export function reportText(r: VerificationReport): string {
  */
 export class AttestedUmbra {
   #session: Promise<VerifiedSession> | undefined;
+  /** The report of the session in use, once one is established; undefined before, and after a failure or close. */
+  #report: VerificationReport | undefined;
   #listeners = new Set<(e: PhaseEvent) => void>();
 
   constructor(readonly settings: TeeSettings, private readonly verifier: AttestationVerifier = attestationVerifier(settings)) {}
+
+  /** What the current session established, or undefined when no verified session is held. */
+  get report(): VerificationReport | undefined {
+    return this.#report;
+  }
 
   /** What the activity log and the kept session call this UmbraDB. */
   get label(): string {
@@ -243,12 +304,17 @@ export class AttestedUmbra {
   async close(): Promise<void> {
     const s = this.#session;
     this.#session = undefined;
+    this.#report = undefined;
     await s?.then((x) => x.close(), () => undefined);
   }
 
   #established(): Promise<VerifiedSession> {
-    this.#session ??= this.#establish().catch((e: unknown) => {
+    this.#session ??= this.#establish().then((session) => {
+      this.#report = session.report;
+      return session;
+    }, (e: unknown) => {
       this.#session = undefined;
+      this.#report = undefined;
       throw e;
     });
     return this.#session;
