@@ -5,7 +5,8 @@
 //   PAGE_HOST_PORT                      default 8080
 //   PAGE_HOST_ADDRESS                   a loopback address, default 127.0.0.1
 //   PAGE_HOST_PUBLIC_ORIGIN             the https origin a TLS reverse proxy serves the page at, e.g.
-//                                       https://evm-demo.umbradb.com; its Host and Origin are accepted as the host's own
+//                                       https://preprod.evm-demo.umbradb.com; its Host and Origin are accepted as the
+//                                       host's own
 //   PAGE_HOST_DIST                      the built page, default page/dist
 //   PAGE_HOST_INDEXER_HTTP              upstream GraphQL URL, default Blockfrost's Midnight Preprod endpoint
 //   PAGE_HOST_INDEXER_WS                upstream subscription URL, default the HTTP URL as ws(s) plus /ws

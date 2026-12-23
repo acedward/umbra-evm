@@ -62,7 +62,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_DIST` | `page/dist` | The built page |
 | `PAGE_HOST_PORT` | `8080` | The port |
 | `PAGE_HOST_ADDRESS` | `127.0.0.1` | A loopback address (127.x.x.x or ::1) |
-| `PAGE_HOST_PUBLIC_ORIGIN` | none | The https origin a reverse proxy serves the page at, for example `https://evm-demo.umbradb.com`. The host then also answers that `Host`, and on it takes only that `Origin`. http only for a loopback name |
+| `PAGE_HOST_PUBLIC_ORIGIN` | none | The https origin a reverse proxy serves the page at, for example `https://preprod.evm-demo.umbradb.com`. The host then also answers that `Host`, and on it takes only that `Origin`. http only for a loopback name |
 | `PAGE_HOST_INDEXER_HTTP` | `https://midnight-preprod.blockfrost.io/api/v0` | The upstream GraphQL URL, with no key |
 | `PAGE_HOST_INDEXER_WS` | the GraphQL URL as `ws(s)` plus `/ws` | The upstream subscription URL, with no key |
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | none | The host's Blockfrost project id; not needed for an indexer without a key |

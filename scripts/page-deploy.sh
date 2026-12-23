@@ -9,7 +9,8 @@
 #   scripts/page-deploy.sh rollback       go back to the version before the last deploy (once: it swaps the two)
 #
 # The host (DEPLOY_HOST, default umbradb: the one `ssh umbradb` reaches) runs the page's host as the systemd unit
-# umbra-evm-page, user umbra-evm-page, on 127.0.0.1 behind nginx (https://evm-demo.umbradb.com), beside the relay.
+# umbra-evm-page, user umbra-evm-page, on 127.0.0.1 behind nginx (https://preprod.evm-demo.umbradb.com), beside the
+# relay.
 # docs/deployment.md sets that up once. This script only replaces what the unit serves; it never touches the settings
 # (/etc/umbra-evm-page/page.env), the secrets (/etc/umbra-evm-page/secrets.env), the unit or nginx: change those on the
 # host, then `sudo systemctl restart umbra-evm-page`.

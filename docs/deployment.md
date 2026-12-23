@@ -43,11 +43,11 @@
 - `docs/runbook.md` runs every hosted service on one machine on 127.0.0.1, with no reverse proxy: the browser on the
   same machine (layout a) or through `ssh -L` forwards (layout b).
 
-## Hosting the page at evm-demo.umbradb.com
+## Hosting the page at preprod.evm-demo.umbradb.com
 
 The page runs on the UmbraDB host (`ssh umbradb`) beside the relay, as the systemd unit `umbra-evm-page`, user
 `umbra-evm-page`, on 127.0.0.1:18490 behind nginx. It uses the relay at `https://relay.umbradb.com` (preprod, no
-token, and its CORS origins already allow `https://evm-demo.umbradb.com`), Veritee's preprod proof server
+token, and its CORS origins already allow `https://preprod.evm-demo.umbradb.com`), Veritee's preprod proof server
 `https://api.proofserver.wastedp.io`, the preprod UmbraDB in a TEE, and Blockfrost for preprod (the public
 preprod indexer is gone). Midnight's public preprod proof server (`https://proof-server.preprod.midnight.network`) does
 not work for the page: its firewall answers any request body over about 8 KB with a bare 403, so every `/check` and
@@ -66,7 +66,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> scripts/page-deploy.sh
 
 The files below are indented here only because they sit in a numbered list: write them without the indent.
 
-1. DNS: an `A` record `evm-demo.umbradb.com` → `35.246.19.73`, the address `relay.umbradb.com` has (it has no
+1. DNS: an `A` record `preprod.evm-demo.umbradb.com` → `35.246.19.73`, the address `relay.umbradb.com` has (it has no
    `AAAA`).
 
 2. The user and the folders (Node 24 or later is already at `/opt/node/bin/node`, for the relay):
@@ -83,7 +83,7 @@ The files below are indented here only because they sit in a numbered list: writ
    ```sh
    PAGE_HOST_ADDRESS=127.0.0.1
    PAGE_HOST_PORT=18490
-   PAGE_HOST_PUBLIC_ORIGIN=https://evm-demo.umbradb.com
+   PAGE_HOST_PUBLIC_ORIGIN=https://preprod.evm-demo.umbradb.com
    PASSPORT_DIR=/mnt/data/umbra-evm-page/app/passport
    CFT_DIR=/mnt/data/umbra-evm-page/app/cft
    PAGE_HOST_INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
@@ -110,7 +110,7 @@ The files below are indented here only because they sit in a numbered list: writ
 
    ```ini
    [Unit]
-   Description=umbra-evm page host (evm-demo.umbradb.com)
+   Description=umbra-evm page host (preprod.evm-demo.umbradb.com)
    After=network-online.target
    Wants=network-online.target
 
@@ -138,14 +138,14 @@ The files below are indented here only because they sit in a numbered list: writ
 
    The first `scripts/page-deploy.sh` starts it.
 
-6. nginx: `/etc/nginx/sites-available/evm-demo.umbradb.com`, linked into `sites-enabled/`, hand-made like the
+6. nginx: `/etc/nginx/sites-available/preprod.evm-demo.umbradb.com`, linked into `sites-enabled/`, hand-made like the
    relay's site, with its certificate from certbot's webroot (`/var/www/certbot`; renewal already reloads nginx). It
    starts as the plain-http server alone, which answers certbot's challenge and sends everything else to https:
 
    ```nginx
    server {
        listen 80; listen [::]:80;
-       server_name evm-demo.umbradb.com;
+       server_name preprod.evm-demo.umbradb.com;
        location /.well-known/acme-challenge/ { root /var/www/certbot; }
        location / { return 301 https://$host$request_uri; }
    }
@@ -155,20 +155,20 @@ The files below are indented here only because they sit in a numbered list: writ
    reload (`sudo nginx -t && sudo systemctl reload nginx`):
 
    ```sh
-   sudo certbot certonly --webroot -w /var/www/certbot -d evm-demo.umbradb.com
+   sudo certbot certonly --webroot -w /var/www/certbot -d preprod.evm-demo.umbradb.com
    ```
 
    ```nginx
    server {
        listen 443 ssl; listen [::]:443 ssl; http2 on;
-       server_name evm-demo.umbradb.com;
-       ssl_certificate /etc/letsencrypt/live/evm-demo.umbradb.com/fullchain.pem;
-       ssl_certificate_key /etc/letsencrypt/live/evm-demo.umbradb.com/privkey.pem;
+       server_name preprod.evm-demo.umbradb.com;
+       ssl_certificate /etc/letsencrypt/live/preprod.evm-demo.umbradb.com/fullchain.pem;
+       ssl_certificate_key /etc/letsencrypt/live/preprod.evm-demo.umbradb.com/privkey.pem;
 
        location / {
            proxy_pass http://127.0.0.1:18490;
            proxy_http_version 1.1;
-           proxy_set_header Host $host;                       # the host answers only evm-demo.umbradb.com
+           proxy_set_header Host $host;                       # the host answers only preprod.evm-demo.umbradb.com
            proxy_set_header Upgrade $http_upgrade;            # /indexer/ws
            proxy_set_header Connection $umbradb_connection_upgrade;  # the map in the umbradb-api site
            proxy_read_timeout 1h;                             # the indexer subscription stays open
@@ -178,4 +178,9 @@ The files below are indented here only because they sit in a numbered list: writ
    ```
 
 Check it: `scripts/page-deploy.sh status` shows the network, relay, proof server and TEE registration the page gets;
-open `https://evm-demo.umbradb.com`, and in the EVM wallet card press Verify UmbraDB before sharing anything.
+open `https://preprod.evm-demo.umbradb.com`, and in the EVM wallet card press Verify UmbraDB before sharing anything.
+
+The page was first served at `evm-demo.umbradb.com`. That name's nginx site now answers every request, on http and
+https, with a 301 to the same path on `preprod.evm-demo.umbradb.com`; its certificate stays so that https links still
+redirect. A browser keeps the page's accounts per origin, so an account made on the old name is restored on the new
+one by its address, with one signature.
