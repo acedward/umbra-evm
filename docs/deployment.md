@@ -5,7 +5,9 @@
 - The proof server sees each of the page's transactions with the user's private inputs: the page sends it the
   transaction with the circuit's keys and gets the proof back. The site's setting names the one the page uses until
   the user changes it in the Settings card; a user who runs their own keeps those inputs on their machine. The hosted
-  page below uses Midnight's public preprod proof server, which suits trying the page out, not private funds.
+  page below uses Veritee's preprod proof server over plain HTTPS, which suits trying the page out, not private funds.
+  It runs in a TEE, but the page does not check its attestation: its attested proxy refuses bodies over 2 MB, and a
+  proof request carries the circuit's prover key (up to 1.3 GB).
 - The relay is midnight-relay, its own repository and deployment, shared with other projects; its README describes
   its settings. It includes its own proof server, which proves the DUST spend that pays the fee. The relay adds that
   fee from its wallet, signs, binds and submits the transaction. The page calls it at the URL the page host gives.
@@ -45,9 +47,11 @@
 
 The page runs on the UmbraDB host (`ssh umbradb`) beside the relay, as the systemd unit `umbra-evm-page`, user
 `umbra-evm-page`, on 127.0.0.1:18490 behind nginx. It uses the relay at `https://relay.umbradb.com` (preprod, no
-token, and its CORS origins already allow `https://evm-demo.umbradb.com`), Midnight's public preprod proof server
-`https://proof-server.preprod.midnight.network`, the preprod UmbraDB in a TEE, and Blockfrost for preprod (the public
-preprod indexer is gone).
+token, and its CORS origins already allow `https://evm-demo.umbradb.com`), Veritee's preprod proof server
+`https://api.proofserver.wastedp.io`, the preprod UmbraDB in a TEE, and Blockfrost for preprod (the public
+preprod indexer is gone). Midnight's public preprod proof server (`https://proof-server.preprod.midnight.network`) does
+not work for the page: its firewall answers any request body over about 8 KB with a bare 403, so every `/check` and
+`/prove` that carries a circuit's keys fails. The relay can use it only because its DUST proof needs no keys sent.
 
 `scripts/page-deploy.sh` ships and restarts it; `status`, `logs` and `rollback` work as the relay's `deploy.sh`'s do.
 It builds the page against the linked Passport and UmbraCft builds and ships, under `/mnt/data/umbra-evm-page/app/`,
@@ -85,7 +89,7 @@ The files below are indented here only because they sit in a numbered list: writ
    PAGE_HOST_INDEXER_HTTP=https://midnight-preprod.blockfrost.io/api/v0
    PAGE_HOST_NETWORK=preprod
    PAGE_HOST_RELAY=https://relay.umbradb.com
-   PAGE_HOST_PROOF_SERVER=https://proof-server.preprod.midnight.network
+   PAGE_HOST_PROOF_SERVER=https://api.proofserver.wastedp.io
    PAGE_HOST_TEE_ATTESTATION_URL=https://attestation.preprod.umbradb-tee.zkdojo.com
    PAGE_HOST_TEE_WARDEN_URL=https://staging.warden.wastedp.io
    PAGE_HOST_TEE_APPLICATION_ID=dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6
