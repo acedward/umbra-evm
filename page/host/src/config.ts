@@ -59,6 +59,11 @@ export interface TeeConfig {
   applicationId: string;
   /** 64 hex: the deployment's registration (the Warden's `dapp_id`); each deployment has its own. */
   registrationId: string;
+  /**
+   * The registration as the public registry's explorer (veritee.io) keys it: `staging:<id>` for a registration in the
+   * staging registry, the bare id for one in production. PAGE_HOST_TEE_REGISTRATION_ID gives it in this form.
+   */
+  registryKey: string;
 }
 
 /** The site's values for the page's settings: only those set. */
@@ -154,14 +159,21 @@ const TEE_URLS = [
   ['PAGE_HOST_TEE_ATTESTATION_URL', 'attestationUrl'],
   ['PAGE_HOST_TEE_WARDEN_URL', 'wardenUrl'],
 ] as const;
-const TEE_HEX = [
-  ['PAGE_HOST_TEE_APPLICATION_ID', 'applicationId'],
-  ['PAGE_HOST_TEE_REGISTRATION_ID', 'registrationId'],
-] as const;
+const TEE_NAMES = [...TEE_URLS.map(([n]) => n), 'PAGE_HOST_TEE_APPLICATION_ID', 'PAGE_HOST_TEE_REGISTRATION_ID'];
 
-/** PAGE_HOST_TEE_*: none set, or all of them; the URLs https (http on loopback) without a query, the ids 64 hex. */
+/** 64 hex, lower case, from a value that may start with 0x. */
+const hex64 = (name: string, value: string): string => {
+  const v = value.replace(/^0x/i, '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(v)) throw new ConfigError(`${name} must be 64 hex digits`);
+  return v;
+};
+
+/**
+ * PAGE_HOST_TEE_*: none set, or all of them; the URLs https (http on loopback) without a query, the application id 64
+ * hex, and the registration id 64 hex, after `staging:` for a registration in the staging registry.
+ */
 function loadTee(env: Env): TeeConfig | undefined {
-  const names: string[] = [...TEE_URLS, ...TEE_HEX].map(([n]) => n);
+  const names = TEE_NAMES;
   const set = names.filter((n) => env[n]?.trim());
   if (set.length === 0) return undefined;
   const missing = names.filter((n) => !set.includes(n));
@@ -174,11 +186,11 @@ function loadTee(env: Env): TeeConfig | undefined {
     tee[key] = u;
   }
   if ((tee.attestationUrl as URL).pathname !== '/') throw new ConfigError('PAGE_HOST_TEE_ATTESTATION_URL must be the attestation host alone, as https://attestation.<domain>');
-  for (const [name, key] of TEE_HEX) {
-    const v = env[name]!.trim().replace(/^0x/i, '').toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(v)) throw new ConfigError(`${name} must be 64 hex digits`);
-    tee[key] = v;
-  }
+  tee.applicationId = hex64('PAGE_HOST_TEE_APPLICATION_ID', env.PAGE_HOST_TEE_APPLICATION_ID!.trim());
+  const reg = env.PAGE_HOST_TEE_REGISTRATION_ID!.trim();
+  const staging = /^staging:/i.test(reg);
+  tee.registrationId = hex64('PAGE_HOST_TEE_REGISTRATION_ID', staging ? reg.slice('staging:'.length) : reg);
+  tee.registryKey = `${staging ? 'staging:' : ''}${tee.registrationId}`;
   return tee as unknown as TeeConfig;
 }
 

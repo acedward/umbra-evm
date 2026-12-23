@@ -1065,6 +1065,9 @@ function drawIdentity(): void {
     dt.textContent = line.label;
     const dd = document.createElement('dd');
     dd.append(line.full ? copyValue(line.value, line.full) : line.value);
+    if (line.link) {
+      dd.append(' ', Object.assign(document.createElement('a'), { href: line.link.href, textContent: line.link.text, target: '_blank', rel: 'noreferrer' }));
+    }
     if (!report.wardenVerdict.verified && line.label === 'Software') dd.classList.add('warn');
     dd.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: line.hint }));
     return [dt, dd];

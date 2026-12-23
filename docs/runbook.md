@@ -300,7 +300,7 @@ numbered steps, each its own button; only the card's step 2 sends UmbraDB a key.
     - With `UMBRADB_TEE_*`: the steps card "Verify UmbraDB" shows each phase of the attestation check, with "nothing
       of yours is sent", and ends with "UmbraDB verified: see what it runs in step 1." The card's step 1 lists
       Hardware ("AMD SEV-SNP · N of N checks passed in this page"), Registration (the same id as
-      `UMBRADB_TEE_REGISTRATION_ID`, with Copy), Software ("matches the registration", checked by the Warden), App
+      `UMBRADB_TEE_REGISTRATION_ID`, without `staging:`, with Copy and a veritee.io link that opens its registry entry), Software ("matches the registration", checked by the Warden), App
       disk (the dm-verity root hash, with Copy) and Channel ("encrypted to the enclave's key").
     - With `UMBRADB_URL`: the page ends with "This UmbraDB is not attested." The card's step 1 says that this site's
       server forwards to `UMBRADB_URL`, and nothing proves what software runs there.

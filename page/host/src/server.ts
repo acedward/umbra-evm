@@ -164,6 +164,7 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
             wardenUrl: config.tee.wardenUrl.href.replace(/\/$/, ''),
             applicationId: config.tee.applicationId,
             registrationId: config.tee.registrationId,
+            registryKey: config.tee.registryKey,
           }
           : null,
         counts,

@@ -548,6 +548,7 @@ test('attested UmbraDB: the relay forwards each AKX and Warden route to its upst
       wardenUrl: `http://127.0.0.1:${upstreamPort}/warden`,
       applicationId: APP_ID,
       registrationId: REG_ID,
+      registryKey: REG_ID,
     });
     const routes: [string, 'GET' | 'POST', string][] = [
       ['/tee/attestation/attestation.json', 'GET', '/attestation.json'],
@@ -589,13 +590,17 @@ test('attested UmbraDB: other paths, methods, queries, types and origins are ref
   });
 });
 
-test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids, not with PAGE_HOST_UMBRADB_URL', () => {
+test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids (the registration\'s after staging: in the staging registry), not with PAGE_HOST_UMBRADB_URL', () => {
   const base = { PASSPORT_DIR: passport };
   const tee = { ...TEE(), PAGE_HOST_TEE_ATTESTATION_URL: 'https://attestation.example', PAGE_HOST_TEE_WARDEN_URL: 'https://warden.example' };
   assert.equal(loadConfig({ ...base, ...UMBRA }).tee, undefined);
   const c = loadConfig({ ...base, ...tee }).tee;
   assert.equal(c?.applicationId, APP_ID);
   assert.equal(c?.registrationId, REG_ID);
+  assert.equal(c?.registryKey, REG_ID, 'a bare id: a production registration');
+  const staged = loadConfig({ ...base, ...tee, PAGE_HOST_TEE_REGISTRATION_ID: `staging:0x${REG_ID.toUpperCase()}` }).tee;
+  assert.equal(staged?.registrationId, REG_ID, 'the Warden gets the bare id');
+  assert.equal(staged?.registryKey, `staging:${REG_ID}`);
   const bad: [Record<string, string>, RegExp][] = [
     [{ PAGE_HOST_TEE_APPLICATION_ID: APP_ID }, /needs all of .*missing PAGE_HOST_TEE_ATTESTATION_URL/],
     [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: '' }, /missing PAGE_HOST_TEE_REGISTRATION_ID/],
@@ -603,6 +608,7 @@ test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids, not
     [{ ...tee, PAGE_HOST_TEE_ATTESTATION_URL: 'https://attestation.example/tee_attestation' }, /the attestation host alone/],
     [{ ...tee, PAGE_HOST_TEE_WARDEN_URL: 'https://warden.example/?k=1' }, /must not carry a query/],
     [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: 'cd'.repeat(31) }, /PAGE_HOST_TEE_REGISTRATION_ID must be 64 hex digits/],
+    [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: `preview:${REG_ID}` }, /PAGE_HOST_TEE_REGISTRATION_ID must be 64 hex digits/],
     [{ ...tee, PAGE_HOST_UMBRADB_URL: 'https://umbradb.example' }, /not both/],
   ];
   for (const [env, message] of bad) assert.throws(() => loadConfig({ ...base, ...env }), (e: Error) => e instanceof ConfigError && message.test(e.message), message.source);

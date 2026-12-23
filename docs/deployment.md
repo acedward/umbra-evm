@@ -93,10 +93,11 @@ The files below are indented here only because they sit in a numbered list: writ
    PAGE_HOST_TEE_ATTESTATION_URL=https://attestation.preprod.umbradb-tee.zkdojo.com
    PAGE_HOST_TEE_WARDEN_URL=https://staging.warden.wastedp.io
    PAGE_HOST_TEE_APPLICATION_ID=dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6
-   PAGE_HOST_TEE_REGISTRATION_ID=f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39
+   PAGE_HOST_TEE_REGISTRATION_ID=staging:f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39
    ```
 
-   A new TEE deployment has a new registration id: change it here and restart.
+   A new TEE deployment has a new registration id: change it here and restart. It is written as veritee.io keys it
+   (`staging:` for the staging registry), and [veritee.io](https://veritee.io/#explorer/reg/staging:f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39) shows it.
 
 4. The secret, `/etc/umbra-evm-page/secrets.env`, readable by root alone (systemd reads it before it drops to the
    service user): `sudo chown root:root /etc/umbra-evm-page/secrets.env && sudo chmod 600 /etc/umbra-evm-page/secrets.env`.

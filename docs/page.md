@@ -70,7 +70,7 @@ PASSPORT_DIR=<PASSPORT_DIR> CFT_DIR=<CFT_DIR> PAGE_HOST_DIST=<output folder> PAG
 | `PAGE_HOST_PROOF_SERVER`, `PAGE_HOST_RELAY` | none | The site's proof server and relay (http or https URLs), which the page uses unless the user changes them in its Settings card. Read from the environment only |
 | `PAGE_HOST_NETWORK` | none | The site's Midnight network (1 to 32 lower-case letters, digits or `-`), likewise; the page's default is `preprod` |
 | `PAGE_HOST_UMBRADB_URL` | none | An UmbraDB base URL, for example `http://127.0.0.1:18500` (an example address, not a server that exists). The host forwards its holdings routes (`GET /holdings/sources`, `POST /holdings/sessions/open`, `POST /holdings`, `POST /holdings/sessions/close`) and its wallet routes (`POST /evm-rpc/bind`, `POST /evm-rpc/tokens`) under `/umbradb/`, for the EVM wallet card, and its chain routes (`GET /contracts/deploy`, `GET /contracts/states`, `GET /chain/blocks`, with their query) for the page's chain reads. This or `PAGE_HOST_TEE_*` is required. See "Running against a real UmbraDB" below |
-| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both, or neither, stops the host): see "UmbraDB in a TEE" below. All or none |
+| `PAGE_HOST_TEE_ATTESTATION_URL`, `PAGE_HOST_TEE_WARDEN_URL`, `PAGE_HOST_TEE_APPLICATION_ID`, `PAGE_HOST_TEE_REGISTRATION_ID` | none | An UmbraDB in a Veritee TEE, in place of `PAGE_HOST_UMBRADB_URL` (setting both, or neither, stops the host): see "UmbraDB in a TEE" below. All or none. The registration id is written as veritee.io keys it: `staging:<id>` for a registration in the staging registry, the bare id for one in production |
 
 Open `http://127.0.0.1:8080` (or `http://localhost:8080`); the host refuses any other host name but `PAGE_HOST_PUBLIC_ORIGIN`'s
 (see docs/deployment.md for hosting the page behind nginx). The relay's
@@ -134,7 +134,8 @@ three numbered steps, each its own press, so that the user sees what UmbraDB run
    (see "UmbraDB in a TEE" below) and sends nothing of the user's. The step then lists what the verification
    established, each with what it means:
    - **Hardware:** AMD SEV-SNP, and how many of the hardware checks passed in this page.
-   - **Registration:** the deployment's registration id, under its application id, with Copy.
+   - **Registration:** the deployment's registration id, under its application id, with Copy, and a link to it on
+     veritee.io, the registry's explorer, which shows its measurements and the verifications the Warden recorded.
    - **Software:** whether the Warden matched the measurements with the registration, and the Warden's record (job id)
      when it gives one.
    - **App disk:** the dm-verity root hash of the software image running in the enclave, with Copy.
@@ -248,7 +249,8 @@ session has run out by the time another UmbraDB call is made. Each phase shows i
 Nothing of the user's is sent during verification: the keys go only in step 2, after the user has seen it.
 
 1. **Evidence.** The page fetches the SNP report and the attestation, with a new nonce, and the enclave's key.
-2. **Registration.** This is the configured registration id. The page reads no registry.
+2. **Registration.** This is the configured registration id, without its `staging:` prefix. The page reads no
+   registry.
 3. **Hardware checks.** These are six of the library's own checks:
    - the report is signed by the VCEK, which chains to AMD's root certificates (shipped in the library);
    - the report data and the enclave's key are bound into the report;
@@ -278,7 +280,10 @@ relays only the paths the verifier uses. The relay sees public evidence and ciph
 but it cannot read or forge them.
 
 Each new deployment has a new registration id: the registry entry that its registration on the Warden creates. Each
-network's deployment also has its own application id, and the Warden refuses a registration under another one. As an
+network's deployment also has its own application id, and the Warden refuses a registration under another one.
+`PAGE_HOST_TEE_REGISTRATION_ID` names the registration as veritee.io keys it, so it also says which registry the
+registration is in: `staging:<id>` for the staging registry, the bare id for production. The host gives the Warden
+the bare id, and the page links `https://veritee.io/#explorer/reg/<that value>`. As an
 example, for the deployments verified on 12-22 through the staging Warden (the stack's `UMBRADB_TEE_*`), the settings
 were:
 
@@ -287,7 +292,7 @@ were:
 | `PAGE_HOST_TEE_ATTESTATION_URL` | `https://attestation.preprod.umbradb-tee.zkdojo.com` | `https://attestation.preview.umbradb-tee.zkdojo.com` |
 | `PAGE_HOST_TEE_WARDEN_URL` | `https://staging.warden.wastedp.io` | `https://staging.warden.wastedp.io` |
 | `PAGE_HOST_TEE_APPLICATION_ID` | `dc9abfe42f01b35fec8c6ec6a551332553b6fff773f2b97f989d953939fcd5e6` | `3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0` |
-| `PAGE_HOST_TEE_REGISTRATION_ID` | `f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39` | `671353fc528f0d9f136d50254b24e4f2dbd1bbcbb6696dfb7d5d58dea32ce00c` |
+| `PAGE_HOST_TEE_REGISTRATION_ID` | [`staging:f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39`](https://veritee.io/#explorer/reg/staging:f3d03b2eaa92d150d4522ceda6c27b20e814caa8c98f750231b47eed2a79ce39) | [`staging:671353fc528f0d9f136d50254b24e4f2dbd1bbcbb6696dfb7d5d58dea32ce00c`](https://veritee.io/#explorer/reg/staging:671353fc528f0d9f136d50254b24e4f2dbd1bbcbb6696dfb7d5d58dea32ce00c) |
 
 ## Settings
 
