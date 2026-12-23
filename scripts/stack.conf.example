@@ -47,7 +47,7 @@ UMBRADB_URL=
 # bindings itself; the Warden reads the public registry and checks the software against the registration given here,
 # which must belong to the application id. Then the page reaches UmbraDB over the attested channel; the page's host
 # only relays. A new deployment has a new registration id. The values below are the umbradb-preprod and umbradb-preview
-# deployments on the staging Warden, verified on 2026-12-21. Each deployment has its own application id. Use the one on
+# deployments on the staging Warden, verified on 2026-12-22. Each deployment has its own application id. Use the one on
 # the stack's network.
 UMBRADB_TEE_ATTESTATION_URL=
 UMBRADB_TEE_WARDEN_URL=
@@ -61,7 +61,7 @@ UMBRADB_TEE_REGISTRATION_ID=
 #   UMBRADB_TEE_ATTESTATION_URL=https://attestation.preview.umbradb-tee.zkdojo.com
 #   UMBRADB_TEE_WARDEN_URL=https://staging.warden.wastedp.io
 #   UMBRADB_TEE_APPLICATION_ID=3a27bec420283cb82841c0da13cc0dd1f0163bc975a8a695fa3991df88a28be0
-#   UMBRADB_TEE_REGISTRATION_ID=26e70fd455b67cafea4222f177a07a5820fe3ec3c002905f6e360d4e96cb35c4
+#   UMBRADB_TEE_REGISTRATION_ID=671353fc528f0d9f136d50254b24e4f2dbd1bbcbb6696dfb7d5d58dea32ce00c
 
 # Ports on 127.0.0.1, each from 10000 to 65535 and free. The browser uses both. The page's host gives the page the
 # proof server's address, RELAY_URL and NETWORK_ID as the site's settings.
