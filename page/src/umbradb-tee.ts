@@ -46,7 +46,12 @@ export interface TeeSettings {
   applicationId: string;
   /** 64 hex: the deployment's registration (the Warden's `dapp_id`); a new deployment has a new one. */
   registrationId: string;
+  /** The registration as veritee.io's explorer keys it: `staging:<registrationId>` in the staging registry, else the id. */
+  registryKey: string;
 }
+
+/** The registration's page on veritee.io, the public registry's explorer: its measurements and its verifications. */
+export const registryUrl = (s: TeeSettings): string => `https://veritee.io/#explorer/reg/${s.registryKey}`;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -59,11 +64,13 @@ export function teeSettings(value: unknown): TeeSettings | null {
   if (!urls.every((u) => typeof u === 'string' && /^https?:\/\/[^/?#]+/.test(u))) return null;
   if (typeof v.applicationId !== 'string' || !HEX64.test(v.applicationId)) return null;
   if (typeof v.registrationId !== 'string' || !HEX64.test(v.registrationId)) return null;
+  if (v.registryKey !== v.registrationId && v.registryKey !== `staging:${v.registrationId}`) return null;
   return {
     attestationUrl: v.attestationUrl as string,
     wardenUrl: v.wardenUrl as string,
     applicationId: v.applicationId,
     registrationId: v.registrationId,
+    registryKey: v.registryKey,
   };
 }
 
@@ -206,6 +213,8 @@ export interface IdentityLine {
   value: string;
   /** The full value, when `value` shortens it. */
   full?: string;
+  /** A public page that shows the value, outside this site. */
+  link?: { href: string; text: string };
   hint: string;
 }
 
@@ -230,7 +239,8 @@ export function attestedIdentity(r: VerificationReport, s: TeeSettings): Identit
       label: 'Registration',
       value: short(r.expected.record.registrationId),
       full: r.expected.record.registrationId,
-      hint: `The deployment's entry in the public registry, under application ${short(s.applicationId)}.`,
+      link: { href: registryUrl(s), text: 'veritee.io' },
+      hint: `The deployment's entry in the public registry, under application ${short(s.applicationId)}. veritee.io shows its measurements and the verifications the Warden recorded.`,
     },
     {
       label: 'Software',
@@ -288,15 +298,11 @@ export class AttestedUmbra {
   }
 
   /** Sends one UmbraDB call over the attested channel. */
-  readonly transport: UmbraTransport = async (path: string, body: string): Promise<UmbraReply> => {
+  readonly transport: UmbraTransport = async (req): Promise<UmbraReply> => {
     const session = await this.#established();
-    const r = await session.request({
-      method: 'POST',
-      path,
-      body: new TextEncoder().encode(body),
-      headers: { 'content-type': 'application/json' },
-      timeoutMs: REQUEST_TIMEOUT_MS,
-    });
+    const r = await session.request(req.method === 'POST'
+      ? { method: 'POST', path: req.path, body: new TextEncoder().encode(req.body), headers: { 'content-type': 'application/json' }, timeoutMs: REQUEST_TIMEOUT_MS }
+      : { method: 'GET', path: req.path, query: req.query, timeoutMs: REQUEST_TIMEOUT_MS });
     return { status: r.status, text: new TextDecoder().decode(r.body) };
   };
 

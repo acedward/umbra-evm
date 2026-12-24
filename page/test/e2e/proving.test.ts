@@ -17,6 +17,7 @@
 //   E2E_NETWORK            the network id (default undeployed)
 //   PAGE_HOST_PORT, PAGE_HOST_INDEXER_HTTP, PAGE_HOST_INDEXER_WS, PAGE_HOST_SECRETS_ENV_FILE  passed to the page's
 //                          host (a fixed port gives the origin the relay's RELAY_CORS_ORIGINS must list)
+//   PAGE_HOST_UMBRADB_URL, or PAGE_HOST_TEE_*  the network's UmbraDB, passed to the page's host (required)
 //   E2E_DEPOSIT_BUNDLE     the bundled deposit script (test/deposit/build.mjs); its DEPOSIT_* settings come from this
 //                          environment
 //   E2E_DEPOSIT_TOKEN      the shielded token type the depositing wallet deposits (64 hex)
@@ -30,7 +31,7 @@ import { dirname } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { StubWallet } from '../evm-stub.ts';
-import { dumpStorage, fullValue, hits, mostInWindow, opOutcome, openPage, records, secretNeedles, startHost, upstreamStarts, waitForFullValue, type OpenPage, type RunningHost } from './harness.ts';
+import { dumpStorage, fullValue, hits, liveUmbradb, mostInWindow, openPage, opOutcome, records, secretNeedles, startHost, upstreamStarts, waitForFullValue, type OpenPage, type RunningHost } from './harness.ts';
 
 const enabled = process.env.E2E_PROVING === '1';
 const skip = !enabled && 'set E2E_PROVING=1';
@@ -52,7 +53,7 @@ before(async () => {
   for (const k of ['PAGE_HOST_PORT', 'PAGE_HOST_INDEXER_HTTP', 'PAGE_HOST_INDEXER_WS', 'PAGE_HOST_SECRETS_ENV_FILE', 'PAGE_HOST_BLOCKFROST_PROJECT_ID']) {
     if (process.env[k]?.trim()) pass[k] = process.env[k]!.trim();
   }
-  host = await startHost(pass);
+  host = await startHost({ ...pass, ...liveUmbradb() });
 });
 after(async () => {
   if (!enabled) return;

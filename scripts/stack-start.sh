@@ -34,6 +34,8 @@ node -e 'process.exit(require("fs").statSync(process.argv[1]).mode & 0o077 ? 1 :
 [ -d "$PASSPORT_DIR/contract/contracts/managed/account" ] || die "PASSPORT_DIR: no compiled account contract under $PASSPORT_DIR"
 [ -d "$CFT_DIR/contract/managed" ] || die "CFT_DIR: no compiled UmbraCft under $CFT_DIR"
 [ -d "$REPO/page/node_modules" ] || die "page has no node_modules: run npm ci in $REPO/page"
+[ -n "${UMBRADB_URL:-}${UMBRADB_TEE_ATTESTATION_URL:-}" ] ||
+  die "$CONF sets no UmbraDB: set UMBRADB_URL, or the four UMBRADB_TEE_* values; the page reads its accounts' coins from it"
 
 mkdir -p "$STACK_DIR"
 chmod 700 "$STACK_DIR"
@@ -202,7 +204,6 @@ say ""
 say "The page uses this stack's proof server, the relay at $RELAY_URL and $NETWORK_ID: there is nothing to enter."
 [ -z "${UMBRADB_URL:-}" ] || say "UmbraDB: $UMBRADB_URL, through the page's host (not attested)."
 [ -z "${UMBRADB_TEE_ATTESTATION_URL:-}" ] || say "UmbraDB: the attested one at $UMBRADB_TEE_ATTESTATION_URL; the page verifies its TEE before sending it a key."
-[ -n "${UMBRADB_URL:-}${UMBRADB_TEE_ATTESTATION_URL:-}" ] || say "No UmbraDB is set: the page shows no EVM wallet card."
 say ""
 say "From another computer, forward the two ports the browser uses (layout b); the browser reaches the relay itself:"
 say "  ssh -N -L 127.0.0.1:$PAGE_PORT:127.0.0.1:$PAGE_PORT -L 127.0.0.1:$USER_PROOF_PORT:127.0.0.1:$USER_PROOF_PORT <user>@<this computer>"

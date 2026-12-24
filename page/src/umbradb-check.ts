@@ -48,12 +48,19 @@ export interface UmbraReply {
   text: string;
 }
 
-/** Sends one JSON body to one of UmbraDB's routes (`path`, such as `/holdings/sessions/open`). */
-export type UmbraTransport = (path: string, body: string) => Promise<UmbraReply>;
+/** One call to UmbraDB: a POST with a JSON body, or a GET with a query. */
+export type UmbraRequest =
+  | { method: 'POST'; path: string; body: string }
+  | { method: 'GET'; path: string; query: [string, string][] };
+
+/** Sends one call to one of UmbraDB's routes (`path`, such as `/holdings/sessions/open`). */
+export type UmbraTransport = (req: UmbraRequest) => Promise<UmbraReply>;
 
 /** Through the page's host: `path` under `/umbradb`. */
-export const hostTransport: UmbraTransport = async (path, body) => {
-  const res = await fetch(`/umbradb${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+export const hostTransport: UmbraTransport = async (req) => {
+  const res = req.method === 'POST'
+    ? await fetch(`/umbradb${req.path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: req.body })
+    : await fetch(`/umbradb${req.path}${req.query.length ? `?${new URLSearchParams(req.query)}` : ''}`);
   return { status: res.status, text: await res.text() };
 };
 
@@ -70,9 +77,18 @@ export function useUmbraTransport(t: UmbraTransport, label = ''): void {
  * POSTs to one of UmbraDB's routes, through the transport in use. `shown` is what the activity log shows of the body:
  * never a key or a session token.
  */
-export async function umbraPost<T>(path: string, body: unknown, shown: unknown): Promise<T> {
-  return logged('umbra', `POST UmbraDB${via ? ` (${via})` : ''} ${path}`, shown, async () => {
-    const res = await transport(path, JSON.stringify(body));
+export function umbraPost<T>(path: string, body: unknown, shown: unknown): Promise<T> {
+  return umbraCall<T>({ method: 'POST', path, body: JSON.stringify(body) }, shown);
+}
+
+/** GETs one of UmbraDB's public chain routes with `query`, through the transport in use; the log shows the query. */
+export function umbraGet<T>(path: string, query: Record<string, string>): Promise<T> {
+  return umbraCall<T>({ method: 'GET', path, query: Object.entries(query) }, query);
+}
+
+async function umbraCall<T>(req: UmbraRequest, shown: unknown): Promise<T> {
+  return logged('umbra', `${req.method} UmbraDB${via ? ` (${via})` : ''} ${req.path}`, shown, async () => {
+    const res = await transport(req);
     let json: T & { error?: { code?: string; message?: string } | string };
     try {
       json = JSON.parse(res.text) as typeof json;

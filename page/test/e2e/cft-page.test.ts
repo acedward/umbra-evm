@@ -4,7 +4,8 @@
 // by its address" opens the address field. Register for use stops before any signature when the address is wrong or
 // unknown; while an operation runs, its row shows the current step and a disabled button says why. The balances table
 // has one row per token the account is registered for; Claim and Send on a token not in use switch to it first. The
-// relay, the proof server and the indexer are stand-ins that record every request; MetaMask is the EIP-1193 stub.
+// relay, the proof server, the indexer and UmbraDB are stand-ins that record every request; MetaMask is the EIP-1193
+// stub.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -14,27 +15,30 @@ import { standardTokens } from '../../src/cft/standard-tokens.ts';
 import { BUSY_WHY } from '../../src/ui.ts';
 import { hexToBytes } from '../../vendor/passport/src/wallet/hex.js';
 import { StubWallet } from '../evm-stub.ts';
-import { opOutcome, openPage, records, standIn, startHost, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
+import { opOutcome, openPage, records, standIn, startHost, umbraStandIn, type OpenPage, type RunningHost, type StandIn } from './harness.ts';
 
 const [TOKEN_A, TOKEN_C] = standardTokens('preprod');
-/** The indexer stand-in answers a request about UmbraCFT-C after this long, so an operation on it can be watched. */
+/** The UmbraDB stand-in answers a request about UmbraCFT-C after this long, so an operation on it can be watched. */
 const SLOW_MS = 2500;
 
 let indexer: StandIn;
+let umbra: StandIn;
 let host: RunningHost;
 before(async () => {
   if (!process.env.CFT_DIR) throw new Error('set CFT_DIR to the UmbraCft build');
-  // An indexer that knows no contract.
-  indexer = await standIn((req, res) => {
-    const answer = () => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}');
-    if (req.body.includes(TOKEN_C!.address)) setTimeout(answer, SLOW_MS);
-    else answer();
+  // An indexer and an UmbraDB that know no contract; UmbraDB answers about UmbraCFT-C late.
+  indexer = await standIn((_req, res) => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"data":{"contractAction":null}}'));
+  umbra = await umbraStandIn((req, res) => {
+    if (!req.path.includes(TOKEN_C!.address)) return false;
+    setTimeout(() => res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'contract-not-found', message: 'no deploy' } })), SLOW_MS);
+    return true;
   });
-  host = await startHost({ PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'standinBlockfrostKeyForCftTests01' });
+  host = await startHost({ PAGE_HOST_INDEXER_HTTP: `${indexer.url}/api/v0`, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'standinBlockfrostKeyForCftTests01', PAGE_HOST_UMBRADB_URL: umbra.url });
 });
 after(async () => {
   await host.close();
   await indexer.close();
+  await umbra.close();
 });
 
 async function connect(o: OpenPage): Promise<void> {
@@ -164,7 +168,7 @@ async function outcome(start: (o: OpenPage) => Promise<void>): Promise<{ title: 
   }
 }
 
-test('Register for use by address refuses a malformed address, and an address the indexer does not know before any signature', async () => {
+test('Register for use by address refuses a malformed address, and an address UmbraDB knows no deploy of before any signature', async () => {
   const typed = (address: string) => async (o: OpenPage) => {
     await o.page.click('#cftOther');
     await o.page.fill('#cftAddr', address);
@@ -184,13 +188,13 @@ test('Register for use by address refuses a malformed address, and an address th
 });
 
 test('a standard token\'s Register for use reads that address from the chain before anything is signed', async () => {
-  const before = indexer.seen.length;
+  const before = umbra.seen.length;
   const out = await outcome((o) => o.page.locator(`#cftRows li[data-address="${TOKEN_A!.address}"] button.act`).click());
   assert.equal(out.title, 'Register for use: UmbraCFT-A');
-  assert.equal(out.state, 'stopped', 'the stand-in indexer knows no contract');
+  assert.equal(out.state, 'stopped', 'the stand-in UmbraDB knows no contract');
   assert.match(out.error, /There is no contract at that address on preprod\. Nothing was signed\./);
   assert.equal(out.signatures, 0);
-  assert.ok(indexer.seen.slice(before).some((s) => s.body.includes(TOKEN_A!.address)), 'the indexer was asked for UmbraCFT-A');
+  assert.ok(umbra.seen.slice(before).some((s) => s.path === `/contracts/deploy?address=0x${TOKEN_A!.address}`), 'UmbraDB was asked for UmbraCFT-A');
 });
 
 test('while an operation runs its row shows the current step, and each disabled button says why', async () => {
@@ -200,7 +204,7 @@ test('while an operation runs its row shows the current step, and each disabled 
     await connect(o);
     await openCard(o);
     await o.page.locator(`#cftRows li[data-address="${TOKEN_C!.address}"] button.act`).click();
-    // The indexer answers about UmbraCFT-C late: the operation waits on its first step.
+    // UmbraDB answers about UmbraCFT-C late: the operation waits on its first step.
     await o.page.waitForFunction((b) => document.querySelector(`#cftRows li[data-address="${b}"] .tok-step`)?.textContent === 'Read the token · reading', TOKEN_C!.address);
     const during = await listed(o);
     assert.equal(during[1]!.step, 'Read the token · reading', 'on its own row');
@@ -283,7 +287,7 @@ test('a registered token\'s row offers Mint tokens and shows the id to receive; 
     await o.page.waitForSelector('#fMint', { state: 'detached' });
 
     // Mint tokens on UmbraCFT-C (not in use): the page switches to it first, reading it from the chain; the stand-in
-    // indexer knows no contract, so it stops there, before any signature.
+    // UmbraDB knows no contract, so it stops there, before any signature.
     await o.page.locator(`#cftRows li[data-address="${TOKEN_C!.address}"] button.act`).click();
     const out = await opOutcome(o.page);
     assert.equal((await o.page.textContent('#opTitle'))!.trim(), 'Switch to UmbraCFT-C');
@@ -446,7 +450,7 @@ test('on the row of a token not in use, Claim and Send switch to that token firs
     assert.deepEqual([a!.name, a!.amount, a!.incoming, a!.buttons], ['UmbraCFT-A', '12', '+ 5 incoming', ['Claim:enabled', 'Send:enabled']], 'incoming above 0: Claim');
     const rowA = o.page.locator(`#rows tr.cft[data-address="${TOKEN_A!.address}"]`);
 
-    // Send: the switch to UmbraCFT-A (the steps Mint tokens shows), then its Send card. The stand-in indexer knows no
+    // Send: the switch to UmbraCFT-A (the steps Mint tokens shows), then its Send card. The stand-in UmbraDB knows no
     // contract, so the switch stops at its first step: nothing is signed, UmbraCFT-C stays in use, no Send card opens.
     await rowA.getByRole('button', { name: 'Send' }).click();
     const sent = await opOutcome(o.page);

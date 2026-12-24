@@ -14,6 +14,8 @@
 //                                       -> the same paths under PAGE_HOST_UMBRADB_URL; 404 without one. The bodies carry
 //                                       credentials and session tokens: they are forwarded, never logged. The wallet
 //                                       calls UmbraDB's JSON-RPC (/evm-rpc/rpc/<token>) itself, not through this host
+//   GET  /umbradb/contracts/deploy, /umbradb/contracts/states, /umbradb/chain/blocks (the page's chain reads)
+//                                       -> the same paths and query under PAGE_HOST_UMBRADB_URL; the query is not logged
 //   GET  /tee/attestation/attestation.json, /tee/attestation/tee_attestation/enclave-key,
 //   POST /tee/attestation/tee_attestation/session, …/session/complete, …/proxy
 //                                       -> the same paths on PAGE_HOST_TEE_ATTESTATION_URL; 404 without one
@@ -65,6 +67,9 @@ const MAX_BODY = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 60_000;
 /** UmbraDB's six forwarded routes, by area: the holdings read is the area's root, `/holdings`. The RPC route is not one. */
 const UMBRADB_ROUTE = /^\/umbradb(\/(?:holdings(?:\/(?:sources|sessions\/open|sessions\/close))?|evm-rpc\/(?:bind|tokens)))$/;
+/** UmbraDB's public chain routes the page reads (GET, with a query). */
+const UMBRADB_CHAIN_ROUTE = /^\/umbradb(\/(?:contracts\/(?:deploy|states)|chain\/blocks))$/;
+const MAX_QUERY = 2048;
 /** The relayed TEE routes: which upstream, the path on it, and its method. */
 const TEE_ROUTES: Record<string, { upstream: 'attestationUrl' | 'wardenUrl'; path: string; method: 'GET' | 'POST' }> = {
   '/tee/attestation/attestation.json': { upstream: 'attestationUrl', path: '/attestation.json', method: 'GET' },
@@ -159,6 +164,7 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
             wardenUrl: config.tee.wardenUrl.href.replace(/\/$/, ''),
             applicationId: config.tee.applicationId,
             registrationId: config.tee.registrationId,
+            registryKey: config.tee.registryKey,
           }
           : null,
         counts,
@@ -250,14 +256,19 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     Readable.fromWeb(upstream.body as import('node:stream/web').ReadableStream).on('error', () => res.destroy()).pipe(res);
   }
 
-  /** One of UmbraDB's holdings routes, forwarded with its JSON body; only the method, route and status are logged. */
+  /**
+   * One of UmbraDB's holdings routes, forwarded with its JSON body, or one of its chain routes, forwarded with its
+   * query; only the method, route and status are logged.
+   */
   async function forwardUmbradb(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-    const m = UMBRADB_ROUTE.exec(url.pathname);
+    const chain = UMBRADB_CHAIN_ROUTE.exec(url.pathname);
+    const m = chain ?? UMBRADB_ROUTE.exec(url.pathname);
     if (!m || !config.umbradbUrl) return refuse(res, 404, config.umbradbUrl ? 'not found' : 'no UmbraDB is set on this host (PAGE_HOST_UMBRADB_URL)');
     if (!originAllowed(req)) return refuse(res, 403, 'cross-origin UmbraDB requests are refused');
     const route = m[1]!;
-    const method = route.endsWith('/sources') ? 'GET' : 'POST';
+    const method = chain || route.endsWith('/sources') ? 'GET' : 'POST';
     if (req.method !== method) return refuse(res, 405, 'method not allowed');
+    if (url.search.length > MAX_QUERY) return refuse(res, 414, 'query too long');
     let body: Buffer | undefined;
     if (method === 'POST') {
       if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return refuse(res, 415, 'UmbraDB takes application/json');
@@ -268,7 +279,7 @@ export function createPageHost(config: HostConfig, log: HostLog = (l) => console
     const started = Date.now();
     let upstream: Response;
     try {
-      upstream = await fetch(`${config.umbradbUrl.href.replace(/\/$/, '')}${route}`, {
+      upstream = await fetch(`${config.umbradbUrl.href.replace(/\/$/, '')}${route}${chain ? url.search : ''}`, {
         method,
         headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
         body: body === undefined ? undefined : new Uint8Array(body),

@@ -26,16 +26,7 @@ import {
 } from '../vendor/passport/src/wallet/signer-evm-k256.js';
 import { emptyCoinStore } from '../vendor/passport/src/wallet/witnesses.js';
 
-import {
-  contractActions,
-  contractCoinCommitment,
-  contractCoinNullifier,
-  latestContractAction,
-  merkleIndexIn,
-  nullifiersOf,
-  transactionByHash,
-  type ChainTransaction,
-} from './chain.ts';
+import { contractCoinCommitment, contractCoinNullifier, contractDeploy, emptyScan, scanContractZswap, type ZswapScan } from './chain.ts';
 import { InjectedWallet, WalletRejected, requestAccount, type Eip1193 } from './eip1193.ts';
 import { logMark } from './log.ts';
 import { encKeyPairFromSignature } from './privacy-keys.ts';
@@ -71,7 +62,7 @@ export class PageError extends Error {
 interface AccountRecord {
   address: string;
   network: string;
-  /** The block of the account's deployment: where an action replay starts. */
+  /** The block of the account's deployment: where the read of its coins starts. Unset until UmbraDB knows it. */
   deployHeight?: number;
   /** Whether the account's inbox key (`enc_key`) is this wallet's: otherwise deposits cannot be read here. */
   inboxReadable: boolean;
@@ -367,11 +358,12 @@ export class Session {
       op.done(4, 'accepted');
       onTx({});
 
-      const actions = await contractActions(dormant.address).catch(() => []);
+      // UmbraDB reads finalized blocks only: a deployment it does not know yet is looked up again on the first read.
+      const deploy = await contractDeploy(dormant.address).catch(() => null);
       const record: AccountRecord = {
         address: dormant.address,
         network: this.networkId,
-        deployHeight: actions.find((a) => a.kind === 'ContractDeploy')?.height,
+        deployHeight: deploy?.height,
         inboxReadable: true,
       };
       await this.store.setRecord('account', record);
@@ -393,8 +385,9 @@ export class Session {
     if (!/^[0-9a-f]{64}$/.test(clean)) throw new PageError('An account address is 64 hex characters.');
     try {
       op.state(1, 'reading', 'reading');
-      // midnight-js waits for a deployment that has not happened yet: an address the indexer does not know is refused here.
-      if (!(await latestContractAction(clean))) throw new PageError(`There is no contract at that address on ${this.networkId}. Nothing was signed.`);
+      // midnight-js waits for a deployment that has not happened yet: an address UmbraDB knows no deploy of is refused here.
+      const deploy = await contractDeploy(clean);
+      if (!deploy) throw new PageError(`There is no contract at that address on ${this.networkId}. Nothing was signed.`);
       const account = await this.connectAccount(clean);
       op.done(1, 'found');
       op.state(2, 'signing', 'signing');
@@ -416,8 +409,7 @@ export class Session {
       op.note(2, inboxReadable ? 'this wallet controls the account' : 'this wallet controls the account; its inbox key was not made from this wallet');
       op.done(2, 'restored');
       await this.saveKeys(device, enc);
-      const actions = await contractActions(clean).catch(() => []);
-      const record: AccountRecord = { address: clean, network: this.networkId, deployHeight: actions.find((a) => a.kind === 'ContractDeploy')?.height, inboxReadable };
+      const record: AccountRecord = { address: clean, network: this.networkId, deployHeight: deploy.height, inboxReadable };
       await this.store.setRecord('account', record);
       await this.store.setRecord('deployment', { state: 'done', startedAt: new Date().toISOString(), address: clean, submitted: [] } satisfies DeploymentRecord);
       // A fresh connection, now with the account's X25519 secret in its coin store.
@@ -430,18 +422,26 @@ export class Session {
 
   // ── What the account holds ────────────────────────────────────────────────
 
-  private async cachedTransaction(hash: string): Promise<ChainTransaction> {
-    const key = `tx:${hash}`;
-    const known = await this.store.record<ChainTransaction>(key);
-    if (known) return known;
-    const t = await transactionByHash(hash);
-    await this.store.setRecord(key, t);
-    return t;
+  /**
+   * The account's coins as UmbraDB lists them, read on from where the last read stopped; undefined while UmbraDB does
+   * not know the account's deployment yet.
+   */
+  private async scanCoins(address: string): Promise<ZswapScan | undefined> {
+    if (this.record!.deployHeight === undefined) {
+      const deploy = await contractDeploy(address);
+      if (!deploy) return undefined;
+      this.record = { ...this.record!, deployHeight: deploy.height };
+      await this.store.setRecord('account', this.record);
+    }
+    const key = `zswap:${address}`;
+    const scan = await scanContractZswap(address, (await this.store.record<ZswapScan>(key)) ?? emptyScan(this.record!.deployHeight!));
+    await this.store.setRecord(key, scan);
+    return scan;
   }
 
   /**
-   * The inbox walk with the account's X25519 secret, each coin's Merkle index from the transaction that created it,
-   * and whether it is spent (its nullifier among the inputs of the account's withdrawals).
+   * The inbox walk with the account's X25519 secret, and from UmbraDB each coin's Merkle index (its commitment among
+   * the account's outputs) and whether it is spent (its nullifier among the account's inputs).
    */
   async readHoldings(): Promise<Holding[]> {
     if (!this.account || !this.record || !this.enc) return [];
@@ -454,30 +454,22 @@ export class Session {
     const found = inboxWalk(l, this.enc.secretKey);
     const known = new Map(((await this.store.record<KnownCoin[]>('coins')) ?? []).map((c) => [c.nonceHex, c]));
 
-    const needIndex = found.some((c) => known.get(bytesToHex(c.nonce))?.mtIndex === undefined);
-    const actions = await contractActions(address, this.record.deployHeight ?? 0);
-    const creating = actions.filter((a) => a.kind === 'ContractCall' && /^(deposit_shielded|withdraw_shielded)/.test(a.entryPoint ?? ''));
-    const spending = actions.filter((a) => a.kind === 'ContractCall' && /^withdraw_shielded/.test(a.entryPoint ?? ''));
-    const spent = new Set<string>();
-    for (const a of spending) for (const nf of nullifiersOf((await this.cachedTransaction(a.txHash)).raw)) spent.add(nf);
+    const scan = await this.scanCoins(address);
+    const spent = scan && new Set(scan.nullifiers);
 
     const coins: KnownCoin[] = [];
     for (const c of found) {
       const nonceHex = bytesToHex(c.nonce);
       const prior = known.get(nonceHex);
       const coin: KnownCoin = prior ?? { nonceHex, colorHex: bytesToHex(c.color), value: c.value.toString(), spent: false };
-      if (coin.mtIndex === undefined && needIndex) {
-        const commitment = contractCoinCommitment(c, address);
-        for (const a of creating) {
-          const index = merkleIndexIn(await this.cachedTransaction(a.txHash), commitment);
-          if (index !== undefined) {
-            coin.mtIndex = index.toString();
-            coin.txHash = a.txHash;
-            break;
-          }
+      if (coin.mtIndex === undefined) {
+        const output = scan?.outputs[contractCoinCommitment(c, address)];
+        if (output) {
+          coin.mtIndex = output.mtIndex;
+          coin.txHash = output.txHash;
         }
       }
-      coin.spent = spent.has(contractCoinNullifier(c, address));
+      if (spent) coin.spent = spent.has(contractCoinNullifier(c, address));
       coins.push(coin);
     }
     await this.store.setRecord('coins', coins);

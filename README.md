@@ -27,8 +27,8 @@ pays every fee, and the balances are read back in MetaMask through an Ethereum J
 
 On one computer it needs Docker, Node 24 or later, and about 20 GB of memory for Docker: Passport's largest proofs use
 about 17 GiB. It also needs a Passport build and an UmbraCft build with their proving keys, a running
-[midnight-relay](https://github.com/midnight-experiments/midnight-relay) on Preprod, a Blockfrost project id, and a
-browser with MetaMask.
+[midnight-relay](https://github.com/midnight-experiments/midnight-relay) on Preprod, a Blockfrost project id, a
+Preprod UmbraDB, and a browser with MetaMask.
 [docs/runbook.md](docs/runbook.md) prepares each of them, step by step. Then:
 
 ```sh
@@ -51,7 +51,7 @@ first:
 | `PASSPORT_DIR`, `CFT_DIR` | The Passport build and the UmbraCft build, each compiled with its proving keys |
 | `RELAY_URL` | The running midnight-relay that pays every fee; it must allow the page's origins and require no token |
 | `NODE_WS` | A Midnight Preprod node's WebSocket URL, for the story 2 deposit only |
-| `UMBRADB_URL`, `UMBRADB_TEE_*` | Optional: the UmbraDB behind the page's EVM wallet card, plain or attested in a TEE; with neither, the page shows no such card |
+| `UMBRADB_URL`, `UMBRADB_TEE_*` | Required, one or the other: the UmbraDB the page reads its accounts' coins from and the EVM wallet card uses, plain or attested in a TEE |
 | `PAGE_PORT`, `USER_PROOF_PORT` | The page's and the proof server's ports on 127.0.0.1: 18480 and 18483 |
 
 `scripts/stack.conf.example` describes every setting; [docs/deployment.md](docs/deployment.md) has the addresses and

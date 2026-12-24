@@ -30,6 +30,8 @@ let upstream: Server;
 let upstreamPort = 0;
 let host: PageHost;
 let logLines: string[] = [];
+/** An UmbraDB for the settings that name none: the host needs one. */
+const UMBRA = { PAGE_HOST_UMBRADB_URL: 'https://umbradb.example' };
 
 /** A stand-in indexer: answers GraphQL POSTs and echoes WebSocket text frames (unmasked, as a server sends). */
 function startUpstream(): Promise<void> {
@@ -140,13 +142,13 @@ test('settings: loopback only, no key in upstream URLs, key from an env file, ws
   assert.throws(() => loadConfig({}), /PASSPORT_DIR/);
   const envFile = join(root, 'secrets.env');
   writeFileSync(envFile, `# comment\nOTHER=1\nexport PAGE_HOST_BLOCKFROST_PROJECT_ID="${KEY}"\n`);
-  const c = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_SECRETS_ENV_FILE: envFile });
+  const c = loadConfig({ PASSPORT_DIR: passport, ...UMBRA, PAGE_HOST_SECRETS_ENV_FILE: envFile });
   assert.equal(c.projectId, KEY);
   assert.equal(c.indexerHttp.href, 'https://midnight-preprod.blockfrost.io/api/v0');
   assert.equal(c.indexerWs.href, 'wss://midnight-preprod.blockfrost.io/api/v0/ws');
   assert.equal(c.address, '127.0.0.1');
   try {
-    loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'bad key!' });
+    loadConfig({ PASSPORT_DIR: passport, ...UMBRA, PAGE_HOST_BLOCKFROST_PROJECT_ID: 'bad key!' });
     assert.fail('a malformed key is refused');
   } catch (e) {
     assert.ok(!String((e as Error).message).includes('bad key!'), 'the error does not echo the key');
@@ -193,7 +195,7 @@ test('serves the UmbraCft build\'s circuit files under /zk/cft/, and none withou
   assert.equal((await get('/zk/account/keys/transfer.prover')).status, 404, 'no token file under /zk/account/');
   assert.equal((await get('/zk/other/keys/transfer.prover')).status, 404);
 
-  const without = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist });
+  const without = loadConfig({ PASSPORT_DIR: passport, ...UMBRA, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist });
   assert.equal(without.cftCircuitDir, undefined);
   const bare = createPageHost(without, () => {});
   await listen(bare, without);
@@ -323,17 +325,42 @@ test('refuses other UmbraDB paths, wrong methods and cross-origin requests befor
   assert.equal(seenHttp.length, n, 'nothing reached UmbraDB');
 });
 
-test('without PAGE_HOST_UMBRADB_URL the UmbraDB routes answer 404', async () => {
-  const cfg = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist });
-  const bare = createPageHost(cfg, () => {});
-  await listen(bare, cfg);
-  try {
-    const res = await fetch(`${bare.origin()}/umbradb/holdings/sources`);
-    assert.equal(res.status, 404);
-    assert.match(await res.text(), /PAGE_HOST_UMBRADB_URL/);
-  } finally {
-    await bare.close();
+test('forwards UmbraDB\'s chain reads with their query, and logs no query', async () => {
+  const before = host.counts.umbradb;
+  const address = `0x${'ab'.repeat(32)}`;
+  for (const [route, query] of [
+    ['/contracts/deploy', `address=${address}`],
+    ['/contracts/states', `address=${address}&since=10&limit=1000`],
+    ['/chain/blocks', 'from=12&to=12&include=zswap'],
+  ] as const) {
+    const res = await fetch(`${host.origin()}/umbradb${route}?${query}`, { headers: { origin: host.origin() } });
+    assert.equal(res.status, 200, route);
+    assert.equal(seenHttp.at(-1)!.url, `/preview${route}?${query}`);
+    assert.equal(seenHttp.at(-1)!.method, 'GET');
   }
+  assert.equal(host.counts.umbradb, before + 3);
+  assert.ok(!logLines.join('\n').includes('ab'.repeat(32)), 'the log never shows the address read');
+
+  const n = seenHttp.length;
+  assert.equal((await fetch(`${host.origin()}/umbradb/contracts/deploy?address=${address}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 405);
+  assert.equal((await fetch(`${host.origin()}/umbradb/contracts/events?address=${address}`)).status, 404, 'only the routes the page reads');
+  assert.equal((await fetch(`${host.origin()}/umbradb/chain/head`)).status, 404);
+  assert.equal((await fetch(`${host.origin()}/umbradb/chain/blocks?from=${'1'.repeat(3000)}`)).status, 414);
+  assert.equal((await fetch(`${host.origin()}/umbradb/chain/blocks?from=1`, { headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal(seenHttp.length, n, 'nothing else reached UmbraDB');
+});
+
+test('an UmbraDB is required: without PAGE_HOST_UMBRADB_URL or PAGE_HOST_TEE_* the host does not start', () => {
+  const message = /^page host: An UmbraDB is required: set PAGE_HOST_UMBRADB_URL, or PAGE_HOST_TEE_\*/m;
+  assert.throws(() => loadConfig({ PASSPORT_DIR: passport }), (e: Error) => e instanceof ConfigError && message.test(`page host: ${e.message}`));
+  const run = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../src/main.ts', import.meta.url))], {
+    env: { PATH: process.env.PATH, PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist },
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, message);
+  assert.equal(run.stdout, '', 'the host did not start');
 });
 
 test('joins an indexer subscription to the upstream, key added upstream only', async () => {
@@ -376,9 +403,10 @@ test('refuses a cross-origin or misplaced subscription before contacting the ups
   assert.equal(seenWs.length, n);
 });
 
-/** A host with `env` added to the minimal settings; `work` gets its origin. */
+/** A host with `env` added to the minimal settings (an UmbraDB unless `env` names a TEE one); `work` gets its origin. */
 async function withHost(env: Record<string, string>, work: (origin: string) => Promise<void>): Promise<void> {
-  const c = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist, ...env });
+  const umbra = Object.keys(env).some((k) => k.startsWith('PAGE_HOST_TEE_')) ? {} : UMBRA;
+  const c = loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist, ...umbra, ...env });
   const h = createPageHost(c, () => {});
   await listen(h, c);
   try {
@@ -421,11 +449,11 @@ test('behind a proxy: the public origin\'s Host and Origin are the host\'s own; 
 });
 
 test('PAGE_HOST_PUBLIC_ORIGIN: an https origin alone (http only on loopback)', () => {
-  const load = (v: string) => loadConfig({ PASSPORT_DIR: passport, PAGE_HOST_PUBLIC_ORIGIN: v }).publicOrigin?.origin;
+  const load = (v: string) => loadConfig({ PASSPORT_DIR: passport, ...UMBRA, PAGE_HOST_PUBLIC_ORIGIN: v }).publicOrigin?.origin;
   assert.equal(load('https://evm-demo.umbradb.com'), 'https://evm-demo.umbradb.com');
   assert.equal(load('https://evm-demo.umbradb.com/'), 'https://evm-demo.umbradb.com');
   assert.equal(load('http://localhost:18480'), 'http://localhost:18480');
-  assert.equal(loadConfig({ PASSPORT_DIR: passport }).publicOrigin, undefined);
+  assert.equal(loadConfig({ PASSPORT_DIR: passport, ...UMBRA }).publicOrigin, undefined);
   for (const [bad, message] of [
     ['evm-demo.umbradb.com', /is not a URL/],
     ['http://evm-demo.umbradb.com', /must be an https origin/],
@@ -477,9 +505,9 @@ test('page settings: a bad value, or a setting under its old name, stops the hos
   ];
   const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
   for (const [env, message] of bad) {
-    assert.throws(() => loadConfig({ PASSPORT_DIR: passport, ...env }), (e: Error) => e instanceof ConfigError && message.test(`page host: ${e.message}`));
+    assert.throws(() => loadConfig({ PASSPORT_DIR: passport, ...UMBRA, ...env }), (e: Error) => e instanceof ConfigError && message.test(`page host: ${e.message}`));
     const run = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', main], {
-      env: { PATH: process.env.PATH, PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist, ...env },
+      env: { PATH: process.env.PATH, PASSPORT_DIR: passport, PAGE_HOST_PORT: '0', PAGE_HOST_DIST: dist, ...UMBRA, ...env },
       encoding: 'utf8',
       timeout: 30_000,
     });
@@ -520,6 +548,7 @@ test('attested UmbraDB: the relay forwards each AKX and Warden route to its upst
       wardenUrl: `http://127.0.0.1:${upstreamPort}/warden`,
       applicationId: APP_ID,
       registrationId: REG_ID,
+      registryKey: REG_ID,
     });
     const routes: [string, 'GET' | 'POST', string][] = [
       ['/tee/attestation/attestation.json', 'GET', '/attestation.json'],
@@ -561,13 +590,17 @@ test('attested UmbraDB: other paths, methods, queries, types and origins are ref
   });
 });
 
-test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids, not with PAGE_HOST_UMBRADB_URL', () => {
+test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids (the registration\'s after staging: in the staging registry), not with PAGE_HOST_UMBRADB_URL', () => {
   const base = { PASSPORT_DIR: passport };
   const tee = { ...TEE(), PAGE_HOST_TEE_ATTESTATION_URL: 'https://attestation.example', PAGE_HOST_TEE_WARDEN_URL: 'https://warden.example' };
-  assert.equal(loadConfig(base).tee, undefined);
+  assert.equal(loadConfig({ ...base, ...UMBRA }).tee, undefined);
   const c = loadConfig({ ...base, ...tee }).tee;
   assert.equal(c?.applicationId, APP_ID);
   assert.equal(c?.registrationId, REG_ID);
+  assert.equal(c?.registryKey, REG_ID, 'a bare id: a production registration');
+  const staged = loadConfig({ ...base, ...tee, PAGE_HOST_TEE_REGISTRATION_ID: `staging:0x${REG_ID.toUpperCase()}` }).tee;
+  assert.equal(staged?.registrationId, REG_ID, 'the Warden gets the bare id');
+  assert.equal(staged?.registryKey, `staging:${REG_ID}`);
   const bad: [Record<string, string>, RegExp][] = [
     [{ PAGE_HOST_TEE_APPLICATION_ID: APP_ID }, /needs all of .*missing PAGE_HOST_TEE_ATTESTATION_URL/],
     [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: '' }, /missing PAGE_HOST_TEE_REGISTRATION_ID/],
@@ -575,6 +608,7 @@ test('attested UmbraDB settings: all or none, https or loopback, 64 hex ids, not
     [{ ...tee, PAGE_HOST_TEE_ATTESTATION_URL: 'https://attestation.example/tee_attestation' }, /the attestation host alone/],
     [{ ...tee, PAGE_HOST_TEE_WARDEN_URL: 'https://warden.example/?k=1' }, /must not carry a query/],
     [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: 'cd'.repeat(31) }, /PAGE_HOST_TEE_REGISTRATION_ID must be 64 hex digits/],
+    [{ ...tee, PAGE_HOST_TEE_REGISTRATION_ID: `preview:${REG_ID}` }, /PAGE_HOST_TEE_REGISTRATION_ID must be 64 hex digits/],
     [{ ...tee, PAGE_HOST_UMBRADB_URL: 'https://umbradb.example' }, /not both/],
   ];
   for (const [env, message] of bad) assert.throws(() => loadConfig({ ...base, ...env }), (e: Error) => e instanceof ConfigError && message.test(e.message), message.source);

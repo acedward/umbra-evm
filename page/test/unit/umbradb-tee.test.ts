@@ -10,7 +10,7 @@ import { afterEach, test } from 'node:test';
 
 import { AttestationVerifier, type CheckResult, type LocalVerifier, type PhaseEvent } from '@veritee-io/attestation-verifier';
 import { buildFixtureEvidence, createMockDependencies, FIXTURE_CONFIG } from '@veritee-io/attestation-verifier/mocks';
-import { hostTransport, umbraPost, UmbraError, useUmbraTransport } from '../../src/umbradb-check.ts';
+import { hostTransport, umbraGet, umbraPost, UmbraError, useUmbraTransport } from '../../src/umbradb-check.ts';
 import { AttestedUmbra, attestedIdentity, delegatedRegistry, hardwareChecks, phaseText, WARDEN_CHECKS, relayFetch, reportText, teeSettings, verifierConfig, type TeeSettings } from '../../src/umbradb-tee.ts';
 import { hostUmbradb } from '../../src/umbradb-wallet.ts';
 
@@ -19,6 +19,7 @@ const SETTINGS: TeeSettings = {
   wardenUrl: 'https://warden.example',
   applicationId: 'ab'.repeat(32),
   registrationId: 'cd'.repeat(32),
+  registryKey: `staging:${'cd'.repeat(32)}`,
 };
 
 afterEach(() => useUmbraTransport(hostTransport));
@@ -29,6 +30,9 @@ test('settings: taken whole from the host, or not at all', async () => {
   assert.equal(teeSettings({ ...SETTINGS, applicationId: 'AB'.repeat(32) }), null, 'the host gives lower-case hex');
   assert.equal(teeSettings({ ...SETTINGS, registrationId: undefined }), null, 'no registration');
   assert.equal(teeSettings({ ...SETTINGS, wardenUrl: 'warden.example' }), null);
+  assert.deepEqual(teeSettings({ ...SETTINGS, registryKey: SETTINGS.registrationId }), { ...SETTINGS, registryKey: SETTINGS.registrationId }, 'a production registration');
+  assert.equal(teeSettings({ ...SETTINGS, registryKey: undefined }), null, 'no registry key');
+  assert.equal(teeSettings({ ...SETTINGS, registryKey: `staging:${'ef'.repeat(32)}` }), null, 'the key names another registration');
   const fetchFn = async () => Response.json({ umbradbUpstream: null, umbradbTee: SETTINGS });
   assert.deepEqual(await hostUmbradb(fetchFn), { upstream: `attested ${SETTINGS.attestationUrl}`, tee: SETTINGS });
 });
@@ -95,8 +99,12 @@ test('verifies once, then sends UmbraDB\'s calls over the verified channel, the 
   const r = await umbraPost<{ mock: boolean; echoBytes: number }>('/holdings', { token: 'secret-session' }, { token: '(session)' });
   assert.equal(r.mock, true);
   assert.equal(r.echoBytes, JSON.stringify({ token: 'secret-session' }).length);
+  // A chain read goes over the same channel, as a GET with its query and no body.
+  const g = await umbraGet<{ mock: boolean; echoBytes: number }>('/contracts/deploy', { address: `0x${'ab'.repeat(32)}` });
+  assert.equal(g.mock, true);
+  assert.equal(g.echoBytes, 0);
   const channel = deps.channelBinder.channels.at(-1)!;
-  assert.deepEqual(channel.requests, [{ method: 'POST', path: '/holdings' }]);
+  assert.deepEqual(channel.requests, [{ method: 'POST', path: '/holdings' }, { method: 'GET', path: '/contracts/deploy' }]);
   assert.equal(deps.channelBinder.channels.length, 1, 'one channel');
 });
 
@@ -151,6 +159,8 @@ test('what a verification established, as the page shows it: hardware, registrat
   assert.equal(by.Registration!.full, report.expected.record.registrationId);
   assert.equal(by.Registration!.value, `${report.expected.record.registrationId.slice(0, 8)}…${report.expected.record.registrationId.slice(-8)}`);
   assert.match(by.Registration!.hint, /abababab…abababab/, 'names the application');
+  assert.deepEqual(by.Registration!.link, { href: `https://veritee.io/#explorer/reg/staging:${'cd'.repeat(32)}`, text: 'veritee.io' }, 'the registration on the registry\'s explorer');
+  assert.equal(lines.filter((l) => l.link).length, 1, 'only the registration links out');
   assert.equal(by.Software!.value, 'matches the registration');
   assert.match(by.Software!.hint, /warden\.example/);
   assert.equal(by['App disk']!.full, report.evidence.attestationJson.applicationDiskRoothash);

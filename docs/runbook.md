@@ -50,9 +50,9 @@ On the computer that runs the services:
   It is not the relay's wallet.
 - A Midnight Preprod node's WebSocket URL. The deposit submits through it.
 - A Blockfrost project id for Midnight Preprod, for the page's host. The deposit uses it too.
-- For story 4, an UmbraDB synced on Preprod: an attested one in a Veritee TEE (the preprod deployment in the
-  `UMBRADB_TEE_*` comment of `scripts/stack.conf.example`), or the base URL of one you run. Without one, the page shows
-  no EVM wallet card and story 4 is skipped.
+- An UmbraDB synced on Preprod: an attested one in a Veritee TEE (the preprod deployment in the `UMBRADB_TEE_*`
+  comment of `scripts/stack.conf.example`), or the base URL of one you run. The page reads its accounts' coins from it,
+  and story 4 shows them in MetaMask through it. `stack-start.sh` refuses to start without one.
 
 On the computer that runs the browser:
 
@@ -67,7 +67,7 @@ On the computer that runs the browser:
 | `PAGE_HOST_BLOCKFROST_PROJECT_ID` | In the secrets file | The page host's Blockfrost project id. It never reaches the browser. The deposit uses it too |
 | The deposit wallet's mnemonic | In the secrets file, under the name in `DEPOSIT_MNEMONIC_VAR` | The wallet that makes the deposit in story 2 and pays its own fee |
 | The relay | `RELAY_URL` in the config file | The running midnight-relay that pays every fee of the page's transactions |
-| The UmbraDB | `UMBRADB_TEE_ATTESTATION_URL`, `UMBRADB_TEE_WARDEN_URL`, `UMBRADB_TEE_APPLICATION_ID`, `UMBRADB_TEE_REGISTRATION_ID`, or `UMBRADB_URL`, in the config file | Optional. The UmbraDB for story 4: one in a TEE, whose attestation the page verifies, or one the page's host forwards to, which nothing attests. With neither, the page has no EVM wallet card |
+| The UmbraDB | `UMBRADB_TEE_ATTESTATION_URL`, `UMBRADB_TEE_WARDEN_URL`, `UMBRADB_TEE_APPLICATION_ID`, `UMBRADB_TEE_REGISTRATION_ID`, or `UMBRADB_URL`, in the config file | Required, one or the other. The UmbraDB the page reads its accounts' coins from, and story 4's: one in a TEE, whose attestation the page verifies, or one the page's host forwards to, which nothing attests |
 | The ports | `PAGE_PORT`, `USER_PROOF_PORT` in the config file | Ports on 127.0.0.1. The browser uses both |
 
 In this runbook, `<CONFIG>` is the path of your config file, and `<STACK_DIR>` and the ports are the values in it.
@@ -140,8 +140,7 @@ Run these steps on the computer that runs the services.
    First it checks the relay: "the relay at <RELAY_URL> answers, on preprod, and allows http://127.0.0.1:<PAGE_PORT>".
    Then you see one line per service as it starts, then `The relay's wallet is synced:` with its DUST and shielded
    address. Then the page's URL, "The page uses this stack's proof server, the relay at <RELAY_URL> and preprod: there
-   is nothing to enter.", a line that names the UmbraDB (or says "No UmbraDB is set: the page shows no EVM wallet
-   card."), and the `ssh` line for layout b. It takes about a minute. If a port is in use, or the relay does not
+   is nothing to enter.", a line that names the UmbraDB, and the `ssh` line for layout b. It takes about a minute. If a port is in use, or the relay does not
    answer, is on another network, requires a token or does not allow the page's origin, the script says so and starts
    nothing: change `<CONFIG>`, or the relay's settings.
 
@@ -292,9 +291,8 @@ each, note the `txId`s of the steps before it, as in step 15.
 
 ## Story 4: the balances in MetaMask
 
-This story needs an UmbraDB in `<CONFIG>`: the four `UMBRADB_TEE_*` values or `UMBRADB_URL`. Without one, the page
-shows no EVM wallet card: do step 35 only, and leave SC-004 and the UmbraDB rows of the ETH table empty. The card has
-three numbered steps, each its own button; only the card's step 2 sends UmbraDB a key.
+This story uses the UmbraDB in `<CONFIG>`: the four `UMBRADB_TEE_*` values or `UMBRADB_URL`. The card has three
+numbered steps, each its own button; only the card's step 2 sends UmbraDB a key.
 
 30. With account A, find the card "See your private balances in MetaMask". The card's step 1, "Check what UmbraDB is
     running", has the button Verify UmbraDB; Share viewing keys is disabled until it is done. Press Verify UmbraDB.
@@ -302,7 +300,7 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
     - With `UMBRADB_TEE_*`: the steps card "Verify UmbraDB" shows each phase of the attestation check, with "nothing
       of yours is sent", and ends with "UmbraDB verified: see what it runs in step 1." The card's step 1 lists
       Hardware ("AMD SEV-SNP · N of N checks passed in this page"), Registration (the same id as
-      `UMBRADB_TEE_REGISTRATION_ID`, with Copy), Software ("matches the registration", checked by the Warden), App
+      `UMBRADB_TEE_REGISTRATION_ID`, without `staging:`, with Copy and a veritee.io link that opens its registry entry), Software ("matches the registration", checked by the Warden), App
       disk (the dm-verity root hash, with Copy) and Channel ("encrypted to the enclave's key").
     - With `UMBRADB_URL`: the page ends with "This UmbraDB is not attested." The card's step 1 says that this site's
       server forwards to `UMBRADB_URL`, and nothing proves what software runs there.
@@ -397,8 +395,12 @@ three numbered steps, each its own button; only the card's step 2 sends UmbraDB 
   site settings. Start the stack with the script, or enter step 10's three values and Save.
 - **The Settings line says "your own settings".** This browser keeps values saved earlier. Open Settings and press
   Use this site's settings.
-- **The page has no EVM wallet card.** `<CONFIG>` sets no UmbraDB: the start script said "No UmbraDB is set". Set the
-  `UMBRADB_TEE_*` values or `UMBRADB_URL`, then stop and start the stack.
+- **The start script says `<CONFIG>` sets no UmbraDB.** Set the `UMBRADB_TEE_*` values or `UMBRADB_URL`, then start
+  the stack again.
+- **Restore or Register for use says there is no contract at an address that has one.** UmbraDB reads finalized
+  blocks only: a contract deployed in the last few blocks is not known yet. Wait a minute and try again. With an
+  UmbraDB in a TEE, a refusal naming the proxy allowlist means its deployment does not admit the page's chain reads
+  (`/contracts/deploy`, `/contracts/states`, `/chain/blocks`).
 - **Share viewing keys is disabled.** The EVM wallet card's step 1 is not done in this page load: press Verify
   UmbraDB (step 30), again after each reload.
 - **The start script stops with an error.** It removes what it had started. Read the error and the log it names in

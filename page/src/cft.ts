@@ -17,7 +17,7 @@ import * as CftModule from 'cft-managed/contract/index.js';
 import type { Ledger } from 'cft-managed/contract/index.js';
 
 import { bytesToHex, hexToBytes } from '../vendor/passport/src/wallet/hex.js';
-import { latestContractAction } from './chain.ts';
+import { contractDeploy } from './chain.ts';
 import { accountWithKey, ciphertextKey, decryptToPoint, discreteLog, readAmounts, scalarOf, type Ciphertext } from './cft/crypto.ts';
 import { accountIdOf, requestSecrets, viewingKeyOf, type CftSecrets } from './cft/keys.ts';
 import { formatAmount } from './cft/amounts.ts';
@@ -221,8 +221,8 @@ export class CftSession {
     if (!clean) throw new PageError('A token contract address is 64 hex characters.');
     try {
       op.state(0, 'reading', 'reading');
-      // midnight-js waits for a deployment that has not happened yet: an address the indexer does not know is refused here.
-      if (!(await latestContractAction(clean))) throw new PageError(`There is no contract at that address on ${this.networkId}. Nothing was signed.`);
+      // midnight-js waits for a deployment that has not happened yet: an address UmbraDB knows no deploy of is refused here.
+      if (!(await contractDeploy(clean))) throw new PageError(`There is no contract at that address on ${this.networkId}. Nothing was signed.`);
       const found = await this.find(clean);
       const l = await this.ledgerState(clean);
       const token: TokenRecord = {
